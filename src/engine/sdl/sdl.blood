@@ -24,6 +24,9 @@ extern service Shim {
   fn crash_pump() = "gc_pump"
   fn crash_exit_after_report(wanted: i32) = "gc_exit_after_report"
   fn crash_test(kind: i32) -> i32 = "gc_test"
+  fn video_start(path: [u8], width: i32, height: i32, rate: i32) -> i32 = "gv_start"
+  fn video_write(pixels: [u8]) -> i32 = "gv_write"
+  fn video_finish() -> i32 = "gv_finish"
 }
 
 pub fn event_kind(number: i32) -> Option<engine.platform.EventKind> {
@@ -141,6 +144,12 @@ pub layer Live: engine.platform.Platform needs { Shim } {
   fn crash_exit_after_report(wanted: bool) { Shim.crash_exit_after_report(if wanted { 1 } else { 0 }) }
 
   fn crash_test(kind: i32) -> i32 { Shim.crash_test(kind) }
+
+  fn video_start(path: str, size: shared.Int2, rate: i32) -> bool { Shim.video_start(std.bytes.of_str(path), size.x, size.y, rate) != 0 }
+
+  fn video_write(pixels: [u8]) -> bool { Shim.video_write(pixels) != 0 }
+
+  fn video_finish() -> bool { Shim.video_finish() != 0 }
 }
 
 extern service AudioShim {

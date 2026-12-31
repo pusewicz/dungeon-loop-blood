@@ -1,6 +1,6 @@
 namespace host
 
-priv layer TestWindow: engine.platform.Platform {
+priv layer TestWindow: engine.platform.Platform needs { std.sys.Fs } {
   fn open(desc: engine.platform.WindowDesc) -> bool { true }
   fn close() {}
   fn poll(mut events: Vec<engine.platform.Event>) { events.push(engine.platform.Event { kind: .Quit }) }
@@ -24,6 +24,12 @@ priv layer TestWindow: engine.platform.Platform {
   fn crash_pump() {}
   fn crash_exit_after_report(wanted: bool) {}
   fn crash_test(kind: i32) -> i32 { 0 }
+  fn video_start(path: str, size: shared.Int2, rate: i32) -> bool { (try std.sys.Fs.write(path, std.bytes.of_str(""))).is_ok() }
+  fn video_write(pixels: [u8]) -> bool {
+    let before = std.sys.Fs.read_text("out/frames.txt") ?? ""
+    (try std.sys.Fs.write("out/frames.txt", std.bytes.of_str("$before${pixels.len()}\n"))).is_ok()
+  }
+  fn video_finish() -> bool { true }
 }
 
 priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
@@ -166,9 +172,9 @@ test "a video has one picture for each frame" {
   provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     let app = started(Options { seed: 7, bot: true, record: "out", seconds: 0.1, width: 320, height: 180 }, "")
     assert record(move app)
-    assert std.sys.Fs.exists("out/frame-00000.png")?
-    assert std.sys.Fs.exists("out/frame-00005.png")?
-    assert !std.sys.Fs.exists("out/frame-00006.png")?
+    assert std.sys.Fs.exists("out/picture.mp4")?
+    let size: u64 = 320 * 180 * 4
+    assert std.sys.Fs.read_text("out/frames.txt")? == "$size\n".repeat(6)
   }
 }
 

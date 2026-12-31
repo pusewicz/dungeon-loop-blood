@@ -145,7 +145,6 @@ paths in `GAME_OWNED_PATHS` in `rakelib/template.rake`. If you and the template 
 - The layers are Blood packages. The compiler enforces them with `deps` and `caps`, so there is no check of includes and globals.
 - Blood cannot put a file into a program. Rake writes the atlas, the sounds and the compiled shaders as Blood sources (`embedded.blood`).
 - Hot reload keeps the states in `std.hot` of Blood. There is no hash of the layout: Blood refuses a state whose type changed.
-- A video is made from PNG files that Rake gives to ffmpeg, not through a pipe.
 - A crash report takes the stack of a trap from the lines that Blood prints. On macOS the stack of a fault comes from `backtrace`, not libunwind.
 - Windows builds only on Windows, with Visual Studio. Blood has no MinGW target, so there is no cross-build and no test in Wine.
   The Windows program has the manifest, but no icon and no version resource, and it opens a console window.

@@ -63,4 +63,7 @@ pub service Platform {
   fn crash_pump()
   fn crash_exit_after_report(wanted: bool)
   fn crash_test(kind: i32) -> i32
+  fn video_start(path: str, size: shared.Int2, rate: i32) -> bool
+  fn video_write(pixels: [u8]) -> bool
+  fn video_finish() -> bool
 }

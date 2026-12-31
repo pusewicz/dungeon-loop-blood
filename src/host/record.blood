@@ -3,22 +3,11 @@ namespace host
 pub const RECORD_FRAMES_PER_SECOND: u64 = 60
 pub const RECORD_AUDIO_FRAMES: u64 = shared.SAMPLE_RATE.to_u64() / RECORD_FRAMES_PER_SECOND
 
-pub fn frame_name(number: u64) -> str {
-  let digits = "$number"
-  let name = "frame-"
-  for _ in digits.len()..5 {
-    name.push("0")
-  }
-  name.push(digits)
-  name.push(".png")
-  name
-}
-
 pub fn state_text(status: shared.Status) -> str {
   "seed ${status.seed}\ntick ${status.tick}\nstate ${shared.hex(status.hash)}\nvalid ${status.valid}\n"
 }
 
-pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   let options = app.options.clone()
   let size = shared.Int2 { x: options.width.to_i32(), y: options.height.to_i32() }
   let rate = RECORD_FRAMES_PER_SECOND.to_f64()
@@ -30,9 +19,15 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.a
   let block: Vec<f32> = Vec.filled(RECORD_AUDIO_FRAMES * engine.audio.CHANNELS, 0.0f32)
 
   let drawn = true
+  let video = count > 0
   let written = try {
     std.sys.Fs.make_dir_all(options.record)?
+    if video && !engine.platform.Platform.video_start(std.path.join(options.record, "picture.mp4"), size, RECORD_FRAMES_PER_SECOND.to_i32()) {
+      std.sys.Stdio.eprintln("record: ffmpeg did not start")
+      drawn = false
+    }
     for frame in 0..last {
+      if !drawn { break }
       app.update(engine.platform.WindowInput {}, prompts, 1.0 / rate, size)
       engine.audio.Audio.render(app.audio, mut block)
       sound.append_copy(block)
@@ -42,9 +37,13 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.a
         drawn = false
         break
       }
-      let name = if count == 0 { "picture.png" } else { frame_name(frame - first) }
-      std.sys.Fs.write(std.path.join(options.record, name), engine.codec.png_encode(picture))?
+      if video {
+        drawn = engine.platform.Platform.video_write(picture.pixels)
+      } else {
+        std.sys.Fs.write(std.path.join(options.record, "picture.png"), engine.codec.png_encode(picture))?
+      }
     }
+    if video && !engine.platform.Platform.video_finish() { drawn = false }
     std.sys.Fs.write(std.path.join(options.record, "sound.wav"), engine.codec.wav_encode(sound))?
     std.sys.Fs.write(std.path.join(options.record, "state.txt"), std.bytes.of_str(state_text(shared.Api.status(app.states))))?
     true

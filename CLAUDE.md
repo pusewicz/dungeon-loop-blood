@@ -34,7 +34,7 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 - `rake`: lint, test and build the dev program with its library.
 - `rake run`: hot reload. `rake run:release`: full speed. `ARGS="-seed:7 -mute"` gives options.
 - `rake shot SEED=7 AT=4`: save a picture without a window. The same seed and time give the same bytes on the same graphics driver. It also saves `sound.wav`, from the start to that time.
-- `rake record SEED=7 SECONDS=10`: save a video with sound. Without ffmpeg it fails, but the pictures and `sound.wav` are complete.
+- `rake record SEED=7 SECONDS=10`: save a video with sound. The game gives the frames to ffmpeg through a pipe, so it needs ffmpeg.
 - `rake playtest SEEDS=500`: the bot must finish each seed, and `is_valid` must accept each state. It prints a hash of the last states.
 - `rake reference:check`: compare pictures, sound and states with `references`. Only a person decides about `reference:update`.
   `reference:results` leaves out the pictures, which are different on another graphics card or driver. CI uses it.

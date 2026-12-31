@@ -14,9 +14,8 @@ def record_game(directory, *arguments)
 end
 
 def join_video(directory)
-  sh "ffmpeg", "-loglevel", "error", "-y", "-framerate", "60", "-i", "#{directory}/frame-%05d.png",
-     "-i", "#{directory}/sound.wav", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12",
-     "-c:a", "aac", "-b:a", "192k", "-shortest", "#{directory}/video.mp4"
+  sh "ffmpeg", "-loglevel", "error", "-y", "-i", "#{directory}/picture.mp4", "-i", "#{directory}/sound.wav",
+     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "#{directory}/video.mp4"
   puts "#{directory}/video.mp4"
 end
 
