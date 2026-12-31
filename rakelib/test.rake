@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 SAVE_SAMPLES_DIR = "src/game/saves"
+SYSTEM_LEAKS = "packaging/leaks.txt"
 
 desc "Run all tests, and load the samples of the saves"
 task test: %w[generate save:check] do
@@ -165,7 +166,7 @@ end
 namespace :test do
   desc "Run the tests with the address sanitizer, which also finds leaks and faults in the C code of src/engine/sdl"
   task asan: :generate do
-    blood "test", "--asan"
+    sh({ "LSAN_OPTIONS" => "suppressions=#{File.expand_path(SYSTEM_LEAKS)}:print_suppressions=0" }, "blood", "test", "--asan")
   end
 
   desc "Run the tests with the thread sanitizer"
