@@ -99,3 +99,123 @@ test "the log keeps three older files" {
     assert !std.sys.Fs.exists("player/log.4.txt")?
   }
 }
+
+priv fn save_of(data: UserData, name: str) -> u32 needs { std.sys.Fs } {
+  let bytes = std.sys.Fs.read(data.path(name)) ?? return 0
+  let save = save_file_decode(bytes) ?? return 0
+  save.version
+}
+
+priv fn backup_data(data: UserData) -> Vec<u8> needs { std.sys.Fs } {
+  let bytes = std.sys.Fs.read(data.path(SAVE_BACKUP_FILE)) ?? return []
+  let save = save_file_decode(bytes) ?? return []
+  save.data
+}
+
+test "a damaged save uses the backup and never replaces it" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, module.Direct } {
+    let data = user_data_open("player", 0)
+    assert stored(mut data, 7, 2)
+    assert stored(mut data, 7, 5)
+    let backup = std.sys.Fs.read(data.path(SAVE_BACKUP_FILE))?
+    std.sys.Fs.write(data.path(SAVE_FILE), b"broken".to_vec())?
+    assert storage_load(data.path(SAVE_FILE), module.SAVE_VERSION).status == .LoadedBackup
+    assert stored(mut data, 7, 6)
+    assert std.sys.Fs.read(data.path(SAVE_BACKUP_FILE))? == backup
+    assert storage_load(data.path(SAVE_FILE), module.SAVE_VERSION).status == .Loaded
+    std.sys.Fs.write(data.path(SAVE_FILE), b"broken".to_vec())?
+    let fresh = shared.Api.start(7)
+    assert data.load_game(fresh).data == backup_data(data)
+    shared.Api.stop(fresh)
+    assert std.sys.Fs.read_text(data.path(LOG_FILE))?.contains("WARN The save is damaged. The game uses the backup")
+    std.sys.Fs.remove(data.path(SAVE_FILE))?
+    assert storage_load(data.path(SAVE_FILE), module.SAVE_VERSION).main_was_missing
+    std.sys.Fs.write(data.path(SAVE_BACKUP_FILE), b"broken".to_vec())?
+    assert storage_load(data.path(SAVE_FILE), module.SAVE_VERSION).status == .Damaged
+  }
+}
+
+test "a newer backup stays when the main file is damaged or missing" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, module.Direct } {
+    let data = user_data_open("player", 0)
+    let path = data.path(SAVE_FILE)
+    let newer = save_file_encode(module.SAVE_VERSION + 1, b"future")
+    std.sys.Fs.write(backup_path(path), newer)?
+    assert storage_store(path, module.SAVE_VERSION, b"now") == .Newer
+    assert !std.sys.Fs.exists(path)?
+    std.sys.Fs.write(path, b"broken".to_vec())?
+    assert storage_store(path, module.SAVE_VERSION, b"now") == .Newer
+    assert std.sys.Fs.read(path)? == b"broken".to_vec()
+    assert std.sys.Fs.read(backup_path(path))? == newer
+    assert storage_load(path, module.SAVE_VERSION).status == .Newer
+    let fresh = shared.Api.start(7)
+    let _ = data.load_game(fresh)
+    shared.Api.stop(fresh)
+    assert data.save_locked
+  }
+}
+
+test "an older main file is replaced and its newer backup stays" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    let data = user_data_open("player", 0)
+    let path = data.path(SAVE_FILE)
+    let newer = save_file_encode(3, b"future")
+    std.sys.Fs.write(path, save_file_encode(1, b"old"))?
+    std.sys.Fs.write(backup_path(path), newer)?
+    assert storage_store(path, 2, b"now") == .Stored
+    assert save_of(data, SAVE_FILE) == 2
+    assert std.sys.Fs.read(backup_path(path))? == newer
+    assert storage_store(path, 2, b"later") == .Stored
+    assert std.sys.Fs.read(backup_path(path))? == newer
+  }
+}
+
+test "a save that the game refuses stays as it is" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, module.Direct } {
+    let data = user_data_open("player", 0)
+    let refused = save_file_encode(module.SAVE_VERSION, b"not a save of this game")
+    std.sys.Fs.write(data.path(SAVE_FILE), refused)?
+    let fresh = shared.Api.start(7)
+    assert data.load_game(fresh).data.is_empty()
+    shared.Api.stop(fresh)
+    assert data.save_locked
+    assert !stored(mut data, 7, 1)
+    assert std.sys.Fs.read(data.path(SAVE_FILE))? == refused
+    assert std.sys.Fs.read_text(data.path(LOG_FILE))?.contains("ERROR The game cannot use its save")
+  }
+}
+
+test "a save has a limit in size" {
+  provide { std.sys.MemFs } {
+    let large: Vec<u8> = Vec.filled(SAVE_SIZE_LIMIT + 1, 0u8)
+    assert storage_store("save.dat", 1, large) == .TooLarge
+    assert !std.sys.Fs.exists("save.dat")?
+  }
+}
+
+test "a log has a limit in size" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    let data = user_data_open("player", 3_723_000_000_000)
+    let line = "x".repeat(1000)
+    for _ in 0..LOG_SIZE_LIMIT / 1000 + 50 {
+      data.log(line)
+    }
+    let text = std.sys.Fs.read_text(data.path(LOG_FILE))?
+    assert text.len() <= LOG_SIZE_LIMIT + 16
+    assert text.starts_with("01:02:03 INFO xxx")
+    assert text.ends_with("\nThe log is full\n")
+    data.fail("after the end")
+    assert std.sys.Fs.read_text(data.path(LOG_FILE))?.len() == text.len()
+  }
+}
+
+test "the log has the level of each line and the warnings of the settings" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    let data = user_data_open("player", 0)
+    std.sys.Fs.write(data.path(SETTINGS_FILE), std.bytes.of_str("volume_master = 99\nlanguage = de\n"))?
+    assert data.load_settings().language == .German
+    data.fail("stop")
+    let text = std.sys.Fs.read_text(data.path(LOG_FILE))?
+    assert text == "00:00:00 WARN The setting is unknown or wrong, and the default is used: volume_master = 99\n00:00:00 ERROR stop\n"
+  }
+}

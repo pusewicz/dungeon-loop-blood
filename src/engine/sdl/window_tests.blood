@@ -1,0 +1,98 @@
+namespace engine.sdl
+
+const KEY_DOWN: i32 = 0
+const KEY_UP: i32 = 1
+const FOCUS_LOST: i32 = 2
+const FOCUS_GAINED: i32 = 3
+const QUIT: i32 = 4
+const XBOX: i32 = 0
+const PLAYSTATION: i32 = 1
+const NINTENDO: i32 = 2
+const TYPE_COUNT: i32 = 3
+const SOUTH: i32 = 0
+const START: i32 = 1
+const BUTTON_COUNT: i32 = 2
+
+extern service TestShim {
+  fn start() -> i32 = "gt_test_start"
+  fn stop() = "gt_test_stop"
+  fn push(kind: i32, code: i32, system_key: i32) -> i32 = "gt_test_push"
+  fn gamepad_attach() -> u32 = "gt_test_gamepad_attach"
+  fn gamepad_detach(id: u32) -> i32 = "gt_test_gamepad_detach"
+  fn has_gamepad() -> i32 = "gt_test_has_gamepad"
+  fn kind(family: i32) -> i32 = "gt_test_type"
+  fn button(button: i32) -> i32 = "gt_test_button"
+}
+
+priv fn taken(mut pad: engine.platform.Controls) -> engine.platform.WindowInput needs { engine.platform.Platform } {
+  let events: Vec<engine.platform.Event> = []
+  engine.platform.Platform.poll(mut events)
+  for event in events {
+    pad.handle(event)
+  }
+  pad.take()
+}
+
+priv fn named(family: i32, button: i32) -> str needs { Shim, TestShim } {
+  button_text(TestShim.kind(family), TestShim.button(button))
+}
+
+test "buttons have the names of their gamepad family" {
+  provide { Shim, TestShim } {
+    assert named(XBOX, SOUTH) == "A"
+    assert named(PLAYSTATION, SOUTH) == "×"
+    assert named(NINTENDO, SOUTH) == "B"
+    assert named(PLAYSTATION, START) == "Options"
+    assert named(XBOX, START) == "Menu"
+    assert named(NINTENDO, START) == "+"
+  }
+}
+
+test "each key and button name fits in a prompt" {
+  provide { Shim, TestShim } {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    for code in 0..engine.platform.KEY_LIMIT + 1 {
+      assert Shim.position_name(code, mut buffer) <= shared.PROMPT_LIMIT
+    }
+    assert TestShim.kind(TYPE_COUNT) > 10 && TestShim.button(BUTTON_COUNT) > 20
+    for kind in 0..TestShim.kind(TYPE_COUNT) {
+      for button in 0..TestShim.button(BUTTON_COUNT) {
+        assert button_text(kind, button).len() <= shared.PROMPT_LIMIT
+      }
+    }
+  }
+}
+
+test "events in the SDL queue pause, continue, play and remove a gamepad" {
+  provide { Shim, TestShim, Live } {
+    assert TestShim.start() != 0
+    let pad = engine.platform.Controls {}
+    pad.set_bindings(shared.Settings {})
+
+    assert TestShim.push(FOCUS_LOST, 0, 0) != 0
+    assert taken(mut pad).interrupted && pad.is_away()
+    assert TestShim.push(FOCUS_GAINED, 0, 0) != 0
+    assert TestShim.push(QUIT, 0, 0) != 0
+    assert taken(mut pad).quit && !pad.is_away()
+
+    assert TestShim.push(KEY_DOWN, 26, 1) != 0
+    let system = taken(mut pad)
+    assert system.input.held == 0 && system.input.pressed == 0
+    assert TestShim.push(KEY_DOWN, 26, 0) != 0
+    assert taken(mut pad).input.held == shared.Action.Up.bit()
+    assert TestShim.push(KEY_UP, 26, 0) != 0
+    assert taken(mut pad).input.held == 0
+
+    let id = TestShim.gamepad_attach()
+    assert id != 0
+    let _ = taken(mut pad)
+    assert TestShim.has_gamepad() != 0
+    pad.handle(engine.platform.Event { kind: .ButtonDown, code: TestShim.button(SOUTH) })
+    let pressed = taken(mut pad)
+    assert !pressed.interrupted && pressed.device == .Gamepad
+    assert TestShim.gamepad_detach(id) != 0
+    assert taken(mut pad).interrupted
+    assert TestShim.has_gamepad() == 0
+    TestShim.stop()
+  }
+}

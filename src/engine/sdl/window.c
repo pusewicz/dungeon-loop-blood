@@ -425,3 +425,54 @@ void gt_show_failure(const uint8_t *title, size_t title_size, const uint8_t *mes
 uint64_t gt_failure(uint8_t *target, size_t size) {
   return text_give(SDL_GetError(), target, size);
 }
+
+int32_t gt_test_start(void) {
+  return SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD);
+}
+
+void gt_test_stop(void) {
+  if (gamepad) SDL_CloseGamepad(gamepad);
+  gamepad = NULL;
+  SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD);
+}
+
+int32_t gt_test_push(int32_t kind, int32_t code, int32_t system_key) {
+  static const Uint32 TYPES[] = {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_WINDOW_FOCUS_LOST, SDL_EVENT_WINDOW_FOCUS_GAINED,
+                                 SDL_EVENT_QUIT};
+  SDL_Event event = {0};
+  event.type = TYPES[kind];
+  if (kind <= 1) {
+    event.key.scancode = (SDL_Scancode)code;
+    event.key.down = kind == 0;
+    event.key.mod = system_key ? SDL_KMOD_LGUI : SDL_KMOD_NONE;
+  }
+  return SDL_PushEvent(&event);
+}
+
+int32_t gt_test_type(int32_t family) {
+  static const SDL_GamepadType TYPES[] = {SDL_GAMEPAD_TYPE_XBOXONE, SDL_GAMEPAD_TYPE_PS5, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,
+                                          SDL_GAMEPAD_TYPE_COUNT};
+  return (int32_t)TYPES[family];
+}
+
+int32_t gt_test_button(int32_t button) {
+  static const SDL_GamepadButton BUTTONS[] = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_COUNT};
+  return (int32_t)BUTTONS[button];
+}
+
+uint32_t gt_test_gamepad_attach(void) {
+  SDL_VirtualJoystickDesc desc;
+  SDL_INIT_INTERFACE(&desc);
+  desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+  desc.naxes = 6;
+  desc.nbuttons = 15;
+  return SDL_AttachVirtualJoystick(&desc);
+}
+
+int32_t gt_test_gamepad_detach(uint32_t id) {
+  return SDL_DetachVirtualJoystick(id);
+}
+
+int32_t gt_test_has_gamepad(void) {
+  return gamepad != NULL;
+}

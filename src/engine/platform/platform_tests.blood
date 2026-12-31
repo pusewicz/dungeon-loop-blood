@@ -111,3 +111,132 @@ test "the default keys and buttons have no conflict" {
   assert !bindings_have_conflict(shared.Settings {}, .Keyboard)
   assert !bindings_have_conflict(shared.Settings {}, .Gamepad)
 }
+
+const WANTED: shared.Int2 = shared.Int2 { x: 1280, y: 720 }
+const MINIMUM: shared.Int2 = shared.Int2 { x: 320, y: 180 }
+
+priv fn int2(x: i32, y: i32) -> shared.Int2 { shared.Int2 { x, y } }
+
+priv fn fits(density: f32, display: f32, available: shared.Int2, size: shared.Int2, minimum: shared.Int2) -> bool {
+  let scale = WindowScale { density, display }
+  let smallest = display_smallest_size(MINIMUM, scale, available)
+  let pixels = int2((smallest.x.to_f32() * density).to_i32(), (smallest.y.to_f32() * density).to_i32())
+  let readable = true
+  for kind in [shared.PictureKind.Fixed, .Window] {
+    let steps = shared.canvas_scale(shared.picture_layout(pixels, kind), pixels)
+    readable = readable && steps.to_f32() >= display
+  }
+  display_first_size(WANTED, scale, available) == size && smallest == minimum && readable
+}
+
+test "the first window fits the scale and the display" {
+  assert fits(1.0, 1.0, int2(2560, 1360), int2(1280, 720), int2(320, 180))
+  assert fits(1.0, 1.25, int2(1920, 1000), int2(1600, 900), int2(640, 360))
+  assert fits(1.0, 1.5, int2(2560, 1360), int2(1920, 1080), int2(640, 360))
+  assert fits(1.0, 2.0, int2(3840, 2064), int2(2560, 1440), int2(640, 360))
+  assert fits(1.0, 2.0, int2(1920, 990), int2(1760, 990), int2(640, 360))
+  assert fits(2.0, 2.0, int2(1728, 1000), int2(1280, 720), int2(320, 180))
+  assert fits(1.0, 1.0, int2(1920, 1000), int2(1280, 720), int2(320, 180))
+  assert fits(1.5, 1.5, int2(1707, 900), int2(1280, 720), int2(427, 240))
+  assert fits(2.0, 2.0, int2(1920, 1040), int2(1280, 720), int2(320, 180))
+  assert fits(1.0, 2.0, int2(3840, 2100), int2(2560, 1440), int2(640, 360))
+  assert fits(1.0, 1.0, int2(600, 1000), int2(600, 338), int2(320, 180))
+}
+
+test "the window stays in the display when its scale changes" {
+  let twice = WindowScale { density: 1.0, display: 2.0 }
+  let both = DisplayChange { same_display: true, content_changed: true }
+  let usable = Area { size: int2(2560, 1360) }
+  let large = Area { position: int2(1200, 600), size: int2(2560, 1440) }
+  assert display_placement(MINIMUM, twice, large, usable, both) == Placement { minimum: int2(640, 360), size: int2(2560, 1360), is_moved: true, target: int2(0, 0) }
+  let right = Area { position: int2(1500, 500), size: int2(1280, 720) }
+  assert display_placement(MINIMUM, twice, right, usable, both) == Placement { minimum: int2(640, 360), size: int2(1280, 720), is_moved: true, target: int2(1280, 500) }
+  assert !display_placement(MINIMUM, twice, right, usable, DisplayChange { content_changed: true }).is_moved
+  assert !display_placement(MINIMUM, twice, right, usable, DisplayChange { same_display: true }).is_moved
+  let small = Area { position: int2(-1900, 40), size: int2(400, 200) }
+  let second = Area { position: int2(-1920, 30), size: int2(1920, 1050) }
+  assert display_placement(MINIMUM, twice, small, second, both) == Placement { minimum: int2(640, 360), size: int2(640, 360), is_moved: false, target: int2(-1900, 40) }
+}
+
+test "keys and stick move with full speed at most" {
+  let pad = controls()
+  pad.handle(key(.KeyDown, 7))
+  assert pad.take().input.motion == shared.vec2(1.0, 0.0)
+  pad.handle(Event { kind: .Stick, x: 1.0, y: 0.0 })
+  let input = pad.take().input
+  assert input.motion == shared.vec2(1.0, 0.0)
+  assert input.held == shared.Action.Right.bit()
+}
+
+test "a held stick is not a held key" {
+  let pad = controls()
+  pad.handle(Event { kind: .Stick, x: 1.0, y: 0.0 })
+  let input = pad.take().input
+  assert input.pressed == shared.Action.Right.bit() && input.held == 0 && input.motion.x == 1.0
+}
+
+test "a minimized window interrupts until it is restored or maximized" {
+  let pad = controls()
+  pad.handle(Event { kind: .Minimized })
+  assert pad.take().interrupted && pad.is_away()
+  pad.handle(Event { kind: .Restored })
+  assert !pad.is_away()
+  pad.handle(Event { kind: .Minimized })
+  pad.handle(Event { kind: .Maximized })
+  assert !pad.is_away()
+  pad.handle(Event { kind: .FocusLost })
+  assert pad.is_away()
+  pad.handle(Event { kind: .FocusGained })
+  assert !pad.is_away() && pad.take().interrupted && !pad.take().interrupted
+}
+
+test "a swapped key works after the new bindings and after a reset" {
+  let pad = controls()
+  let settings = shared.Settings {}
+  pad.capturing = .Some(.Primary)
+  pad.handle(key(.KeyDown, 26))
+  let input = pad.take()
+  assert input.input.pressed == 0
+  let .Some(captured) = input.captured else {
+    assert false
+    return
+  }
+  bindings_assign(mut settings, captured)
+  pad.set_bindings(settings)
+  assert !bindings_have_conflict(settings, .Keyboard)
+  pad.handle(key(.KeyDown, 26))
+  assert pad.take().input.pressed == shared.Action.Primary.bit()
+  pad.handle(key(.KeyDown, 44))
+  assert pad.take().input.pressed == shared.Action.Up.bit()
+  settings.keys = [0, 0, 0, 0, 0, 0]
+  pad.set_bindings(settings)
+  pad.handle(key(.KeyDown, 44))
+  assert pad.take().input.pressed == shared.Action.Primary.bit()
+}
+
+test "an extra key works until an action takes it" {
+  let pad = controls()
+  let settings = shared.Settings {}
+  pad.handle(key(.KeyDown, 40))
+  assert pad.take().input.pressed == shared.Action.Primary.bit()
+  bindings_assign(mut settings, Captured { device: .Keyboard, action: .Menu, code: 40 })
+  pad.set_bindings(settings)
+  pad.handle(key(.KeyDown, 40))
+  assert pad.take().input.pressed == shared.Action.Menu.bit()
+}
+
+test "each default key and button has a code" {
+  let settings = shared.Settings {}
+  for device in [shared.Device.Keyboard, .Gamepad] {
+    for code in bindings_codes(settings, device) {
+      assert code != 0
+    }
+  }
+}
+
+test "a prompt name is cut at a whole letter" {
+  let prompt = shared.prompt_make("WWWWWWWWWWWWWWWWWWWWWWWW", "ÄÄÄÄÄÄÄÄÄÄÄÄ")
+  assert prompt.name.len() == shared.PROMPT_LIMIT - 1
+  assert prompt.position_name == "ÄÄÄÄÄÄÄÄÄ"
+  assert shared.prompt_make("Space", "").name == "Space"
+}

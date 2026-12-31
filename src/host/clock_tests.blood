@@ -1,0 +1,30 @@
+namespace host
+
+const SECOND: u64 = 1_000_000_000
+
+test "the clock makes whole ticks and keeps the rest" {
+  let clock = Clock {}
+  assert clock.advance(0.5 / 60.0, 0) == 0
+  assert (clock.tick_fraction() - 0.5).abs() < 0.001
+  assert clock.advance(1.5 / 60.0, 0) == 2
+  assert clock.advance(10.0, 0) == (MAX_FRAME_SECONDS * shared.TICKS_PER_SECOND.to_f64()).to_u64()
+}
+
+test "a press waits for the next tick" {
+  let clock = Clock {}
+  assert clock.advance(0.1 / 60.0, shared.Action.Primary.bit()) == 0
+  assert clock.advance(1.0 / 60.0, 0) == 1
+  assert clock.take_pressed() == shared.Action.Primary.bit()
+  assert clock.take_pressed() == 0
+}
+
+test "a long gap of the wall clock is a sleep" {
+  let clock = Clock {}
+  let start = 1_000_000 * SECOND
+  let hour = 3600 * SECOND
+  assert !clock.slept(start)
+  assert !clock.slept(start + SECOND)
+  assert clock.slept(start + hour)
+  assert !clock.slept(start + hour + SECOND)
+  assert !clock.slept(start)
+}

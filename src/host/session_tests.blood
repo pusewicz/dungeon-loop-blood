@@ -121,3 +121,122 @@ test "a session without a folder writes nothing" {
     session.close(.End)
   }
 }
+
+priv fn replayed(mut replay: Replay) -> module.Module {
+  let m = module.Module.new(replay.header.seed)
+  while replay.take_input() is .Some(input) {
+    m.step(input)
+    replay.check(m.status().hash)
+  }
+  m
+}
+
+test "a session that is cut off plays up to the cut" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let bytes = std.sys.Fs.read(written("player", 1, 400))?
+    let .Some(replay) = replay_decode(bytes[0..bytes.len() * 2 / 3 + 5]) else {
+      assert false
+      return
+    }
+    let _ = replayed(mut replay)
+    assert replay.end == .Cut
+    assert replay.tick > 0 && replay.tick < 400
+    assert replay.checks > 0
+  }
+}
+
+test "a changed input is found at the next hash" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let .Some(replay) = replay_load(written("player", 1, 400)) else {
+      assert false
+      return
+    }
+    let changed: u32 = 0
+    for index in 0..replay.entries.len() {
+      if changed == 0 && replay.entries[index].kind == .Input && replay.entries[index].tick > 200 {
+        replay.entries[index].input.motion.x += 0.01
+        replay.entries[index].input.held ^= shared.Action.Primary.bit()
+        replay.entries[index].input.pressed ^= shared.Action.Primary.bit()
+        changed = replay.entries[index].tick
+      }
+    }
+    assert changed > 200
+    let _ = replayed(mut replay)
+    let second = shared.TICKS_PER_SECOND.to_u32()
+    assert replay.end == .Different
+    assert replay.tick == (changed / second + 1) * second
+    assert replay.checks == (changed / second).to_u64()
+    assert replay.equal_tick == changed / second * second
+  }
+}
+
+test "a reload ends the replay at its tick" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let session = session_open("player", header(7), SECOND_NS)
+    let path = session.path.clone()
+    for input in inputs(100) {
+      session.record_input(input)
+    }
+    session.close(.Reload)
+    session.record_input(shared.Input {})
+    let .Some(replay) = replay_load(path) else {
+      assert false
+      return
+    }
+    let _ = replayed(mut replay)
+    assert replay.end == .Reloaded && replay.tick == 100
+  }
+}
+
+test "another version, commit or layout gives a warning" {
+  let good = Replay { header: SessionHeader { version: GAME_VERSION, commit: GAME_COMMIT, layout: module.layout(), seed: 1 } }
+  let is_named = GAME_COMMIT != "none" && !GAME_COMMIT.contains("-dirty")
+  assert good.fit_warning(module.layout()).is_none() == is_named
+  let version = Replay { header: SessionHeader { version: "$GAME_VERSION.1", ..good.header.clone() } }
+  assert (version.fit_warning(module.layout()) ?? "").contains("The replay is from version")
+  let commit = Replay { header: SessionHeader { commit: "x$GAME_COMMIT", ..good.header.clone() } }
+  assert (commit.fit_warning(module.layout()) ?? "").contains("The replay is from version")
+  assert (good.fit_warning(module.layout() ^ 1) ?? "").contains("The types of the rules changed") == is_named
+  let unnamed = Replay { header: SessionHeader { version: GAME_VERSION, commit: GAME_COMMIT, layout: 5 } }
+  assert unnamed.fit_warning(5).is_some() == !is_named
+}
+
+test "a damaged start is refused" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let bytes = std.sys.Fs.read(written("player", 1, 10))?
+    let start = header(7).encode().len()
+    assert replay_decode(bytes).is_some()
+    for size in [0u64, 10, start - 1, start / 2] {
+      assert replay_decode(bytes[0..size]).is_none()
+    }
+    for at in 0..start {
+      let damaged = bytes.clone()
+      damaged[at] ^= 1
+      assert replay_decode(damaged).is_none()
+    }
+  }
+}
+
+test "a replay file has a limit in size" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let session = session_open("player", header(7), SECOND_NS)
+    let path = session.path.clone()
+    session.size = SESSION_SIZE_LIMIT - 5 * SESSION_ENTRY_SIZE
+    for step in 0..10 {
+      session.record_input(shared.Input { motion: shared.vec2(step.to_f32(), 0.0) })
+    }
+    assert !session.is_open()
+    assert session.warnings == ["The replay file is full. The rest of this session is not in it"]
+    let .Some(replay) = replay_load(path) else {
+      assert false
+      return
+    }
+    assert replay.entries.len() == 5
+    assert replay.entries[4].kind == .End && replay.entries[3].kind == .Input
+  }
+}
