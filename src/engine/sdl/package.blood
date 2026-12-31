@@ -16,7 +16,7 @@ Package {
             libs: ["SDL3"]
         }
         macos: Link {
-            libs: ["iconv"]
+            libs: ["iconv", "m", "pthread"]
             frameworks: [
                 "AVFoundation", "AudioToolbox", "Carbon", "Cocoa", "CoreAudio", "CoreHaptics", "CoreMedia", "CoreVideo",
                 "ForceFeedback", "Foundation", "GameController", "IOKit", "Metal", "QuartzCore", "UniformTypeIdentifiers",
