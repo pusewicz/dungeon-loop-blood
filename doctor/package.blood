@@ -1,0 +1,9 @@
+Package {
+    name: "doctor"
+    src: "."
+    ffi: Ffi {
+        symbols: ["doctor_*"]
+        common: Link { c_sources: ["faults.c"] }
+        linux: Link { libs: ["pthread"] }
+    }
+}

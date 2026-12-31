@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 CRASH_KINDS = {
-  "Assertion" => /blood trap: assertion_failed in host:host\.crash at src\/host\/run\.blood:\d+/,
+  "Assertion" => %r{blood trap: assertion_failed in host:host\.crash at src/host/run\.blood:\d+},
   "Bounds" => /blood trap: bounds_check in host:host\.crash/,
   "Overflow" => /blood trap: integer_overflow in host:host\.crash/,
   "Memory" => /Signal SIG(SEGV|BUS)/,

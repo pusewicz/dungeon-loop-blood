@@ -61,6 +61,9 @@ test "the same seed gives the same state and picture" {
     assert !first_data.is_empty()
     assert first_data == second_data
     assert first.frame.picture.layout.canvas == shared.CANVAS_SMALLEST
+    first.destroy()
+    second.destroy()
+    other.destroy()
   }
 }
 
@@ -131,6 +134,7 @@ test "a session of the player is written and plays again" {
     assert again.replay.checked == 3
     assert again.replay.different_at.is_none()
     assert shared.Api.status(again.states).hash == hash
+    again.destroy()
   }
 }
 
@@ -140,6 +144,7 @@ test "the open menu stops the rules" {
     play(mut app, 60)
     assert app.frame.paused
     assert shared.Api.status(app.states).tick <= 1
+    app.destroy()
   }
 }
 

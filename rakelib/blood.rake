@@ -8,7 +8,7 @@ INFO_FILE = "src/host/info.blood"
 COMMIT_FILE = "src/host/commit.blood"
 
 def blood_gap
-  output, status = Open3.capture2e("blood", "--version")
+  _, status = Open3.capture2e("blood", "--version")
   return "The compiler `blood` is missing. Install it: #{BLOOD_INSTALL}" unless status.success?
 
   nil

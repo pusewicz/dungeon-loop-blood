@@ -1,0 +1,101 @@
+namespace host
+
+const FUZZ_BYTES: u64 = 96
+const FUZZ_CHANGES: u64 = 6
+const FUZZ_STEPS: u64 = 100000
+
+priv fn any_bytes(mut t: std.Tape, limit: u64) -> Vec<u8> {
+  let count = t.pick(limit)
+  let bytes: Vec<u8> = Vec.with_capacity(count)
+  for _ in 0..count {
+    bytes.push(t.pick(256).to_u8())
+  }
+  bytes
+}
+
+priv fn changed(mut t: std.Tape, move bytes: Vec<u8>) -> Vec<u8> {
+  if bytes.is_empty() { return bytes }
+  for _ in 0..t.pick(FUZZ_CHANGES) {
+    let at = t.pick(bytes.len())
+    bytes[at] = t.pick(256).to_u8()
+  }
+  if t.pick(4) == 0 { bytes.truncate(t.pick(bytes.len())) }
+  bytes
+}
+
+priv fn session_bytes(mut t: std.Tape) -> Vec<u8> {
+  let header = SessionHeader { version: GAME_VERSION, commit: "abc", layout: 7, seed: t.pick(1000), save_version: 1, save: any_bytes(mut t, 24) }
+  let data = header.encode()
+  let tick: u32 = 0
+  for _ in 0..t.pick(12) {
+    tick += t.pick(4).to_u32()
+    let kind = if t.pick(2) == 0 { EntryKind.Input } else { EntryKind.Hash }
+    let entry = Entry { tick, kind, input: shared.Input { held: t.pick(16).to_u32() }, hash: t.pick(1000) }
+    entry.encode(mut data)
+  }
+  data
+}
+
+priv fn played_steps(mut replay: Replay) -> u64 {
+  let steps: u64 = 0
+  while replay.input() is .Some(_) && steps < FUZZ_STEPS {
+    replay.check(steps)
+    steps += 1
+  }
+  steps
+}
+
+@tag("fuzz")
+test "a changed replay file is read or refused, and never stops the game" (seed: u64, mut t: std.Tape) {
+  let whole = session_bytes(mut t)
+  let first = replay_decode(whole)
+  assert first is .Some(_)
+  let data = changed(mut t, move whole)
+  let replay = replay_decode(data) ?? first ?? Replay {}
+  assert played_steps(mut replay) < FUZZ_STEPS
+  let _ = replay_decode(any_bytes(mut t, FUZZ_BYTES))
+}
+
+@tag("fuzz")
+test "a changed save file is refused, and a whole one comes back equal" (seed: u64, mut t: std.Tape) {
+  let payload = any_bytes(mut t, FUZZ_BYTES)
+  let version = t.pick(8).to_u32()
+  let file = save_file_encode(version, payload)
+  let .Some(whole) = save_file_decode(file) else {
+    assert false
+    return
+  }
+  assert whole.version == version && whole.data == payload
+  let other = changed(mut t, file.clone())
+  if other != file { assert save_file_decode(other).is_none() }
+  let _ = save_file_decode(any_bytes(mut t, FUZZ_BYTES))
+  let fresh = module.Module.new(7)
+  let before = fresh.save()
+  if !fresh.load(version, payload) { assert fresh.save() == before }
+}
+
+@tag("fuzz")
+test "any settings text gives settings in their limits" (seed: u64, mut t: std.Tape) {
+  let bytes = changed(mut t, std.bytes.of_str(settings_format(shared.Settings { language: .German })))
+  let text: Option<str> = try std.text.from_utf8_slice(bytes)
+  let settings = settings_parse(text ?? "")
+  for group in [shared.Volume.Master, .Effects, .Music, .Interface] {
+    assert settings.volume(group) >= 0 && settings.volume(group) <= shared.VOLUME_STEPS
+  }
+  assert settings_parse(settings_format(settings)) == settings
+}
+
+@tag("fuzz")
+test "any picture or sound file is decoded or refused" (seed: u64, mut t: std.Tape) {
+  let size = shared.Int2 { x: 1 + t.pick(4).to_i32(), y: 1 + t.pick(4).to_i32() }
+  let file = engine.codec.png_encode(shared.Image.filled(size, shared.WHITE))
+  let whole = engine.codec.png_decode(file) ?? shared.Image {}
+  assert whole.size == size
+  let picture = engine.codec.png_decode(changed(mut t, move file)) ?? whole
+  assert picture.pixels.len() == picture.size.x.to_u64() * picture.size.y.to_u64() * 4
+  let tone: Vec<f32> = Vec.filled(16, 0.25f32)
+  let sound = engine.codec.wav_encode(tone)
+  assert engine.codec.wav_decode(sound) is .Some(_)
+  let _ = engine.codec.wav_decode(changed(mut t, move sound))
+  let _ = engine.codec.wav_decode(any_bytes(mut t, FUZZ_BYTES))
+}

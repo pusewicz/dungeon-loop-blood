@@ -31,7 +31,7 @@ def sdl_system_libraries(platform)
 end
 
 def sdl_manifest_libraries
-  section = File.read("#{SDL_PACKAGE_DIR}/package.blood")[/#{HOST_OS}: Link \{.*?\n        \}|#{HOST_OS}: Link \{[^\n]*\}/m].to_s
+  section = File.read("#{SDL_PACKAGE_DIR}/package.blood")[/#{HOST_OS}: Link \{.*?\n        \}|#{HOST_OS}: Link \{[^\n]*\}/mo].to_s
   libraries = section[/libs: \[(.*?)\]/m, 1].to_s.scan(/"([^"]+)"/).flatten.map { |name| "-l#{name}" }
   frameworks = section[/frameworks: \[(.*?)\]/m, 1].to_s.scan(/"([^"]+)"/).flatten.map { |name| "-Wl,-framework,#{name}" }
   libraries + frameworks

@@ -8,6 +8,20 @@ priv fn played(seed: u64, beeps: u64) -> shared.States needs { shared.Api } {
   states
 }
 
+priv fn saved(seed: u64, beeps: u64) -> Vec<u8> needs { shared.Api } {
+  let states = played(seed, beeps)
+  let save = shared.Api.save(states)
+  shared.Api.stop(states)
+  save
+}
+
+priv fn stored(mut data: UserData, seed: u64, beeps: u64) -> bool needs { shared.Api, std.sys.Fs } {
+  let states = played(seed, beeps)
+  let done = data.store_game(states)
+  shared.Api.stop(states)
+  done
+}
+
 test "a save file comes back equal and a changed one is refused" {
   let file = save_file_encode(3, b"abcdef")
   let .Some(save) = save_file_decode(file) else {
@@ -28,24 +42,26 @@ test "settings and the game are stored and loaded" {
     let settings = shared.Settings { language: .German }
     assert data.store_settings(settings)
     assert data.load_settings() == settings
-    assert data.store_game(played(7, 3))
+    assert stored(mut data, 7, 3)
     let fresh = shared.Api.start(7)
     let save = data.load_game(fresh)
     assert save.version == module.SAVE_VERSION
-    assert shared.Api.save(fresh) == shared.Api.save(played(7, 3))
-    assert shared.Api.save(fresh) != shared.Api.save(played(7, 2))
+    assert shared.Api.save(fresh) == saved(7, 3)
+    assert shared.Api.save(fresh) != saved(7, 2)
+    shared.Api.stop(fresh)
   }
 }
 
 test "a broken save falls back to the backup" {
   provide { std.sys.MemFs, module.Direct } {
     let data = user_data_open("player")
-    assert data.store_game(played(7, 2))
-    assert data.store_game(played(7, 5))
+    assert stored(mut data, 7, 2)
+    assert stored(mut data, 7, 5)
     std.sys.Fs.write(data.path(SAVE_FILE), b"broken".to_vec())?
     let fresh = shared.Api.start(7)
     let _ = data.load_game(fresh)
-    assert shared.Api.save(fresh) == shared.Api.save(played(7, 2))
+    assert shared.Api.save(fresh) == saved(7, 2)
+    shared.Api.stop(fresh)
   }
 }
 
@@ -57,7 +73,8 @@ test "a save from a newer version is never replaced" {
     let fresh = shared.Api.start(7)
     let save = data.load_game(fresh)
     assert save.data.is_empty() && data.save_locked
-    assert !data.store_game(played(7, 1))
+    assert !stored(mut data, 7, 1)
+    shared.Api.stop(fresh)
     assert std.sys.Fs.read(data.path(SAVE_FILE))? == newer
   }
 }

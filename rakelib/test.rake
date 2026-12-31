@@ -19,7 +19,7 @@ task speed: "build:tools" do
   SPEED_LIMITS.each do |name, limit|
     milliseconds = output[/^#{name}_ns (\d+)/, 1].to_i / 1_000_000.0
     note = milliseconds > limit ? "  WARNING: above #{limit} ms" : ""
-    puts format("%-6s %10.6f ms%s", name, milliseconds, note)
+    puts "#{name.to_s.ljust(6)} #{format("%.6f", milliseconds).rjust(10)} ms#{note}"
   end
 end
 
@@ -35,4 +35,53 @@ namespace :save do
   task check: "build:tools" do
     sh TOOLS_BINARY, "save-check", SAVE_SAMPLES_DIR
   end
+end
+
+namespace :test do
+  desc "Run the tests with the address sanitizer, which also finds leaks and faults in the C code of src/engine/sdl"
+  task asan: :generate do
+    blood "test", "--asan"
+  end
+
+  desc "Run the tests with the thread sanitizer"
+  task tsan: :generate do
+    blood "test", "--tsan"
+  end
+
+  desc "Run the tests with full optimization, as the release build has it"
+  task release: :generate do
+    blood "test", "--release"
+  end
+end
+
+desc "Search for inputs that break the readers of files, FUZZ_SECONDS seconds for each test (default 30)"
+task fuzz: :generate do
+  blood "test", "--tag", "fuzz", "--fuzz", "#{ENV.fetch("FUZZ_SECONDS", "30")}s"
+end
+
+DOCTOR_CASES = {
+  "--release" => { "bounds" => "bounds_check", "overflow" => "integer_overflow", "division" => "division_by_zero" },
+  "--asan" => { "use after free" => "heap-use-after-free", "heap overflow" => "heap-buffer-overflow" },
+  "--tsan" => { "data race" => "ThreadSanitizer: data race" }
+}.freeze
+
+desc "Prove that the checks of Blood and the sanitizers find the faults in doctor/"
+task :doctor do
+  missed = DOCTOR_CASES.flat_map do |flag, cases|
+    output, = Open3.capture2e("blood", "test", flag, "--engine", "native", chdir: "doctor")
+    results = output.split(/^doctor\./).to_h { |part| [part[/\A[a-z ]+?(?= \()/], part] }
+    cases.reject { |name, expected| results[name].to_s.match?(/fail cases=.*#{Regexp.escape(expected)}/m) }
+         .map { |name, expected| "#{flag}: `#{name}` does not stop with #{expected}" }
+  end
+  abort "The checks miss faults:\n  #{missed.join("\n  ")}" if missed.any?
+  puts "The checks find #{DOCTOR_CASES.values.sum(&:size)} faults"
+end
+
+desc "Run all checks before a release: doctor, lint, tests with sanitizers, references"
+task :check do
+  %w[doctor lint lint:ruby test test:asan test:tsan test:release test:private playtest reference:check].each do |name|
+    puts "== #{name}"
+    Rake::Task[name].invoke
+  end
+  puts "== all checks passed"
 end

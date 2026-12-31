@@ -1,0 +1,38 @@
+namespace doctor
+
+extern service Faults {
+  fn use_after_free() -> i32 = "doctor_use_after_free"
+  fn overflow(index: i32) -> i32 = "doctor_overflow"
+  fn data_race() -> i32 = "doctor_data_race"
+}
+
+priv fn at(values: [u64], index: u64) -> u64 { values[index] }
+
+priv fn sum(a: u32, b: u32) -> u32 { a + b }
+
+priv fn part(a: u64, b: u64) -> u64 { a / b }
+
+test "bounds" (seed: u64) {
+  let values: Vec<u64> = [1, 2, 3]
+  assert at(values, seed + 3) == 0
+}
+
+test "overflow" (seed: u64) {
+  assert sum(4294967295u32, seed.to_u32() + 1) == 0
+}
+
+test "division" (seed: u64) {
+  assert part(7, seed / 100) == 0
+}
+
+test "use after free" {
+  provide { Faults } { assert Faults.use_after_free() == 7 }
+}
+
+test "heap overflow" {
+  provide { Faults } { assert Faults.overflow(4) == 7 }
+}
+
+test "data race" {
+  provide { Faults } { assert Faults.data_race() > 0 }
+}

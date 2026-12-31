@@ -19,12 +19,16 @@ pub struct LoadedSave {
   pub data: Vec<u8> = []
 }
 
+priv fn save_hash(version: u32, payload: [u8]) -> u64 {
+  shared.hash_bytes(shared.HASH_SEED ^ version.to_u64(), payload)
+}
+
 pub fn save_file_encode(version: u32, payload: [u8]) -> Vec<u8> {
   let data: Vec<u8> = Vec.with_capacity(payload.len() + SAVE_HEADER_SIZE)
   data.push_u32_le(SAVE_MAGIC)
   data.push_u32_le(version)
   data.push_u32_le(payload.len().to_u32())
-  data.push_u64_le(shared.hash_bytes(shared.HASH_SEED, payload))
+  data.push_u64_le(save_hash(version, payload))
   data.push_bytes(payload)
   data
 }
@@ -37,7 +41,7 @@ pub fn save_file_decode(data: [u8]) -> Option<LoadedSave> {
   let hash = reader.u64_le()?
   if reader.remaining() != size { return .None }
   let payload = reader.take(size)?
-  if shared.hash_bytes(shared.HASH_SEED, payload) != hash { return .None }
+  if save_hash(version, payload) != hash { return .None }
   .Some(LoadedSave { version, data: payload.to_vec() })
 }
 
