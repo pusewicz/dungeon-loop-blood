@@ -125,7 +125,7 @@ A usual game changes only `game.rb`, `README.md`, `references`, `assets`, `src/g
 ## Checks
 
 - `rake`: lint, tests and the dev build.
-- `rake check`: all checks before a release: doctor, lint, tests with the address and the thread sanitizer and at full speed, bot games, references.
+- `rake check`: all checks before a release: doctor, lint, tests with the address, the undefined behavior and the thread sanitizer and at full speed, bot games, references.
 - `rake test:layouts` and `rake test:layers` prove that the hash of a type and the layer check find what they must find.
 - `rake reference:check` permits a difference of 2 in a color value, and writes a picture of the differences. `rake smoke` runs the dev build
   with the validation of the graphics system, and fails at each warning.

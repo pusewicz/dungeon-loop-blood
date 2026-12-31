@@ -164,6 +164,11 @@ namespace :test do
 end
 
 namespace :test do
+  desc "Run the tests with the sanitizer for undefined behavior, which checks the C code of src/engine/sdl"
+  task ubsan: :generate do
+    blood "test", "--ubsan"
+  end
+
   desc "Run the tests with the address sanitizer, which also finds leaks and faults in the C code of src/engine/sdl"
   task asan: :generate do
     sh({ "LSAN_OPTIONS" => "suppressions=#{File.expand_path(SYSTEM_LEAKS)}:print_suppressions=0" }, "blood", "test", "--asan")
@@ -205,7 +210,7 @@ end
 
 desc "Run all checks before a release: doctor, lint, tests with sanitizers, references"
 task :check do
-  %w[doctor lint lint:ruby test test:layouts test:layers test:asan test:tsan test:release test:private playtest reference:check].each do |name|
+  %w[doctor lint lint:ruby test test:layouts test:layers test:asan test:ubsan test:tsan test:release test:private playtest reference:check].each do |name|
     puts "== #{name}"
     Rake::Task[name].invoke
   end
