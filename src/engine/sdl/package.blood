@@ -8,9 +8,9 @@ Package {
         Dep { name: "engine.renderer" }
     ]
     ffi: Ffi {
-        symbols: ["gt_*", "ga_*", "gg_*"]
+        symbols: ["gt_*", "ga_*", "gg_*", "gc_*"]
         common: Link {
-            c_sources: ["window.c", "audio.c", "gpu.c", "miniaudio.c"]
+            c_sources: ["window.c", "audio.c", "gpu.c", "crash.c", "miniaudio.c"]
             include_dirs: [".", "vendor/include"]
             lib_dirs: ["vendor/lib"]
             libs: ["SDL3"]

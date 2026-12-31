@@ -18,6 +18,12 @@ extern service Shim {
   fn base_folder(mut target: [u8]) -> u64 = "gt_base_folder"
   fn show_failure(title: [u8], message: [u8]) = "gt_show_failure"
   fn failure(mut target: [u8]) -> u64 = "gt_failure"
+  fn system_name(mut target: [u8]) -> u64 = "gc_system"
+  fn crash_install(directory: [u8]) = "gc_install"
+  fn crash_fact(name: [u8], value: [u8]) = "gc_set_fact"
+  fn crash_pump() = "gc_pump"
+  fn crash_exit_after_report(wanted: i32) = "gc_exit_after_report"
+  fn crash_test(kind: i32) -> i32 = "gc_test"
 }
 
 pub fn event_kind(number: i32) -> Option<engine.platform.EventKind> {
@@ -119,6 +125,22 @@ pub layer Live: engine.platform.Platform needs { Shim } {
     let length = Shim.failure(mut buffer)
     text_of(buffer, length)
   }
+
+  fn system_name() -> str {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.system_name(mut buffer)
+    text_of(buffer, length)
+  }
+
+  fn crash_install(directory: str) { Shim.crash_install(std.bytes.of_str(directory)) }
+
+  fn crash_fact(name: str, value: str) { Shim.crash_fact(std.bytes.of_str(name), std.bytes.of_str(value)) }
+
+  fn crash_pump() { Shim.crash_pump() }
+
+  fn crash_exit_after_report(wanted: bool) { Shim.crash_exit_after_report(if wanted { 1 } else { 0 }) }
+
+  fn crash_test(kind: i32) -> i32 { Shim.crash_test(kind) }
 }
 
 extern service AudioShim {

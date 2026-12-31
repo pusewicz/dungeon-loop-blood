@@ -57,4 +57,10 @@ pub service Platform {
   fn base_folder() -> str
   fn show_failure(title: str, message: str)
   fn failure() -> str
+  fn system_name() -> str
+  fn crash_install(directory: str)
+  fn crash_fact(name: str, value: str)
+  fn crash_pump()
+  fn crash_exit_after_report(wanted: bool)
+  fn crash_test(kind: i32) -> i32
 }

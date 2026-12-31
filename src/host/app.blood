@@ -60,7 +60,7 @@ pub fn App.destroy(mut app: App) needs { engine.audio.Audio, engine.renderer.Gpu
   engine.renderer.Gpu.destroy()
 }
 
-pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool) -> Started needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
+pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool) -> Started needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform } {
   let replay = Replay {}
   if !options.replay.is_empty() {
     replay = replay_load(options.replay) ?? return .Failed("The replay file cannot be read.")
@@ -73,6 +73,16 @@ pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool)
   }
 
   app.data = user_data_open(data_folder)
+  if app.data.rotate_crash() { app.data.log("The last run crashed. The report is crash.1.txt in the folder of this log") }
+  if app.data.is_open() {
+    engine.platform.Platform.crash_install(app.data.directory)
+    engine.platform.Platform.crash_fact("Commit", GAME_COMMIT)
+    engine.platform.Platform.crash_fact("Version", GAME_VERSION)
+    engine.platform.Platform.crash_fact("System", engine.platform.Platform.system_name())
+    engine.platform.Platform.crash_fact("GPU", engine.renderer.Gpu.name())
+    engine.platform.Platform.crash_fact("Driver", engine.renderer.Gpu.driver())
+    if !options.replay.is_empty() { engine.platform.Platform.crash_fact("Replay", std.path.file_name(options.replay) ?? "") }
+  }
   app.settings = app.data.load_settings()
   if shared.language_of(options.language) is .Some(language) { app.settings.language = language }
   app.stored = app.settings

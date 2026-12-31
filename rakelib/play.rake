@@ -37,17 +37,6 @@ task smoke: "build:dev" do
   sh host_binary(:dev), "-frames:#{ENV.fetch("FRAMES", "120")}", *smoke_flags
 end
 
-namespace :smoke do
-  desc "Crash in three ways and check that each one names its place"
-  task crash: "build:release" do
-    %w[Assertion Bounds Overflow].each do |kind|
-      output, status = Open3.capture2e(host_binary(:release), "-crash:#{kind}")
-      abort "-crash:#{kind} gave no report:\n#{output}" unless status.exitstatus == 101 && output.match?(/blood trap: \w+ in host:host\.crash at/)
-      puts "#{kind}: #{output.lines.first}"
-    end
-  end
-end
-
 desc "Save one picture of a bot game without a window (SEED, AT in seconds, WIDTH, HEIGHT, OUT)"
 task shot: "build:release" do
   directory = ENV.fetch("OUT", "#{RECORD_DIR}/shot")

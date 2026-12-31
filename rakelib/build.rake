@@ -7,11 +7,21 @@ def host_binary(config)
   "#{HOST_BUILD_DIR}/#{config}/#{GAME.fetch(:id)}#{".exe" if HOST_OS == :windows}"
 end
 
+def symbols_binary(config)
+  "#{host_binary(config)}.symbols"
+end
+
+def strip_binary(source, target)
+  cp source, target, verbose: false
+  sh "strip", "--strip-all", target, verbose: false if HOST_OS == :linux
+end
+
 def build_game(config)
   abort "SDL, miniaudio or slangc is missing. Run `rake setup`" unless sdl_installed?
   binary = host_binary(config)
   mkdir_p File.dirname(binary), verbose: false
-  blood "build", "app.main", CONFIGS.fetch(config), "-o", binary
+  blood "build", "app.main", CONFIGS.fetch(config), "--symbols", "-o", symbols_binary(config)
+  strip_binary symbols_binary(config), binary
   binary
 end
 

@@ -32,7 +32,7 @@ test "a wrong option is refused" {
 
 test "the help names each option" {
   let help = options_help()
-  for name in ["seed", "bot", "mute", "frames", "record", "from", "seconds", "width", "height", "paused", "replay", "display", "data", "language", "crash"] {
+  for name in ["seed", "bot", "mute", "frames", "record", "from", "seconds", "width", "height", "paused", "replay", "display", "data", "language", "crash", "crash-to-system"] {
     assert help.contains("-$name")
   }
 }

@@ -18,9 +18,15 @@ priv layer TestWindow: engine.platform.Platform {
   fn base_folder() -> str { "" }
   fn show_failure(title: str, message: str) {}
   fn failure() -> str { "" }
+  fn system_name() -> str { "Test" }
+  fn crash_install(directory: str) {}
+  fn crash_fact(name: str, value: str) {}
+  fn crash_pump() {}
+  fn crash_exit_after_report(wanted: bool) {}
+  fn crash_test(kind: i32) -> i32 { 0 }
 }
 
-priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
+priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform } {
   match app_start(options, data, 1, false) {
     .Ready(app) => app
     .Failed(message) => {
@@ -38,7 +44,7 @@ priv fn play(mut app: App, frames: u64) needs { std.sys.Fs, std.sys.Stdio, engin
 }
 
 test "the same seed gives the same state and picture" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     let first = started(Options { seed: 7, bot: true }, "")
     let second = started(Options { seed: 7, bot: true }, "")
     let other = started(Options { seed: 8, bot: true }, "")
@@ -87,7 +93,7 @@ priv layer NoGpu: engine.renderer.Gpu {
 }
 
 test "a missing GPU stops the start with a message" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, engine.audio.Audio.Silent, NoGpu } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, NoGpu } {
     let message = match app_start(Options { seed: 7 }, "", 1, false) {
       .Ready(_) => ""
       .Failed(message) => message
@@ -104,7 +110,7 @@ test "the embedded atlas and sounds are files of the right kind" {
 }
 
 test "a session of the player is written and plays again" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     let app = started(Options { seed: 7 }, "player")
     assert app.session.is_open()
     let path = app.session.path.clone()
@@ -129,7 +135,7 @@ test "a session of the player is written and plays again" {
 }
 
 test "the open menu stops the rules" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     let app = started(Options { seed: 7, paused: true }, "")
     play(mut app, 60)
     assert app.frame.paused
@@ -138,7 +144,7 @@ test "the open menu stops the rules" {
 }
 
 test "a record writes a picture, the sound and the state" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     let app = started(Options { seed: 7, bot: true, record: "out", start: 1.0, width: 640, height: 400 }, "")
     assert record(move app)
     let picture = engine.codec.png_decode(std.sys.Fs.read("out/picture.png")?) ?? shared.Image {}
@@ -152,7 +158,7 @@ test "a record writes a picture, the sound and the state" {
 }
 
 test "a video has one picture for each frame" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     let app = started(Options { seed: 7, bot: true, record: "out", seconds: 0.1, width: 320, height: 180 }, "")
     assert record(move app)
     assert std.sys.Fs.exists("out/frame-00000.png")?
@@ -165,5 +171,17 @@ test "the window loop ends at a quit event" {
   provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, std.sys.Clock.Fixed, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     assert run(Options { seed: 7 }) == 0
     assert std.sys.Fs.exists("player/log.txt")?
+  }
+}
+
+test "the next start tells about a crash report and keeps it" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+    std.sys.Fs.make_dir_all("player")?
+    std.sys.Fs.write("player/crash.txt", std.bytes.of_str("Signal SIGSEGV"))?
+    let app = started(Options { seed: 7 }, "player")
+    app.finish()
+    assert !std.sys.Fs.exists("player/crash.txt")?
+    assert std.sys.Fs.read_text("player/crash.1.txt")? == "Signal SIGSEGV"
+    assert std.sys.Fs.read_text("player/log.txt")?.contains("The last run crashed")
   }
 }
