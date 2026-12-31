@@ -27,11 +27,17 @@ def info_text
   "namespace host\n\n#{constants.join}"
 end
 
-def commit_text
+def game_commit
+  return ENV.fetch("GAME_COMMIT") if ENV.key?("GAME_COMMIT")
+
   commit = git_output("rev-parse", "--short=12", "HEAD")
   commit = "unknown" if commit.empty?
   commit += "+changes" unless git_output("status", "--porcelain").empty?
-  "namespace host\n\npub const GAME_COMMIT: str = #{commit.dump}\n"
+  commit
+end
+
+def commit_text
+  "namespace host\n\npub const GAME_COMMIT: str = #{game_commit.dump}\n"
 end
 
 def write_changed(path, text)

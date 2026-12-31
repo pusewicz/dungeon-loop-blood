@@ -86,28 +86,114 @@ static const char *trap_message(void) {
 
 #ifdef _WIN32
 
-static void capture_start(void) {}
-void gc_pump(void) {}
-static void install_handlers(void) {}
-static int capture_stack(int limit, uintptr_t frames[]) {
-  (void)limit;
-  (void)frames;
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+
+enum {
+  RESERVED_STACK_SIZE = 128 * 1024,
+  WIDE_PATH_SIZE = 4096,
+  MODULE_SIZE = 1024,
+};
+
+static HANDLE real_stderr = INVALID_HANDLE_VALUE;
+static HANDLE captured = INVALID_HANDLE_VALUE;
+static CRITICAL_SECTION tail_lock;
+static void crash_write(const char *message, bool trapped);
+
+static bool trap_is_complete(void) {
+  const char *found = NULL;
+  for (const char *at = tail; (at = SDL_strstr(at, "blood trap: ")) != NULL; at += 1) found = at;
+  if (found == NULL) return false;
+  const char *stack = SDL_strstr(found, "backtrace:");
+  return stack != NULL && SDL_strstr(stack, "\n\n") != NULL;
+}
+
+static DWORD WINAPI read_captured(void *unused) {
+  (void)unused;
+  char text[1024];
+  DWORD size = 0;
+  while (ReadFile(captured, text, sizeof text, &size, NULL) && size > 0) {
+    EnterCriticalSection(&tail_lock);
+    tail_add(text, size);
+    bool trapped = trap_is_complete();
+    LeaveCriticalSection(&tail_lock);
+    DWORD shown = 0;
+    WriteFile(real_stderr, text, size, &shown, NULL);
+    if (trapped) {
+      crash_write(trap_message(), true);
+      if (exit_after_report) TerminateProcess(GetCurrentProcess(), CRASH_TEST_EXIT_CODE);
+    }
+  }
   return 0;
 }
+
+static void capture_start(void) {
+  HANDLE read_end;
+  HANDLE write_end;
+  if (captured != INVALID_HANDLE_VALUE || !CreatePipe(&read_end, &write_end, NULL, 0)) return;
+  InitializeCriticalSection(&tail_lock);
+  real_stderr = GetStdHandle(STD_ERROR_HANDLE);
+  int descriptor = _open_osfhandle((intptr_t)write_end, _O_BINARY);
+  if (descriptor < 0 || _dup2(descriptor, 2) != 0) {
+    CloseHandle(read_end);
+    CloseHandle(write_end);
+    return;
+  }
+  SetStdHandle(STD_ERROR_HANDLE, (HANDLE)_get_osfhandle(2));
+  captured = read_end;
+  HANDLE thread = CreateThread(NULL, 0, read_captured, NULL, 0, NULL);
+  if (thread != NULL) CloseHandle(thread);
+}
+
+void gc_pump(void) {}
+
+static int capture_stack(int limit, uintptr_t frames[]) {
+  void *addresses[STACK_DEPTH];
+  int count = CaptureStackBackTrace(0, (DWORD)(limit < STACK_DEPTH ? limit : STACK_DEPTH), addresses, NULL);
+  for (int index = 0; index < count; index++) frames[index] = (uintptr_t)addresses[index];
+  return count;
+}
+
 static void address_owner(uintptr_t address, const char **module, uintptr_t *base, const char **procedure) {
-  (void)address;
+  static char name[MODULE_SIZE];
   *module = "unknown";
   *base = 0;
   *procedure = "";
+  MEMORY_BASIC_INFORMATION memory;
+  if (VirtualQuery((const void *)address, &memory, sizeof memory) == 0) return;
+  WCHAR wide[MODULE_SIZE / 4];
+  DWORD length = GetModuleFileNameW((HMODULE)memory.AllocationBase, wide, (DWORD)SDL_arraysize(wide));
+  int bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int)length, name, MODULE_SIZE - 1, NULL, NULL);
+  name[bytes] = '\0';
+  *module = name;
+  *base = (uintptr_t)memory.AllocationBase;
 }
+
 static void write_report(void) {
-  SDL_IOStream *file = SDL_IOFromFile(report_path, "wb");
-  if (file == NULL) return;
-  SDL_WriteIO(file, report, report_size);
-  SDL_CloseIO(file);
+  WCHAR wide[WIDE_PATH_SIZE];
+  if (MultiByteToWideChar(CP_UTF8, 0, report_path, -1, wide, WIDE_PATH_SIZE) == 0) return;
+  HANDLE file = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (file == INVALID_HANDLE_VALUE) return;
+  DWORD size = 0;
+  WriteFile(file, report, (DWORD)report_size, &size, NULL);
+  CloseHandle(file);
 }
-static void leave(int code) {
-  _Exit(code);
+
+static LONG WINAPI handle_exception(EXCEPTION_POINTERS *exception) {
+  const EXCEPTION_RECORD *record = exception->ExceptionRecord;
+  char message[128];
+  SDL_snprintf(message, sizeof message, "Exception 0x%lX at address 0x%" SDL_PRIx64, record->ExceptionCode,
+               (uint64_t)(uintptr_t)record->ExceptionAddress);
+  crash_write(message, false);
+  if (exit_after_report) TerminateProcess(GetCurrentProcess(), CRASH_TEST_EXIT_CODE);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void install_handlers(void) {
+  ULONG size = RESERVED_STACK_SIZE;
+  SetThreadStackGuarantee(&size);
+  SetUnhandledExceptionFilter(handle_exception);
 }
 
 #else

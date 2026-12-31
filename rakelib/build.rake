@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-TOOLS_BINARY = "#{HOST_BUILD_DIR}/tools#{".exe" if HOST_OS == :windows}".freeze
+TOOLS_BINARY = "#{HOST_BUILD_DIR}/tools#{EXECUTABLE_SUFFIX}".freeze
 
 def host_binary(config)
-  "#{HOST_BUILD_DIR}/#{config}/#{GAME.fetch(:id)}#{".exe" if HOST_OS == :windows}"
+  "#{HOST_BUILD_DIR}/#{config}/#{GAME.fetch(:id)}#{EXECUTABLE_SUFFIX}"
 end
 
 def symbols_binary(config)
@@ -31,6 +31,7 @@ def build_release
   mkdir_p File.dirname(binary), verbose: false
   blood "build", "app.main", "--release", "--symbols", "-o", symbols_binary(:release)
   strip_binary symbols_binary(:release), binary
+  embed_windows_manifest binary if HOST_OS == :windows
 end
 
 def build_dev_host

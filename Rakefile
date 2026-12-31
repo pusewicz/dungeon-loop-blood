@@ -15,7 +15,9 @@ HOST_OS = case RbConfig::CONFIG["host_os"]
           else abort "This system is not supported"
           end
 HOST_CPU = RbConfig::CONFIG["host_cpu"].match?(/arm64|aarch64/) ? "aarch64" : "x86_64"
-HOST_PLATFORM = ENV.fetch("HOST_PLATFORM", "#{HOST_OS}-#{HOST_CPU}").freeze
+HOST_MACHINE = "#{HOST_OS}-#{HOST_CPU}".freeze
+HOST_PLATFORM = ENV.fetch("HOST_PLATFORM", HOST_MACHINE).freeze
+EXECUTABLE_SUFFIX = HOST_OS == :windows ? ".exe" : ""
 
 BUILD_DIR = "build"
 HOST_BUILD_DIR = "#{BUILD_DIR}/#{HOST_PLATFORM}".freeze

@@ -14,20 +14,23 @@ SDL_CMAKE_FLAGS = %w[
 SDL_PLATFORM_FLAGS = {
   macos: ["-DCMAKE_OSX_DEPLOYMENT_TARGET=#{MACOS_MINIMUM_VERSION}"],
   linux: [],
-  windows: []
+  windows: %w[-DCMAKE_C_COMPILER=clang -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL]
 }.freeze
+
+SDL_BUILT_LIBRARY = HOST_OS == :windows ? "SDL3-static.lib" : "libSDL3.a"
+SDL_LINKED_LIBRARY = HOST_OS == :windows ? "SDL3.lib" : "libSDL3.a"
 
 def sdl_directory(platform)
   "#{TOOLS_DIR}/sdl-#{SDL_VERSION}-#{platform}"
 end
 
 def sdl_installed?
-  File.exist?("#{sdl_directory(HOST_PLATFORM)}/lib/libSDL3.a") && File.exist?("#{SDL_VENDOR_LINK}/lib/libSDL3.a") &&
+  File.exist?("#{sdl_directory(HOST_PLATFORM)}/lib/#{SDL_BUILT_LIBRARY}") && File.exist?("#{SDL_VENDOR_LINK}/lib/#{SDL_LINKED_LIBRARY}") &&
     File.exist?("#{SDL_VENDOR_LINK}/include/miniaudio.h") && File.exist?(SLANG_COMPILER)
 end
 
 def sdl_system_libraries(platform)
-  File.read("#{sdl_directory(platform)}/lib/pkgconfig/sdl3.pc")[/^Libs:.*?-lSDL3(.*)$/, 1].to_s.split
+  File.read("#{sdl_directory(platform)}/lib/pkgconfig/sdl3.pc")[/^Libs:.*?-lSDL3(?:-static)?(.*)$/, 1].to_s.split
 end
 
 def sdl_manifest_libraries
@@ -46,7 +49,7 @@ namespace :sdl do
   desc "Build the pinned static SDL #{SDL_VERSION} and give it to the package #{SDL_PACKAGE_DIR}"
   task install: "miniaudio:install" do
     target = sdl_directory(HOST_PLATFORM)
-    unless File.exist?("#{target}/lib/libSDL3.a")
+    unless File.exist?("#{target}/lib/#{SDL_BUILT_LIBRARY}")
       install_archive SDL_URL, SDL_CHECKSUM, SDL_SOURCE_DIR, "--strip-components=1"
       work = "#{BUILD_DIR}/work/sdl-#{HOST_PLATFORM}"
       extra = ENV.fetch("SDL_FLAGS", "").split
@@ -58,7 +61,7 @@ namespace :sdl do
     mkdir_p SDL_VENDOR_LINK, verbose: false
     cp_r "#{target}/include", SDL_VENDOR_LINK, verbose: false
     mkdir_p "#{SDL_VENDOR_LINK}/lib", verbose: false
-    cp "#{target}/lib/libSDL3.a", "#{SDL_VENDOR_LINK}/lib", verbose: false
+    cp "#{target}/lib/#{SDL_BUILT_LIBRARY}", "#{SDL_VENDOR_LINK}/lib/#{SDL_LINKED_LIBRARY}", verbose: false
     cp "#{MINIAUDIO_SOURCE_DIR}/miniaudio.h", "#{SDL_VENDOR_LINK}/include", verbose: false
     Rake::Task["sdl:check"].invoke
   end
