@@ -139,6 +139,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - A session writes `replay-*.dat` in the folder of the player: seed, loaded save, inputs and a state hash each second. The last five stay.
 - All that the rules use must come from the seed, the save and `Input`. If the rules need more at the start, add it to `SessionHeader` and increase `SESSION_FORMAT`.
 - Make a commit before a test session: a replay from a changed tree has `+changes` in its commit, and cannot name its rules.
+- A session has a hash each second, so the reader ends a replay before an entry that is more than `TICKS_PER_SECOND` after the one before it.
 - A replay that ends with other states gives exit code 2, and the log names the first different tick.
 
 ## Save and settings

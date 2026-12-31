@@ -29,7 +29,7 @@ pub fn replay_decode(data: [u8]) -> Option<Replay> {
   let tick: u32 = 0
   while reader.remaining() >= SESSION_ENTRY_SIZE {
     let entry = entry_decode(mut reader) ?? break
-    if entry.tick < tick { break }
+    if entry.tick < tick || (entry.tick - tick).to_u64() > shared.TICKS_PER_SECOND { break }
     tick = entry.tick
     entries.push(entry)
   }
