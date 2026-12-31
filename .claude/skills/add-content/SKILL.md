@@ -1,6 +1,6 @@
 ---
 name: add-content
-description: Lists the files that change together for a new sprite, sound, loop, text, language, action, button, pass or setting in this game. Use before you add or rename one of them.
+description: Lists the files that change together for a new sprite, sound, loop, text, language, action, button, shader, pass or setting in this game. Use before you add or rename one of them.
 ---
 
 # Add content
@@ -16,9 +16,9 @@ description: Lists the files that change together for a new sprite, sound, loop,
 
 ## Sound or loop
 
-1. Add a WAV file with 16 bits in `assets/sounds`.
+1. Add a WAV file in `assets/sounds`. miniaudio reads it.
 2. Add a value in `Sound` in `src/view/sounds.blood`, in `SOUNDS`, and its number and file in the two `match` there. A missing line is found by the
-   compiler. A missing file is found at the start of the game and by `rake reference:check`, not by the compiler.
+   compiler. A missing file is found by a test and at the start of the game, not by the compiler.
 3. Call `frame.sound` at the event, or `frame.loop_sound` in each frame with its own id. A loop fades out when the call stops. The example has no
    loop. The group selects effects, music or interface. No check finds a sound that is never played.
 
@@ -47,12 +47,22 @@ description: Lists the files that change together for a new sprite, sound, loop,
 3. `src/view/menu.blood`: the item, its text, what a press does, and how the value looks. No check finds a setting that is not in the menu.
 4. `src/host/app.blood` or `src/host/run.blood`: apply it, if the engine needs it.
 
-## Pass
+## Shader and pass
 
-1. Write the pass in its own file in `src/passes`, as `sprite.blood`: a procedure that draws from `Picture` into the canvas.
-2. Call it in `Passes.draw` in `src/passes/passes.blood`, in the order of drawing.
-3. Put its data in `Picture` in `src/shared/picture.blood`, and fill it in `src/view`.
-4. Run `rake speed`. The passes run on the processor, so a pass that touches each pixel many times is slow.
+1. Write `src/passes/shaders/<name>.vert.slang` and `<name>.frag.slang`, with the entries `vertex_main` and `fragment_main`. `sprite.*.slang` is the example.
+   A fault in a shader stops the build.
+2. Write the pass in its own file in `src/passes`, as `sprite.blood`: `init` makes the pipeline from `<name>_vertex_shader()` and
+   `<name>_fragment_shader()`, and `draw` fills the buffer and draws. The floats of a vertex in `PipelineDesc` must fit the inputs of the vertex shader.
+3. Call it in `Passes.init`, `Passes.destroy` and `Passes.draw` in `src/passes/passes.blood`, in the order of drawing.
+4. Put its data in `Picture` in `src/shared/picture.blood`, and fill it in `src/view`.
+5. If the pass needs a new thing of the graphics card, add it to the service `Gpu` in `src/engine/renderer`, to `Gpu.Null`, to `GpuLive` in
+   `src/engine/sdl/sdl.blood` and to `gpu.c`.
+6. Look at `rake shot`, and run `rake smoke`: the graphics card reports a wrong pipeline only when it draws.
+
+## A call between host and game
+
+Add it to `shared.Api`, to `HotOp` in `src/shared/hot.blood`, to `module_call` in `src/module/hot.blood`, and to the layers `module.Direct` and
+`engine.sdl.HotApi`. The compiler finds a missing procedure of a layer. A missing case in `module_call` is found by the compiler too.
 
 ## Marks
 

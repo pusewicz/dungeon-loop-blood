@@ -6,6 +6,14 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define WITH_SANITIZER
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define WITH_SANITIZER
+#endif
+#endif
+
 enum {
   CRASH_TEST_EXIT_CODE = 86,
   TRAP_EXIT_CODE = 101,
@@ -370,7 +378,7 @@ void gc_install(const uint8_t *directory, size_t size) {
   (void)capture_stack(4, frames);
   capture_start();
   atexit(gc_pump);
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#ifndef WITH_SANITIZER
   install_handlers();
 #endif
 }

@@ -17,8 +17,9 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 - Use `match` for each table of an enum, without `_`. Then a missing entry stops the build.
 - `assert` stops also in release builds. Use it for each rule that must be true.
 - Do not turn off a lint in `blood-lint.json` to make a check pass. Ask the owner.
-- Use SDL3 only, and only in `src/engine/sdl`. Do not add SDL_mixer, SDL_ttf or SDL_image.
-- `build/`, `.tools/`, `src/engine/sdl/vendor/` and `src/host/commit.blood` are generated, so an edit there is lost. `rake info` writes `src/host/info.blood` from `game.rb`: change `game.rb`.
+- Use SDL3 and miniaudio only, and only in `src/engine/sdl`. Do not add SDL_mixer, SDL_ttf or SDL_image.
+- Test on the system that you have. `README.md` lists under "Not tested" what nobody ran: do not call one of these parts working without a run there.
+- `build/`, `.tools/`, `src/engine/sdl/vendor/`, `src/host/commit.blood`, `src/view/embedded.blood` and `src/passes/embedded.blood` are generated, so an edit there is lost. `rake info` writes `src/host/info.blood` from `game.rb`: change `game.rb`.
 - `.claude/skills/blood` is a copy. Do not edit it: `rake skills:update` replaces it.
 - `rake template:update` keeps the version of the game for the paths in `GAME_OWNED_PATHS` in `rakelib/template.rake`. It merges all other files, and a file that
   both changed can conflict. This is no reason against a change. If the game replaces a file fully, add its path to that list.
@@ -29,20 +30,25 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 
 ## Commands
 
-- `rake setup`: check the compiler, build the pinned static SDL, and use the commit hook. Do this first.
-- `rake`: lint, test and build.
-- `rake run`: build with `--dev` and run. `rake run:release`: full speed. `ARGS="-seed:7 -mute"` gives options.
-- `rake shot SEED=7 AT=4`: save a picture without a window. The same seed and time give the same bytes. It also saves `sound.wav`, from the start to that time.
+- `rake setup`: check the compiler, install the pinned SDL, miniaudio and `slangc`, and use the commit hook. Do this first.
+- `rake`: lint, test and build the dev program with its library.
+- `rake run`: hot reload. `rake run:release`: full speed. `ARGS="-seed:7 -mute"` gives options.
+- `rake shot SEED=7 AT=4`: save a picture without a window. The same seed and time give the same bytes on the same graphics driver. It also saves `sound.wav`, from the start to that time.
 - `rake record SEED=7 SECONDS=10`: save a video with sound. Without ffmpeg it fails, but the pictures and `sound.wav` are complete.
 - `rake playtest SEEDS=500`: the bot must finish each seed, and `is_valid` must accept each state. It prints a hash of the last states.
 - `rake reference:check`: compare pictures, sound and states with `references`. Only a person decides about `reference:update`.
+  `reference:results` leaves out the pictures, which are different on another graphics card or driver. CI uses it.
+- `rake check`: doctor, lint, the tests with the address and the thread sanitizer and at full speed, bot games and references. Run it before a release.
+- `rake doctor`: prove that Blood and the sanitizers stop at the faults in `doctor/`. `rake fuzz FUZZ_SECONDS=30`: search for files that stop the game.
 - `rake speed`: measure the rules and the building of the frame. It warns above the limits in `game.rb`.
-- `rake smoke`: present frames in a window while the bot plays. It needs a display.
-- `rake smoke:crash`: crash in three ways and check that each report names its place. A trap ends with code 101.
+- `rake smoke`: present frames in a window while the bot plays. It needs a display, or `SDL_VIDEO_DRIVER=offscreen`.
+- `rake smoke:crash`: crash in five ways and check the reports. `-crash:<kind>` ends with code 86 after the report. `-crash-to-system` gives the crash to the system.
+- `REPORT=<file> rake crash`: show the procedures of a crash report.
 - `rake replay FILE=...`: play a session of a player again. `replay:record` does it without a window.
+- `rake app`, `rake package:macos`, `package:linux`, `package:windows`: make the packages. `app:release` notarizes. See "Packages".
 - `rake save:sample`, `rake save:check`: see "Save and settings".
-- The binary takes `-help`. `-data:<folder>` uses other files for settings, save and logs. `-paused` starts in the menu. `-assets:<folder>` reads other assets.
-- `shot`, `record`, `playtest`, `reference:*`, `speed` and `save:*` use `build/<platform>/tools`, which has no SDL. They work before `rake setup`.
+- The binary takes `-help`. `-data:<folder>` uses other files for settings, save and logs. `-paused` starts in the menu.
+- `playtest`, `speed` and `save:*` use `build/<platform>/tools`, which has no SDL. `shot`, `record` and `reference:*` use the release program, because they draw with the graphics card.
 
 ## Skills
 
@@ -53,38 +59,60 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 
 - `workspace.blood` lists the packages and pins the Blood release. Each folder with a `package.blood` is a package.
 - `blood` keeps its results in a store outside the repository, so a second build is fast. `build/` has only the programs.
-- `src/app` is the game. `src/tools` is the program for pictures and checks. Both use `src/host`.
+- `src/app` is the game. `src/tools` is the program for bot games and save samples.
+- Blood cannot put a file into a program. `rake generate` writes the atlas and the sounds to `src/view/embedded.blood`, and the compiled shaders to
+  `src/passes/embedded.blood`. Each build task runs it first.
+- The release program is built with `--symbols` to `<program>.symbols`, and a copy without names is the program. `rake crash` reads the names from the first.
 - To use a newer Blood: change `toolchain`, run `blood rewrite --to <version>`, then `rake` and `rake skills:update`. Read the release notes first.
 
 ## Layers
 
-- `shared` uses no package. `game` uses `shared`. `view` uses `shared` and `game`. `module` uses these three. `passes` uses `shared`.
-- `engine/audio`, `engine/codec` and `engine/platform` use only `shared`. `engine/codec` also uses the package `image` of Blood.
+- `shared` uses no package. `game` uses `shared`. `view` uses `shared` and `game`. `module` uses these three.
+- `engine/audio`, `engine/renderer`, `engine/codec` and `engine/platform` use only `shared`. `passes` uses `shared` and `engine/renderer`.
 - These packages have `caps: []`: no files, no clock, no network. The compiler refuses a use of the system there, and a package that is not in `deps`.
   `rake lint:layers` checks that nobody widened `deps` or `caps`. `LAYER_DEPS` in `rakelib/lint.rake` has the permitted lists.
 - Time and seeds come from the host.
 - A Blood package has no changing globals. Put each value in a state.
-- The host knows only `module.Module`, whose fields are private. It never reads the game state.
+- The host knows only the service `shared.Api`. It never reads the game state, and `rake lint:layers` refuses `module.` in a host file that is not a test.
 - Random numbers of the rules come from `game.Random`.
 - The rules use `f32` with `+`, `-`, `*`, `/` and `sqrt` only. For `sin`, `cos` or `pow` in the rules, first prove that two processors give the same bits.
 - Blood links the C sources and libraries of each package that a program uses, also when no procedure is called. So only `src/app` may use `src/engine/sdl`.
-  If `host` or `tools` used it, each test would need SDL.
+  If `host` or `tools` used it, each test would need SDL. The tests of `src/engine/sdl` itself need it.
+
+## Hot reload
+
+- `shared.Api` in `src/shared/api.blood` is all that the host calls. `module.Direct` is its layer in the release program: plain calls.
+  `engine.sdl.HotApi` is its layer in `src/app/hot`: it loads `build/<platform>/dev/module.<so|dylib|dll>`.
+- The library exports one procedure, `module_call` in `src/module/hot.blood`, because a Blood image exports only its entry. `HotOp` in `src/shared/hot.blood` names the calls.
+  A new procedure of `Api` needs a value there, a case in `module_call`, and a procedure in both layers.
+- The states of game and view are boxes of `std.hot`, and the host has only their numbers. Arguments and results that are not numbers go through boxes too.
+- A box is refused when its type changed. So a new library with another `game.State` gets a new game, and `Api.poll` tells it. The log names what was kept.
+- A change in `src/shared` can change the types of the calls. The host then refuses the library: build and start again.
+- Old libraries stay loaded, because a state can point to their constants.
+- The view embeds the assets, so they reload too. The shaders belong to the host and do not.
+- `src/engine/sdl/hot.c` copies the library before it loads it, so the build can replace the file. `build_module` writes a new file and renames it.
 
 ## Window and SDL
 
-- `Platform` in `src/engine/platform/platform.blood` is all that the host knows of the system. `host.run` needs it, and gets the layer from its caller.
-- `src/engine/sdl/sdl.blood` is the layer `Live`. It calls `shim.c` through the `extern service Shim`. Each procedure of the shim starts with `gt_`.
-- The shim gives texts back in a buffer of the caller, and sizes as `i32`. Do not give it a Blood struct.
-- The numbers of the events are in `shim.c` (the `enum`) and in `event_kind` in `sdl.blood`. Change both together.
-- `rake setup` copies the SDL headers and `libSDL3.a` to `src/engine/sdl/vendor`, because a Blood package links only files in its own folder.
-- A test uses its own layer of `Platform`: see `TestWindow` in `src/host/app_tests.blood`.
+- `Platform`, `Audio` and `Gpu` are all that the host knows of the system. `host.run` needs them, and gets the layers from its caller.
+- `src/engine/sdl/sdl.blood` has the layers `Live`, `AudioLive` and `GpuLive`. They call the C files through `extern service`: `window.c` (`gt_`),
+  `audio.c` (`ga_`), `gpu.c` (`gg_`), `crash.c` (`gc_`) and `hot.c` (`gh_`).
+- A C procedure gives texts back in a buffer of the caller, and sizes as `i32`. Do not give it a Blood struct.
+- The numbers of the events are in `window.c` (the `enum`) and in `event_kind` in `sdl.blood`. Change both together.
+- `rake setup` copies the SDL headers, `miniaudio.h` and the SDL library to `src/engine/sdl/vendor`, because a Blood package links only files in its own folder.
+  `rake sdl:check` fails if SDL needs a system library that `package.blood` does not name.
+- A test uses its own layers: see `TestWindow` in `src/host/app_tests.blood`, `Audio.Silent` and `Gpu.Null`.
 - While the bot plays or a replay runs, lost focus does not open the menu.
 
 ## Renderer
 
-- The view only fills `Picture`. `Passes.draw` in `src/passes` draws it into `Passes.canvas`, an RGBA picture in memory. The host gives the canvas to `Platform.present`.
+- The view only fills `Picture`. `Passes.draw` in `src/passes` is the list of passes: it draws into a texture of the size of the canvas, and `Gpu.show` scales it to the target.
+- `src/engine/renderer` is the service `Gpu`: textures, samplers, buffers, pipelines, passes and capture. `gpu.c` does it with SDL_GPU: Metal on macOS, Vulkan on Linux and Windows.
+- A shader is a Slang file in `src/passes/shaders`, `<name>.vert.slang` or `<name>.frag.slang`, with the entry `vertex_main` or `fragment_main`.
+  Rake compiles it to MSL on macOS and to SPIR-V on the others, and `passes.<name>_vertex_shader()` gives the bytes.
 - `picture_layout` in `src/shared/picture.blood` gives the size of the picture. The rules use `CANVAS_SMALLEST`, never the size of the window.
 - The colors are not linear. Blending is done on the values of the picture files.
+- A shot and a video draw into a texture and read it back (`Gpu.capture_begin`, `capture_end`), without a window.
 - `src/view/layout_tests.blood` checks menu pages and a bot game in all languages: each sprite is in the picture and in the atlas.
 
 ## Font
@@ -115,9 +143,30 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 
 ## Audio
 
-- `src/engine/audio` is the mixer. The main loop asks it for samples and gives them to SDL, about 50 ms ahead. There is no audio thread.
-- The mixer must not allocate while it plays. A test counts the allocations.
-- The recorder calls the same `Mixer.render`, so `sound.wav` is what a player hears.
+- SDL is the device. miniaudio has no device and no threads: the SDL callback and the recorder both call `ga_render` in `src/engine/sdl/audio.c`.
+- The audio callback holds the lock of the SDL stream. Use the service `Audio`, not miniaudio, in the host.
+- Do not allocate in the callback. A test counts the allocations.
+- `game_miniaudio.h` has the options of miniaudio. `miniaudio.c` and `audio.c` must include it, because the options change the structures.
+- The tests in `src/engine/sdl/audio_tests.blood` play real sounds through miniaudio, without a device.
+
+## Crash reports
+
+- `crash.c` writes `crash.txt` for a trap of Blood and for a signal. Blood ends a trap with `_exit(101)` after it printed the place and the stack:
+  `crash.c` has its own `_exit`, and reads the last text of stderr, which goes through a pipe. `Platform.crash_pump` forwards that text in each frame.
+- The report has the facts that `Platform.crash_fact` set: commit, version, system, graphics card, driver, display, replay.
+- Do not put a path or the name of the player in a report or a log.
+- The handlers are not installed in a build with a sanitizer.
+- Only the main thread has a stack for the signal handler. An overflow on another thread gives no report.
+- The Windows part reads the trap in a thread, and Blood may end the process before the report is complete. Nobody ran it.
+
+## Packages
+
+- `rakelib/package.rake` has the tasks, and `packaging/` the files. `rakelib/private.rake` stops a package that has the home folder, the project folder or
+  the user name of this computer. `rake test:private` proves that this check finds them.
+- Blood builds for macOS 15.0 or later, and for x86-64 with AVX2. `MACOSX_DEPLOYMENT_TARGET` and `BLOOD_CPU=generic` change this.
+  `BLOOD_MACOS_MINIMUM_VERSION` in `rakelib/package.rake` must fit.
+- `packaging/linux/Dockerfile` pins the Steam Linux Runtime and installs the Blood release of `workspace.blood`.
+- Windows builds only on Windows. `mt.exe` adds `packaging/windows/game.manifest` to the program.
 
 ## Traps
 
@@ -126,7 +175,9 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 - There is no `as`. Change a number with `.to_u64()`, `.to_f32()` and so on. Integer `+`, `-` and `*` trap on overflow, also in release builds.
 - A test and a procedure cannot have the same name. A test that uses files needs `provide { std.sys.MemFs }`.
 - `blood test` runs only the tests that a change can reach, and shows the others as `cached`.
-- `blood check` alone fails in a new clone, because `src/host/commit.blood` is missing. Each Rake task writes it.
+- `blood check` alone fails in a new clone, because the generated sources are missing. `rake generate` writes them.
+- `blood test --asan` also finds a state that a test did not free: stop each state that a test starts.
+- A `--symbols` build has other addresses than a plain build. So the program is a copy of it without names, not a second build.
 - SDL on Linux needs the X11 or Wayland headers to build. Without a desktop, `SDL_FLAGS=-DSDL_UNIX_CONSOLE_BUILD=ON rake setup` builds it for
-  `SDL_VIDEODRIVER=dummy`.
-- The dummy video driver of SDL sends "focus lost" at the start. So a game without `-bot` opens the menu there, and makes no ticks.
+  `SDL_VIDEO_DRIVER=offscreen`. The dummy video driver cannot draw with the graphics card.
+- The offscreen video driver of SDL sends "focus lost" at the start. So a game without `-bot` opens the menu there, and makes no ticks.

@@ -1,7 +1,7 @@
 # Blood Game Template
 
-A small base for one game in [Blood](https://github.com/anomalyco/blood) on SDL3. It has a window, pixel art, sound, a menu, settings, saves, two
-languages, replays, a bot and tests. The example is a square that moves in an empty room and beeps.
+A small base for one game in [Blood](https://github.com/anomalyco/blood) on SDL3. It has a window, pixel art with shaders, sound, a menu, settings, saves, two
+languages, replays, hot reload, crash reports, packages, a bot and tests. The example is a square that moves in an empty room and beeps.
 
 It is the Blood version of the [C Game Template](https://github.com/pusewicz/c-game-template), with the same parts and the same Rake tasks where
 Blood permits them. "Different from the C template" below lists what is not the same.
@@ -12,8 +12,9 @@ Blood is pre-alpha, and has no promise that the next release compiles this code.
 
 - Blood: `curl -fsSL https://blood-lang.org/install.sh | sh`. The compiler downloads the pinned release itself. It runs on macOS 15 or later on ARM,
   and on Linux (x86-64 and ARM). Windows is experimental in Blood, and this template was not tried there.
-- Clang, Ninja, CMake and Ruby 3.3 or later with Rake. macOS: `brew install llvm ninja cmake`. They build SDL and the small C file that calls it.
-- `ffmpeg` for `rake record`.
+- Clang, Ninja, CMake and Ruby 3.3 or later with Rake. macOS: `brew install llvm ninja cmake`. They build SDL, miniaudio and the C files that call them.
+- On Linux, a Vulkan driver. Without a graphics card: `mesa-vulkan-drivers`. For `rake test:asan` and `test:tsan`: `libclang-rt-dev`.
+- `ffmpeg` for `rake record`. `bundle install` for `rake lint:ruby`. Docker for `rake build:linux` and `smoke:linux`.
 - Rake is the only interface. It calls `blood`.
 
 ## Start a new game
@@ -26,7 +27,7 @@ Blood is pre-alpha, and has no promise that the next release compiles this code.
    git remote add origin <address of the new, empty repository>
    ```
 
-2. Run `rake setup`. It checks the compiler, builds the pinned static SDL in `.tools`, and sets `core.hooksPath` of this repository to `.githooks`.
+2. Run `rake setup`. It checks the compiler, installs the pinned SDL, miniaudio and `slangc` in `.tools`, and sets `core.hooksPath` of this repository to `.githooks`.
    Before each commit, the hook checks format, names, layers and types of the staged files.
 3. Answer the questions below, and write a new `README.md`.
 4. Run `rake game:check` until it finds nothing. In Claude Code, a hook runs it at the start of each session, and Claude offers to do the missing steps.
@@ -65,15 +66,18 @@ its `caps`. The compiler refuses all other uses, so the layers need no extra too
 | `src/shared` | the types between all parts: vectors, input, settings, picture, frame, sounds |
 | `src/game` | rules, state, save, bot and random numbers. A fixed step of 1/60 s and a seed. The same input gives the same game |
 | `src/view` | turns the state into sprites, sounds and loops. It also has the menu, the font and the texts |
-| `src/passes` | the drawing passes of the game. The example has one pass that draws sprites into the canvas |
-| `src/module` | game and view as one closed type. The host sees only this |
-| `src/engine/audio` | the sound mixer: voices, loops, groups, pan, pitch and a limiter |
-| `src/engine/codec` | PNG and WAV, to read the assets and to write pictures and sound |
-| `src/engine/platform` | the service `Platform` for window, input and sound device, and the keys and buttons. It has no SDL |
-| `src/engine/sdl` | `Live`, the SDL layer of `Platform`, and `shim.c`, the only C file |
+| `src/passes` | the drawing passes of the game, and their Slang shaders in `src/passes/shaders`. The example has one pass that draws sprites |
+| `src/module` | game and view behind the service `shared.Api`. The release program has them inside, the dev program loads them as a library |
+| `src/engine/audio` | the service `Audio`: sounds, loops, groups and volumes. It has no miniaudio |
+| `src/engine/renderer` | the service `Gpu`: textures, buffers, pipelines and passes. It has no SDL |
+| `src/engine/codec` | PNG and WAV, to check the assets and to write pictures and sound |
+| `src/engine/platform` | the service `Platform` for window, input and crash reports, and the keys and buttons. It has no SDL |
+| `src/engine/sdl` | the layers of these services, and the only C files: SDL_GPU, miniaudio, the crash handler and the loader for hot reload |
 | `src/host` | the main loop, options, settings file, save file, log, replays and the recorder |
-| `src/app` | the game program: `host` with the SDL layer |
-| `src/tools` | a program without SDL for pictures, videos, bot games, speed and save samples |
+| `src/app` | the game program: `host` with the SDL layers. `src/app/hot` is the same program for hot reload |
+| `src/tools` | a program without SDL for bot games, speed and save samples |
+| `doctor` | small faults that the checks must find. `rake doctor` proves it |
+| `packaging` | the files for the macOS app, the Linux package and the Windows program |
 | `assets` | atlas with the font, sound and icon. `rake assets:draw` makes them with `assets/draw.rb` |
 | `references` | pictures and hashes of the bot games. `rake reference:check` compares them |
 | `rakelib` | the Rake tasks |
@@ -84,17 +88,41 @@ A usual game changes only `game.rb`, `README.md`, `references`, `assets`, `src/g
 
 ## Checks
 
-- `rake`: lint, tests and a release build.
+- `rake`: lint, tests and the dev build.
+- `rake check`: all checks before a release: doctor, lint, tests with the address and the thread sanitizer and at full speed, bot games, references.
+- `rake fuzz`: change files of replays, saves, settings, pictures and sounds, and look for one that stops the game.
 - `rake playtest SEEDS=500`, `rake reference:check`, `rake speed`, `rake smoke`, `rake smoke:crash`.
-- CI (`.github/workflows/ci.yml`) runs the checks on macOS and Linux. It was written without a run: correct it at its first failure.
+- CI (`.github/workflows/ci.yml`) runs the checks on macOS and Linux, and tries Windows. It was written without a run: correct it at its first failure.
+
+## Hot reload
+
+`rake run` starts the dev program and watches `src/shared`, `src/game`, `src/view`, `src/module` and the assets. After a change it builds the
+library of game and view again, and the running game loads it. The states stay if their types did not change. If a type of the game state
+changed, the game starts again with the same seed. If a type in `src/shared` changed, the program refuses the library: start it again.
+
+## Crash reports
+
+A trap of Blood, a failed `assert` and a fault in C code write `crash.txt` in the folder of the player: the message, the commit, the system, the
+graphics card and the stack as offsets. The next start keeps it as `crash.1.txt` and tells it in the log. `REPORT=<file> rake crash` shows the
+procedures, from the copy of the release program with names in `build`.
+
+## Packages
+
+- `rake app`, `rake package:macos`: the macOS app with a local signature. `rake app:release` signs with `SIGN_IDENTITY`, notarizes with
+  `NOTARY_PROFILE` and packs.
+- `rake package:linux`: builds in the Steam Linux Runtime 4.0 with Docker. `NATIVE=1` builds on this Linux system.
+- `rake package:windows`: only on Windows, in the x64 Native Tools prompt of Visual Studio.
+- Each package task stops if a file has the home folder, the project folder or the user name of this computer.
+- Blood builds for processors with AVX2 on x86-64. `BLOOD_CPU=generic rake package:linux` builds for older ones.
 
 ## Files of the player
 
-The folder is `~/Library/Application Support/<id>` on macOS and `~/.local/share/<id>` on Linux.
+The folder is `~/Library/Application Support/<id>` on macOS, `~/.local/share/<id>` on Linux and `%APPDATA%\<id>` on Windows.
 
 - `settings.txt`: a wrong value gets its default.
 - `save.dat`: `save.dat.backup` is the last good file before it.
 - `log.txt` and three older logs.
+- `crash.txt` and three older reports.
 - `replay-*.dat`: the last five sessions, with the seed, the save and the actions. `rake replay FILE=<file>` plays one again.
 
 Nothing goes over the network.
@@ -113,24 +141,31 @@ paths in `GAME_OWNED_PATHS` in `rakelib/template.rake`. If you and the template 
 
 ## Different from the C template
 
-- The picture is drawn by Blood code into a canvas in memory, and SDL shows this canvas. There is no SDL_GPU and there are no shaders. So a
-  picture needs no GPU, and `rake shot` and the tests run on each computer. A game with many large sprites or with 3D needs a GPU pass: add it in
-  `src/passes` and `src/engine`.
-- The mixer is Blood code. miniaudio is not used. It plays WAV files with 16 bits, and has no streaming and no effects.
-- The main loop gives the samples to SDL. There is no audio thread, so a frame that takes longer than 50 ms makes a gap in the sound.
-- The game reads `assets/atlas.png` and `assets/sounds` at the start. Blood cannot put a file into the program. `rake build` copies them next to it.
-- No hot reload. Blood has one (`blood build --dev --emit dylib --state-type`), but it was not tried here.
-- No crash report file. A trap prints its kind, procedure, file and line, and ends with code 101. A fault inside SDL has no report.
-- No packages, no signing, no Windows and Linux containers, no fuzz targets, and no `rake check`, `rake doctor`, `rake fmt` (Blood has no formatter yet).
+- The rules, the view and the host are Blood. C is only in `src/engine/sdl`: the calls of SDL_GPU, miniaudio, the crash handler and the loader.
+- The layers are Blood packages. The compiler enforces them with `deps` and `caps`, so there is no check of includes and globals.
+- Blood cannot put a file into a program. Rake writes the atlas, the sounds and the compiled shaders as Blood sources (`embedded.blood`).
+- Hot reload keeps the states in `std.hot` of Blood. There is no hash of the layout: Blood refuses a state whose type changed.
+- A video is made from PNG files that Rake gives to ffmpeg, not through a pipe.
+- A crash report takes the stack of a trap from the lines that Blood prints. On macOS the stack of a fault comes from `backtrace`, not libunwind.
+- Windows builds only on Windows, with Visual Studio. Blood has no MinGW target, so there is no cross-build and no test in Wine.
+  The Windows program has the manifest, but no icon and no version resource, and it opens a console window.
+- Blood has no formatter, so there is no `rake fmt` for Blood. `rake fmt:ruby` corrects the Ruby files.
+- Not ported: the tests with other compilers and with `-O0`, the memory sanitizer, `rake leaks` (the address sanitizer finds leaks), clang-tidy and
+  the safety rules for C. Blood checks bounds, overflow and ownership itself.
 - The layout test checks that each sprite is in the picture and in the atlas. It does not check that no text covers another text.
 
 ## Not tested
 
-- macOS. This template was made and tested on Linux x86-64. The frameworks in `src/engine/sdl/package.blood` are those that SDL names for macOS;
-  `rake setup` compares them with the built SDL and stops on a difference.
-- A real window, a real sound device, a keyboard and a gamepad. The window ran only with the dummy drivers of SDL, with the bot.
-- Equal pictures, sounds and states on two different processors. The references come from Linux x86-64. If `rake reference:check` fails on a
-  new computer without a change, this is the reason: tell it before you update them.
+This template was made and tested on Linux x86-64 without a display, with the software Vulkan driver of Mesa.
+
+- macOS: nothing was built or run there. This includes Metal, the shaders as MSL, the app, the signature and the crash reports.
+- Windows: nothing was compiled there. The C files pass a check against the Windows headers of MinGW, and no more.
+- Docker: `build:linux` and `smoke:linux` were not run. `NATIVE=1 rake package:linux` was.
+- A real window, a real graphics card, a real sound device, a keyboard and a gamepad. The window ran only with the offscreen driver of SDL.
+- The CI workflow.
+- Equal pictures on another graphics card or driver. The pictures in `references` come from the software driver, so `rake reference:check`
+  will find other pictures on a Mac. Look at them, and then run `rake reference:update` there. `rake reference:results` compares only sound and states.
+- Equal sounds and states on another processor.
 
 ## License
 
@@ -143,4 +178,5 @@ CC0: you can use it for all purposes, and you need not name it.
 `.claude/skills/blood` is a copy from the Blood repository, with the MIT license of Anomaly in `.claude/skills/blood/LICENSE`. `SOURCE` in that
 folder names the release and the commit.
 
-The repository does not contain SDL (zlib) or the Blood compiler and its packages (MIT). `rake setup` and `blood` download them.
+The repository does not contain SDL (zlib), miniaudio (public domain or MIT No Attribution), Slang (Apache 2.0 with LLVM exceptions) or the Blood
+compiler and its packages (MIT). `rake setup` and `blood` download them. SDL and miniaudio are in the released program, and Slang is not.

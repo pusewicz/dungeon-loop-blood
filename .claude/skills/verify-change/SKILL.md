@@ -14,9 +14,13 @@ description: Proves that a change in this game works and breaks nothing else. Us
    show that it is correct.
 5. Look at the diff for comments that you added, and remove them. Only `GAME:` and `TODO-UPDATE-COMMENT:` may stay.
 6. Run `rake`. Then run `rake playtest SEEDS=500`: the bot must finish each game with a valid state.
+   For a change of a reader of files or of C code, also run `rake fuzz` and `rake test:asan`.
 7. Run `rake reference:check`. It compares the scenes of `game.rb` with `references`. On a difference, it names the result, and the new files are
    in `build/references/<scene>`. Open the new picture next to `references/<scene>.png`.
 8. For the host, the engine or the window, also run `rake smoke` and `rake smoke:crash`.
+9. For `shared.Api`, `src/module` or `src/engine/sdl/hot.*`: start `rake run`, change a text in `src/view/text.blood`, and read the line
+   "reload: game state kept" in the output. Then change a field of `game.State`, and read "game state reset".
+10. Before a release, run `rake check`.
 
 ## If a test fails after a change that looks correct
 
@@ -29,10 +33,12 @@ description: Proves that a change in this game works and breaks nothing else. Us
 - You expected it: look at the new picture, and tell the owner what changed and why. Run
   `rake reference:update` only when the owner agrees, and tell them that the references belong in the same commit.
 - A changed `state` line means that the rules changed. A change of the view alone must not do this.
-- The references come from one computer. If all lines differ on another processor without a change, tell the owner: this was never tested.
+- The pictures come from one graphics driver. On another one they differ without a change: `rake reference:results` compares only sound and states.
+  If these differ on another processor without a change, tell the owner: this was never tested.
 
 ## What this does not prove
 
 The bot does not use the menu, a real gamepad, the window or the sound device. Say so if the change is there.
 Sound can be compared, but only a person can say that it sounds good.
-`rake smoke` needs a display. With `SDL_VIDEODRIVER=dummy` it shows only that the loop runs.
+`rake smoke` needs a display. With `SDL_VIDEO_DRIVER=offscreen` it shows only that the loop runs and the graphics card accepts the passes.
+`README.md` lists under "Not tested" the systems where nobody ran the game.
