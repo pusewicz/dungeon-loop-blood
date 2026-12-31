@@ -69,8 +69,11 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 
 - `shared` uses no package. `game` uses `shared`. `view` uses `shared` and `game`. `module` uses these three.
 - `engine/audio`, `engine/renderer`, `engine/codec` and `engine/platform` use only `shared`. `passes` uses `shared` and `engine/renderer`.
-- These packages have `caps: []`: no files, no clock, no network. The compiler refuses a use of the system there, and a package that is not in `deps`.
-  `rake lint:layers` checks that nobody widened `deps` or `caps`. `LAYER_DEPS` in `rakelib/lint.rake` has the permitted lists.
+- These packages have `caps: []`: no files, no clock, no network. The compiler refuses a package that is not in `deps`, but it accepts
+  `needs { std.sys.Fs }` and `x.sin()` there. `rake lint:layers` refuses these in `shared`, `game`, `view` and `module`, and checks that nobody
+  widened `deps` or `caps`. `LAYER_DEPS` in `rakelib/lint.rake` has the permitted lists. `rake test:layers` proves the check with forbidden code.
+- The rules use `shared.real_sin`, `real_cos`, `real_tan`, `real_exp`, `real_log` and `real_pow`, never the methods of `f32` and `f64`: those
+  come from the system, and the states can be different. A test compares a hash of their results with the one of the C template.
 - Time and seeds come from the host.
 - A Blood package has no changing globals. Put each value in a state.
 - The host knows only the service `shared.Api`. It never reads the game state, and `rake lint:layers` refuses `module.` in a host file that is not a test.
@@ -113,7 +116,7 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 - `picture_layout` in `src/shared/picture.blood` gives the size of the picture. The rules use `CANVAS_SMALLEST`, never the size of the window.
 - The colors are not linear. Blending is done on the values of the picture files.
 - A shot and a video draw into a texture and read it back (`Gpu.capture_begin`, `capture_end`), without a window.
-- `src/view/layout_tests.blood` checks menu pages and a bot game in all languages: each sprite is in the picture and in the atlas.
+- `src/view/layout_tests.blood` checks scenes, menu pages and a bot game in all languages and sizes: no text over a text, all in the picture and in the atlas.
 
 ## Font
 
@@ -130,9 +133,11 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 ## Save and settings
 
 - Before the first release, change `Save` in `src/game/save.blood` as you like, and then run `rake save:sample`. Before each release, `rake save:sample` keeps a sample in `src/game/saves`.
-- To change `Save` after a release: copy the old type to `Save<n>`, increase `SAVE_VERSION`, add its size to `SAVE_SIZES`, and a case with an upgrade to `save_read`.
-  Keep all old cases.
-- `rake test` loads all samples. It fails if `Save` changed after its sample, or if a version has no sample.
+- To change `Save` after a release: copy the old type to `Save<n>`, increase `SAVE_VERSION`, and add its size and an upgrade procedure to `save_steps`.
+  Keep all old steps. `src/shared/save_tests.blood` has an example with three versions.
+- `rake test` loads all samples. It fails if `Save` changed after its sample, or if a version has no sample. The name of a sample has the
+  version and the hash of `Save` from `rakelib/layouts.rb`. That hash comes from the text of the type and of the types that it uses, so a new
+  name of a field changes it too. `rake test:layouts` proves it.
 - The host writes when `Status.save_revision` changes. The old good file becomes the backup. A save from a newer version is never replaced.
 - The view changes the settings, and the host applies and stores them.
 
@@ -168,7 +173,22 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 - `packaging/linux/Dockerfile` pins the Steam Linux Runtime and installs the Blood release of `workspace.blood`.
 - Windows builds only on Windows. `mt.exe` adds `packaging/windows/game.manifest` to the program.
 
+## HiDPI
+
+- SDL window sizes are pixels on Windows and X11, and points on macOS and Wayland. `src/engine/platform/display.blood` converts them. Do not give SDL a size without it.
+- The picture and the layout use real pixels, and read the size in each frame. Do not store it.
+- `-display` writes sizes and scales to the log, and exits. A crash report has the last values.
+- Windows reads the DPI awareness from `packaging/windows/game.manifest`.
+
 ## Traps
+
+- `rake lint:ruby` and `rake fmt:ruby` are RuboCop for the Rake files, and need `bundle install`. The rules are for the Ruby of `.ruby-version`, but
+  the Rake files must also run on Ruby 3.3, which the Steam container has. Do not use newer syntax: RuboCop does not find it.
+- SDL on Linux has a window only if its headers for X11 or Wayland were there at `rake setup`: see `packaging/ubuntu/setup.sh`. Tests on Linux
+  with a window run in `xvfb-run -a`, as GitHub does.
+- `packaging/leaks.txt` names the leaks of system libraries that the address sanitizer must leave out. Do not add a leak of this project there.
+- The C procedures with `_test_` in their name in `src/engine/sdl` are only for the tests: virtual gamepads, the SDL event queue and counts.
+- The picture stops during a change of the window size on macOS and Windows, because Blood has no callback from C.
 
 - `move` and `fail` are words of the language. A field or a procedure cannot have these names.
 - `let` is always changeable. A parameter is a borrow: write `mut` or `move` at the parameter and at the call, or `.clone()`.

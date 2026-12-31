@@ -72,9 +72,10 @@ end
 
 def linux_container(*command)
   user = HOST_OS == :linux ? ["--user", "#{Process.uid}:#{Process.gid}"] : []
+  processor = ENV.key?("BLOOD_CPU") ? ["--env", "BLOOD_CPU=#{ENV.fetch("BLOOD_CPU")}"] : []
   sh "docker", "run", "--rm", "--init", "--platform", "linux/amd64", *user, "--volume", "#{Dir.pwd}:/game",
      "--env", "HOST_PLATFORM=#{LINUX_PLATFORM}", "--env", "GAME_COMMIT=#{game_commit}", "--env", "SDL_AUDIO_DRIVER=dummy",
-     "--env", "SDL_VIDEO_DRIVER=offscreen", LINUX_IMAGE, *command
+     "--env", "SDL_VIDEO_DRIVER=offscreen", *processor, LINUX_IMAGE, *command
 end
 
 def linux_release_binary

@@ -26,7 +26,7 @@ description: Lists the files that change together for a new sprite, sound, loop,
 
 - Text: add a value in `Text` and in `TEXTS` in `src/view/text.blood`, and the text in the `match` of each language. `@` shows the key or button of
   an action. A missing language is found by the compiler. A letter that the font lacks and a different number of marks are found by a test.
-  A text that is too wide is found by the layout test only if it leaves the picture.
+  A text that is too wide, or that covers another text, is found by the layout test.
 - Language: add it in `Language`, `LANGUAGES`, `code` and `language_of` in `src/shared/settings.blood`, and a procedure with all texts in
   `src/view/text.blood`. The font has the letters of Western and Central Europe. For others, add them in `LETTERS` in `assets/draw.rb` and at the
   same place in the ranges or `FONT_EXTRA` in `src/view/font.blood`, and run `rake assets:draw`.

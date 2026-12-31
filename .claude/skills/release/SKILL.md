@@ -26,6 +26,13 @@ Commit, sign, notarize or upload only when the owner asks for that step in this 
 - SDL and miniaudio are linked statically. The program still needs the system libraries and a Vulkan driver (Metal on macOS).
 - Blood builds x86-64 programs for processors with AVX2. Ask the owner if older ones must work: `BLOOD_CPU=generic`.
 
+## Steam
+
+There is no Rake task for the upload. The owner needs an app id, one depot for each system and a build script for `steamcmd`.
+
+- In Steamworks, select "Steam Linux Runtime 4.0" under Installation, Linux Runtime.
+- Unpack the packages in one folder for each depot. Upload first to a branch with a password, not to `default`.
+
 ## Tests by a person on real devices
 
 - Start the program from another folder than the one where it was built.
@@ -37,5 +44,5 @@ Commit, sign, notarize or upload only when the owner asks for that step in this 
 
 ## Nobody has tested
 
-`README.md` has the list under "Not tested": macOS, Windows, Docker, a real window and graphics card, sound device, keyboard and gamepad, the CI,
-and equal results on another processor. Tell the owner this before a release. When a part has been run with success, remove it from that list.
+`README.md` has the list under "Not tested": macOS, Windows, Docker, a real graphics card, sound device and gamepad, the CI, and equal
+pictures, sounds and states on another system. An upload to Steam was never made.
