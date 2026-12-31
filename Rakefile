@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+require "digest"
+require "open3"
+require "rake/clean"
+require "rbconfig"
+require_relative "game"
+
+Encoding.default_external = Encoding::UTF_8
+
+HOST_OS = case RbConfig::CONFIG["host_os"]
+          when /darwin/ then :macos
+          when /linux/ then :linux
+          when /mingw|mswin/ then :windows
+          else abort "This system is not supported"
+          end
+HOST_CPU = RbConfig::CONFIG["host_cpu"].match?(/arm64|aarch64/) ? "aarch64" : "x86_64"
+HOST_PLATFORM = ENV.fetch("HOST_PLATFORM", "#{HOST_OS}-#{HOST_CPU}").freeze
+
+BUILD_DIR = "build"
+HOST_BUILD_DIR = "#{BUILD_DIR}/#{HOST_PLATFORM}".freeze
+TOOLS_DIR = ".tools"
+
+CLOBBER.include(BUILD_DIR)
+
+verbose(false) unless ENV["V"]
+
+task default: %i[lint test build]
+
+desc "Check the Blood compiler, build the pinned SDL in #{TOOLS_DIR}, and use the commit hook"
+task setup: %w[blood:check sdl:install hooks:install]
