@@ -45,7 +45,7 @@ test "a header and an entry come back equal" {
 }
 
 test "a session plays again with the same states" {
-  provide { std.sys.MemFs } {
+  provide { std.sys.MemFs, module.Direct } {
     std.sys.Fs.make_dir_all("player")?
     let path = written("player", 1, 400)
     let .Some(replay) = replay_load(path) else {
@@ -53,7 +53,9 @@ test "a session plays again with the same states" {
       return
     }
     let m = module.Module.new(replay.header.seed)
-    assert replay.begin(mut m)
+    let states = shared.Api.start(replay.header.seed)
+    assert replay.begin(states)
+    shared.Api.stop(states)
     let wanted = inputs(400)
     let at: u64 = 0
     while replay.input() is .Some(input) {
@@ -105,8 +107,11 @@ test "a broken replay is refused" {
     assert false
     return
   }
-  let m = module.Module.new(7)
-  assert !replay.begin(mut m)
+  provide { module.Direct } {
+    let states = shared.Api.start(7)
+    assert !replay.begin(states)
+    shared.Api.stop(states)
+  }
 }
 
 test "a session without a folder writes nothing" {

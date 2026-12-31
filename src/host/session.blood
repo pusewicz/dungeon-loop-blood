@@ -181,7 +181,7 @@ pub fn Session.record_input(mut session: Session, input: shared.Input) {
 }
 
 pub fn Session.record_hash(mut session: Session, hash: u64) needs { std.sys.Fs } {
-  if !session.is_open() || session.tick.to_u64() % module.TICKS_PER_SECOND != 0 { return }
+  if !session.is_open() || session.tick.to_u64() % shared.TICKS_PER_SECOND != 0 { return }
   Entry { tick: session.tick, kind: .Hash, hash }.encode(mut session.pending)
   session.flush()
 }

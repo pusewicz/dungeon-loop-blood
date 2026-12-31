@@ -23,3 +23,39 @@ pub struct ViewInput {
 pub fn ViewInput.prompt(input: ViewInput, action: Action) -> Prompt {
   input.prompts.get_cloned(action.index()) ?? Prompt {}
 }
+
+pub const TICKS_PER_SECOND: u64 = 60
+
+@derive(Copy, Eq)
+pub struct States {
+  pub game: u64 = 0
+  pub view: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Change {
+  pub reloaded: bool = false
+  pub game_reset: bool = false
+}
+
+pub struct ViewOutput {
+  pub settings: Settings
+  pub frame: Frame
+}
+
+pub service Api {
+  fn start(seed: u64) -> States
+  fn stop(states: States)
+  fn poll(mut states: States, seed: u64) -> Change
+  fn step(states: States, input: Input)
+  fn bot(states: States) -> Input
+  fn status(states: States) -> Status
+  fn save(states: States) -> Vec<u8>
+  fn load(states: States, version: u32, data: [u8]) -> bool
+  fn restart_view(mut states: States)
+  fn update_view(states: States, input: ViewInput, mut settings: Settings, mut frame: Frame)
+  fn layout() -> u64
+  fn save_version() -> u32
+  fn atlas() -> Vec<u8>
+  fn sounds() -> Vec<Vec<u8>>
+}

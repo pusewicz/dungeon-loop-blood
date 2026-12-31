@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-CONFIGS = { dev: "--dev", release: "--release" }.freeze
 TOOLS_BINARY = "#{HOST_BUILD_DIR}/tools#{".exe" if HOST_OS == :windows}".freeze
 
 def host_binary(config)
@@ -16,27 +15,79 @@ def strip_binary(source, target)
   sh "strip", "--strip-all", target, verbose: false if HOST_OS == :linux
 end
 
-def build_game(config)
+LIBRARY_EXTENSIONS = { macos: "dylib", linux: "so", windows: "dll" }.freeze
+MODULE_LIBRARY = "#{HOST_BUILD_DIR}/dev/module.#{LIBRARY_EXTENSIONS.fetch(HOST_OS)}".freeze
+MODULE_SOURCES = FileList["src/{shared,game,view,module}/**/*.blood", "assets/atlas.png", "assets/sounds/*.wav"]
+                 .exclude("src/view/embedded.blood")
+WATCH_INTERVAL_SECONDS = 0.3
+
+def require_setup
   abort "SDL, miniaudio or slangc is missing. Run `rake setup`" unless sdl_installed?
-  binary = host_binary(config)
-  mkdir_p File.dirname(binary), verbose: false
-  blood "build", "app.main", CONFIGS.fetch(config), "--symbols", "-o", symbols_binary(config)
-  strip_binary symbols_binary(config), binary
-  binary
 end
 
-desc "Build the release version of the game for this system"
-task build: "build:release"
+def build_release
+  require_setup
+  binary = host_binary(:release)
+  mkdir_p File.dirname(binary), verbose: false
+  blood "build", "app.main", "--release", "--symbols", "-o", symbols_binary(:release)
+  strip_binary symbols_binary(:release), binary
+end
+
+def build_dev_host
+  require_setup
+  mkdir_p File.dirname(host_binary(:dev)), verbose: false
+  blood "build", "app.hot.main", "--dev", "--export-rt", "-o", host_binary(:dev)
+end
+
+def build_module
+  Rake::Task[:generate].execute
+  mkdir_p File.dirname(MODULE_LIBRARY), verbose: false
+  following = "#{MODULE_LIBRARY}.next"
+  blood "build", "module.module_call", "--dev", "--emit", "dylib", "-o", following
+  File.rename following, MODULE_LIBRARY
+end
+
+def module_stamp
+  MODULE_SOURCES.resolve.map { |path| [path, File.mtime(path)] }
+end
+
+def run_with_hot_reload(*command)
+  stamp = module_stamp
+  pid = Process.spawn(*command)
+  until Process.wait(pid, Process::WNOHANG)
+    sleep WATCH_INTERVAL_SECONDS
+    current = module_stamp
+    next if current == stamp
+
+    stamp = current
+    begin
+      build_module
+    rescue RuntimeError, SystemExit => error
+      warn error.message
+    end
+  end
+  abort "The game failed: #{$?}" unless $?.success?
+rescue Interrupt
+  Process.wait(pid)
+end
+
+desc "Build the game with checks, and its library for hot reload"
+task build: "build:dev"
 
 namespace :build do
-  desc "Build the game with checks and without optimization"
-  task dev: :generate do
-    build_game :dev
+  desc "Build only the library of game and view; a running `rake run` loads it"
+  task module: :generate do
+    build_module
   end
 
-  desc "Build the game at full speed"
+  task dev: :generate do
+    build_dev_host
+    build_module
+  end
+
+  desc "Build the game at full speed, as players get it"
   task release: :generate do
-    build_game :release
+    build_release
   end
 
   desc "Build the tools that play without a window; they do not need SDL"

@@ -30,7 +30,7 @@ priv fn log_display(app: App) needs { engine.platform.Platform, std.sys.Fs, std.
   app.data.log("display: canvas ${layout.canvas.x} x ${layout.canvas.y}, steps ${shared.canvas_scale(layout, scale.pixels)}")
 }
 
-pub fn run(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn run(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
   let window = engine.platform.WindowDesc {
     title: GAME_WINDOW_TITLE,
     id: GAME_ID,
@@ -125,7 +125,7 @@ priv fn crash(kind: Crash, to_system: bool) -> i32 needs { engine.platform.Platf
   }
 }
 
-pub fn start(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn start(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
   if options.record.is_empty() { return run(options) }
   match app_start(options, options.data, 1, false) {
     .Ready(app) => if record(move app) { 0 } else { 1 }

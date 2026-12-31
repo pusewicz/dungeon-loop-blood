@@ -1,0 +1,131 @@
+namespace module
+
+pub fn game_new(seed: u64) -> u64 {
+  match std.hot.try_box_new<game.State>(game.State.new(seed)) {
+    .Ok(handle) => handle
+    .Err(_) => 0
+  }
+}
+
+pub fn view_new(rules_box: u64) -> u64 {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return 0
+  let created = std.hot.try_box_new<view.State>(view.State.new(rules))
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  match created {
+    .Ok(handle) => handle
+    .Err(_) => 0
+  }
+}
+
+pub fn game_drop(rules_box: u64) -> bool { std.hot.try_box_drop<game.State>(rules_box) }
+
+pub fn view_drop(look_box: u64) -> bool { std.hot.try_box_drop<view.State>(look_box) }
+
+pub fn game_fits(rules_box: u64) -> bool {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return false
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  true
+}
+
+pub fn view_fits(look_box: u64) -> bool {
+  let look = std.hot.try_box_take<view.State>(look_box) ?? return false
+  let _ = std.hot.try_box_put<view.State>(look_box, move look)
+  true
+}
+
+pub fn step(rules_box: u64, input: shared.Input) -> bool {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return false
+  rules.step(input)
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  true
+}
+
+pub fn bot(rules_box: u64) -> Option<shared.Input> {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return .None
+  let input = game.bot_input(rules)
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  .Some(input)
+}
+
+pub fn status(rules_box: u64) -> Option<shared.Status> {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return .None
+  let result = status_of(rules)
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  .Some(result)
+}
+
+pub fn save(rules_box: u64) -> Option<Vec<u8>> {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return .None
+  let bytes = rules.save.write()
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  .Some(bytes)
+}
+
+pub fn load(rules_box: u64, version: u32, data: [u8]) -> Option<bool> {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return .None
+  let loaded = load_into(mut rules, version, data)
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  .Some(loaded)
+}
+
+pub fn restart_view(rules_box: u64, look_box: u64) -> bool {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return false
+  let fresh = view.State.new(rules)
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  let old = std.hot.try_box_take<view.State>(look_box) ?? return false
+  let _ = old
+  let _ = std.hot.try_box_put<view.State>(look_box, move fresh)
+  true
+}
+
+pub fn update_view(rules_box: u64, look_box: u64, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) -> bool {
+  let rules = std.hot.try_box_take<game.State>(rules_box) ?? return false
+  let look = std.hot.try_box_take<view.State>(look_box) ?? {
+    let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+    return false
+  }
+  look.update(rules, input, mut settings, mut frame)
+  let _ = std.hot.try_box_put<view.State>(look_box, move look)
+  let _ = std.hot.try_box_put<game.State>(rules_box, move rules)
+  true
+}
+
+pub layer Direct: shared.Api {
+  fn start(seed: u64) -> shared.States {
+    let rules = game_new(seed)
+    shared.States { game: rules, view: view_new(rules) }
+  }
+
+  fn stop(states: shared.States) {
+    let _ = view_drop(states.view)
+    let _ = game_drop(states.game)
+  }
+
+  fn poll(mut states: shared.States, seed: u64) -> shared.Change { shared.Change {} }
+
+  fn step(states: shared.States, input: shared.Input) { assert module.step(states.game, input) }
+
+  fn bot(states: shared.States) -> shared.Input { module.bot(states.game) ?? shared.Input {} }
+
+  fn status(states: shared.States) -> shared.Status {
+    module.status(states.game) ?? shared.Status { seed: 0, tick: 0, hash: 0, valid: false, bot_finished: false, save_revision: 0 }
+  }
+
+  fn save(states: shared.States) -> Vec<u8> { module.save(states.game) ?? [] }
+
+  fn load(states: shared.States, version: u32, data: [u8]) -> bool { module.load(states.game, version, data) ?? false }
+
+  fn restart_view(mut states: shared.States) { assert module.restart_view(states.game, states.view) }
+
+  fn update_view(states: shared.States, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) {
+    assert module.update_view(states.game, states.view, input, mut settings, mut frame)
+  }
+
+  fn layout() -> u64 { module.layout() }
+
+  fn save_version() -> u32 { SAVE_VERSION }
+
+  fn atlas() -> Vec<u8> { module.atlas() }
+
+  fn sounds() -> Vec<Vec<u8>> { module.sounds() }
+}

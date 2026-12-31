@@ -17,24 +17,28 @@ pub fn Module.step(mut m: Module, input: shared.Input) { m.rules.step(input) }
 
 pub fn Module.bot(m: Module) -> shared.Input { game.bot_input(m.rules) }
 
-pub fn Module.status(m: Module) -> shared.Status {
+pub fn status_of(rules: game.State) -> shared.Status {
   shared.Status {
-    seed: m.rules.seed,
-    tick: m.rules.tick,
-    hash: m.rules.hash(),
-    valid: m.rules.is_valid(),
-    bot_finished: game.bot_finished(m.rules),
-    save_revision: m.rules.save_revision,
+    seed: rules.seed,
+    tick: rules.tick,
+    hash: rules.hash(),
+    valid: rules.is_valid(),
+    bot_finished: game.bot_finished(rules),
+    save_revision: rules.save_revision,
   }
 }
 
-pub fn Module.save(m: Module) -> Vec<u8> { m.rules.save.write() }
-
-pub fn Module.load(mut m: Module, version: u32, data: [u8]) -> bool {
+pub fn load_into(mut rules: game.State, version: u32, data: [u8]) -> bool {
   let .Some(save) = game.save_read(version, data) else { return false }
-  m.rules.save = save
+  rules.save = save
   true
 }
+
+pub fn Module.status(m: Module) -> shared.Status { status_of(m.rules) }
+
+pub fn Module.save(m: Module) -> Vec<u8> { m.rules.save.write() }
+
+pub fn Module.load(mut m: Module, version: u32, data: [u8]) -> bool { load_into(mut m.rules, version, data) }
 
 pub fn Module.restart_view(mut m: Module) { m.look = view.State.new(m.rules) }
 

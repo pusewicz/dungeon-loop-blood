@@ -20,9 +20,9 @@ def join_video(directory)
   puts "#{directory}/video.mp4"
 end
 
-desc "Build and run the game with checks"
+desc "Run the game with checks, and reload game, view and assets when their files change"
 task run: "build:dev" do
-  sh host_binary(:dev), *ENV.fetch("ARGS", "").split
+  run_with_hot_reload host_binary(:dev), *ENV.fetch("ARGS", "").split
 end
 
 namespace :run do

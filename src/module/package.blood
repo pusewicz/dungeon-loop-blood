@@ -2,4 +2,5 @@ Package {
     name: "module"
     caps: []
     deps: [Dep { name: "shared" }, Dep { name: "game" }, Dep { name: "view" }]
+    ffi: Ffi { symbols: ["module_*"] }
 }

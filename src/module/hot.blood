@@ -1,0 +1,71 @@
+namespace module
+
+priv fn flag(done: bool) -> u64 {
+  if done { shared.HOT_DONE } else { shared.HOT_FAILED }
+}
+
+priv fn types_fit(types_box: u64) -> u64 {
+  let types = std.hot.try_box_take<shared.HotTypes>(types_box) ?? return shared.HOT_FAILED
+  let fits = types.ops == shared.HOT_OP_COUNT
+  let _ = std.hot.try_box_put<shared.HotTypes>(types_box, move types)
+  flag(fits)
+}
+
+priv fn hot_step(rules_box: u64, input_box: u64) -> u64 {
+  let input = std.hot.try_box_into_inner<shared.Input>(input_box) ?? return shared.HOT_FAILED
+  flag(step(rules_box, input))
+}
+
+priv fn hot_bot(rules_box: u64) -> u64 {
+  let input = bot(rules_box) ?? return shared.HOT_FAILED
+  shared.hot_box<shared.Input>(input)
+}
+
+priv fn hot_status(rules_box: u64) -> u64 {
+  let result = status(rules_box) ?? return shared.HOT_FAILED
+  shared.hot_box<shared.Status>(result)
+}
+
+priv fn hot_save(rules_box: u64) -> u64 {
+  let bytes = save(rules_box) ?? return shared.HOT_FAILED
+  shared.hot_box<Vec<u8>>(move bytes)
+}
+
+priv fn hot_load(rules_box: u64, version: u64, data_box: u64) -> u64 {
+  let data = std.hot.try_box_into_inner<Vec<u8>>(data_box) ?? return shared.HOT_FAILED
+  let loaded = load(rules_box, version.to_u32(), data) ?? return shared.HOT_FAILED
+  if loaded { shared.HOT_DONE } else { shared.HOT_REFUSED }
+}
+
+priv fn hot_update_view(rules_box: u64, look_box: u64, input_box: u64, output_box: u64) -> u64 {
+  let input = std.hot.try_box_into_inner<shared.ViewInput>(input_box) ?? return shared.HOT_FAILED
+  let output = std.hot.try_box_take<shared.ViewOutput>(output_box) ?? return shared.HOT_FAILED
+  let done = update_view(rules_box, look_box, input, mut output.settings, mut output.frame)
+  let _ = std.hot.try_box_put<shared.ViewOutput>(output_box, move output)
+  flag(done)
+}
+
+@export("module_call")
+pub fn module_call(op: u32, a: u64, b: u64, c: u64, d: u64) -> u64 {
+  let wanted = shared.hot_op(op) ?? return shared.HOT_FAILED
+  match wanted {
+    .Fits => types_fit(a)
+    .GameNew => game_new(a)
+    .ViewNew => view_new(a)
+    .GameDrop => flag(game_drop(a))
+    .ViewDrop => flag(view_drop(a))
+    .GameFits => flag(game_fits(a))
+    .ViewFits => flag(view_fits(a))
+    .Step => hot_step(a, b)
+    .Bot => hot_bot(a)
+    .Status => hot_status(a)
+    .Save => hot_save(a)
+    .Load => hot_load(a, b, c)
+    .RestartView => flag(restart_view(a, b))
+    .UpdateView => hot_update_view(a, b, c, d)
+    .Layout => layout()
+    .SaveVersion => SAVE_VERSION.to_u64()
+    .Atlas => shared.hot_box<Vec<u8>>(atlas())
+    .Sounds => shared.hot_box<Vec<Vec<u8>>>(sounds())
+  }
+}

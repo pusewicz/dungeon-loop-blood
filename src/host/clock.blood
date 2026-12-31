@@ -11,7 +11,7 @@ pub struct Clock {
 }
 
 pub fn Clock.advance(mut clock: Clock, seconds: f64, pressed: u32) -> u64 {
-  let rate = module.TICKS_PER_SECOND.to_f64()
+  let rate = shared.TICKS_PER_SECOND.to_f64()
   clock.pressed |= pressed
   clock.left += std.f64.min(seconds, MAX_FRAME_SECONDS)
   let ticks = (clock.left * rate + 0.000001).to_u64()
@@ -25,7 +25,7 @@ pub fn Clock.take_pressed(mut clock: Clock) -> u32 {
   pressed
 }
 
-pub fn Clock.tick_fraction(clock: Clock) -> f32 { (clock.left * module.TICKS_PER_SECOND.to_f64()).to_f32() }
+pub fn Clock.tick_fraction(clock: Clock) -> f32 { (clock.left * shared.TICKS_PER_SECOND.to_f64()).to_f32() }
 
 pub fn Clock.slept(mut clock: Clock, now: u64) -> bool {
   let previous = clock.wall

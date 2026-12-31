@@ -2,7 +2,8 @@ namespace host
 
 pub struct App {
   pub options: Options
-  pub game: module.Module
+  pub states: shared.States = shared.States {}
+  pub seed: u64 = 0
   pub clock: Clock = Clock {}
   pub frame: shared.Frame = shared.Frame {}
   pub settings: shared.Settings = shared.Settings {}
@@ -33,10 +34,10 @@ pub fn seed_from(stamp: u64) -> u64 {
   if seed == 0 { 1 } else { seed }
 }
 
-priv fn load_assets(mut app: App) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu } {
-  let atlas = engine.codec.png_decode(module.atlas()) ?? return .Some("The atlas is not a PNG picture.")
+pub fn load_assets(mut app: App) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  let atlas = engine.codec.png_decode(shared.Api.atlas()) ?? return .Some("The atlas is not a PNG picture.")
   if !app.passes.load(atlas) { return .Some("The GPU cannot take the atlas.") }
-  let files = module.sounds()
+  let files = shared.Api.sounds()
   for file in files {
     if file.is_empty() { return .Some("A sound of the game has no file in assets/sounds.") }
   }
@@ -44,7 +45,7 @@ priv fn load_assets(mut app: App) -> Option<str> needs { engine.audio.Audio, eng
   .None
 }
 
-priv fn App.start_engine(mut app: App, windowed: bool) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu } {
+priv fn App.start_engine(mut app: App, windowed: bool) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   if !engine.renderer.Gpu.init(windowed, app.options.frames != 0) { return .Some("The GPU cannot be used.") }
   if !app.passes.init() { return .Some("The GPU cannot take the shaders.") }
   app.audio = engine.audio.Audio.create()
@@ -52,7 +53,9 @@ priv fn App.start_engine(mut app: App, windowed: bool) -> Option<str> needs { en
   load_assets(mut app)
 }
 
-pub fn App.destroy(mut app: App) needs { engine.audio.Audio, engine.renderer.Gpu } {
+pub fn App.destroy(mut app: App) needs { engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  if app.states.game != 0 || app.states.view != 0 { shared.Api.stop(app.states) }
+  app.states = shared.States {}
   if app.audio != 0 { engine.audio.Audio.destroy(app.audio) }
   app.audio = 0
   engine.renderer.Gpu.wait()
@@ -60,13 +63,18 @@ pub fn App.destroy(mut app: App) needs { engine.audio.Audio, engine.renderer.Gpu
   engine.renderer.Gpu.destroy()
 }
 
-pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool) -> Started needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform } {
+pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool) -> Started needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   let replay = Replay {}
   if !options.replay.is_empty() {
     replay = replay_load(options.replay) ?? return .Failed("The replay file cannot be read.")
   }
   let seed = if replay.loaded { replay.header.seed } else if options.seed != 0 { options.seed } else { seed_from(stamp) }
-  let app = App { options: options.clone(), game: module.Module.new(seed), replay: move replay }
+  let app = App { options: options.clone(), seed, replay: move replay }
+  app.states = shared.Api.start(seed)
+  if app.states.game == 0 || app.states.view == 0 {
+    app.destroy()
+    return .Failed("The game cannot start.")
+  }
   if app.start_engine(windowed) is .Some(message) {
     app.destroy()
     return .Failed(message)
@@ -87,36 +95,36 @@ pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool)
   if shared.language_of(options.language) is .Some(language) { app.settings.language = language }
   app.stored = app.settings
 
-  let header = SessionHeader { version: GAME_VERSION, commit: GAME_COMMIT, layout: module.layout(), seed }
+  let header = SessionHeader { version: GAME_VERSION, commit: GAME_COMMIT, layout: shared.Api.layout(), seed }
   if app.replay.loaded {
-    if !app.replay.begin(mut app.game) {
+    if !app.replay.begin(app.states) {
       app.destroy()
       return .Failed("The replay file is from other rules.")
     }
     app.data.log("replay: commit ${app.replay.header.commit}, ${app.replay.last} ticks")
   } else {
-    let loaded = app.data.load_game(mut app.game)
+    let loaded = app.data.load_game(app.states)
     header.save_version = loaded.version
     header.save = loaded.data.clone()
     if app.data.save_locked { app.data.log("save: the file is from a newer version, and stays as it is") }
     if app.data.is_open() && !options.bot { app.session = session_open(app.data.directory, header, stamp) }
   }
-  app.game.restart_view()
-  app.save_revision = app.game.status().save_revision
+  shared.Api.restart_view(mut app.states)
+  app.save_revision = shared.Api.status(app.states).save_revision
   app.data.log("start: $GAME_ID $GAME_VERSION ($GAME_COMMIT), seed $seed")
   .Ready(move app)
 }
 
-priv fn App.tick_input(mut app: App, window: shared.Input, pressed: u32) -> Option<shared.Input> {
+priv fn App.tick_input(mut app: App, window: shared.Input, pressed: u32) -> Option<shared.Input> needs { shared.Api } {
   if app.replay.loaded { return app.replay.input() }
-  if app.options.bot { return .Some(app.game.bot()) }
+  if app.options.bot { return .Some(shared.Api.bot(app.states)) }
   .Some(shared.Input { pressed, ..window })
 }
 
-priv fn App.step(mut app: App, input: shared.Input) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn App.step(mut app: App, input: shared.Input) needs { std.sys.Fs, std.sys.Stdio, shared.Api } {
   app.session.record_input(input)
-  app.game.step(input)
-  let hash = app.game.status().hash
+  shared.Api.step(app.states, input)
+  let hash = shared.Api.status(app.states).hash
   app.session.record_hash(hash)
   if !app.replay.loaded { return }
   app.replay.check(hash)
@@ -135,7 +143,22 @@ priv fn App.apply_volumes(app: App) needs { engine.audio.Audio } {
   engine.audio.Audio.set_paused(app.audio, [app.frame.paused, app.frame.paused, false])
 }
 
-pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio } {
+priv fn App.reload(mut app: App) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  let before = shared.Api.status(app.states).tick
+  let change = shared.Api.poll(mut app.states, app.seed)
+  if !change.reloaded { return }
+  let kept = if change.game_reset { "reset" } else { "kept" }
+  app.data.log("reload: game state $kept (tick $before -> ${shared.Api.status(app.states).tick})")
+  if app.session.is_open() {
+    app.session.close()
+    app.data.log("reload: the replay file ends here")
+  }
+  if load_assets(mut app) is .Some(message) { app.data.log("reload: $message") }
+  app.save_revision = shared.Api.status(app.states).save_revision
+}
+
+pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  app.reload()
   let ticks = app.clock.advance(seconds, window.input.pressed)
   if app.was_paused {
     app.clock.left = 0.0
@@ -160,17 +183,17 @@ pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Ve
     engine.platform.bindings_assign(mut app.settings, captured)
   }
   app.frame.clear(shared.picture_layout(output, shared.PICTURE_KIND))
-  app.game.update_view(view_input, mut app.settings, mut app.frame)
+  shared.Api.update_view(app.states, view_input, mut app.settings, mut app.frame)
   app.was_paused = app.frame.paused
   app.frames += 1
 
   app.apply_volumes()
   engine.audio.Audio.update(app.audio, app.frame.sounds, app.frame.loops)
 
-  let revision = app.game.status().save_revision
+  let revision = shared.Api.status(app.states).save_revision
   if revision != app.save_revision {
     app.save_revision = revision
-    if !app.replay.loaded && !app.options.bot && !app.data.store_game(app.game) && app.data.is_open() {
+    if !app.replay.loaded && !app.options.bot && !app.data.store_game(app.states) && app.data.is_open() {
       app.data.log("save: the file cannot be written")
     }
   }
@@ -203,9 +226,9 @@ pub fn App.is_finished(app: App) -> bool {
   app.frame.quit || (app.replay.loaded && app.replay.is_finished())
 }
 
-pub fn App.finish(mut app: App) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
+pub fn App.finish(mut app: App) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   app.session.close()
-  app.destroy()
-  let status = app.game.status()
+  let status = shared.Api.status(app.states)
   app.data.log("end: tick ${status.tick}, state ${shared.hex(status.hash)}")
+  app.destroy()
 }

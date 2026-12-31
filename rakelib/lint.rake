@@ -12,6 +12,7 @@ LAYER_DEPS = {
   "src/game" => %w[shared],
   "src/view" => %w[shared game],
   "src/module" => %w[shared game view],
+  "src/host" => %w[shared module passes engine.audio engine.renderer engine.codec engine.platform],
   "src/passes" => %w[shared engine.renderer],
   "src/engine/audio" => %w[shared],
   "src/engine/codec" => %w[shared image],
@@ -57,6 +58,8 @@ namespace :lint do
     end
     faults += PURE_PACKAGES.reject { |directory| File.read("#{directory}/package.blood").match?(/^\s*caps: \[\]$/) }
                            .map { |directory| "#{directory}/package.blood must have `caps: []`" }
+    faults += FileList["src/host/*.blood"].exclude("src/host/*_tests.blood").select { |path| File.read(path).match?(/\bmodule\./) }
+                                          .map { |path| "#{path} must use `shared.Api`, not the module" }
     abort faults.join("\n") if faults.any?
   end
 

@@ -1,0 +1,61 @@
+namespace shared
+
+pub const HOT_ENTRY: str = "module_call"
+pub const HOT_FAILED: u64 = 0
+pub const HOT_DONE: u64 = 1
+pub const HOT_REFUSED: u64 = 2
+
+@derive(Copy, Eq)
+pub enum HotOp {
+  Fits
+  GameNew
+  ViewNew
+  GameDrop
+  ViewDrop
+  GameFits
+  ViewFits
+  Step
+  Bot
+  Status
+  Save
+  Load
+  RestartView
+  UpdateView
+  Layout
+  SaveVersion
+  Atlas
+  Sounds
+}
+
+pub const HOT_OP_COUNT: u64 = 18
+pub const HOT_OPS: [HotOp; 18] = [
+  .Fits, .GameNew, .ViewNew, .GameDrop, .ViewDrop, .GameFits, .ViewFits, .Step, .Bot, .Status, .Save, .Load, .RestartView,
+  .UpdateView, .Layout, .SaveVersion, .Atlas, .Sounds,
+]
+
+pub fn HotOp.number(op: HotOp) -> u32 {
+  for index in 0..HOT_OPS.len() {
+    if HOT_OPS[index] == op { return index.to_u32() }
+  }
+  0
+}
+
+pub fn hot_op(number: u32) -> Option<HotOp> {
+  if number.to_u64() >= HOT_OP_COUNT { return .None }
+  .Some(HOT_OPS[number.to_u64()])
+}
+
+pub struct HotTypes {
+  pub input: Input = Input {}
+  pub status: Option<Status> = .None
+  pub view_input: ViewInput = ViewInput {}
+  pub output: Option<ViewOutput> = .None
+  pub ops: u64 = HOT_OP_COUNT
+}
+
+pub fn hot_box<T: std.Storable>(move value: T) -> u64 {
+  match std.hot.try_box_new<T>(move value) {
+    .Ok(handle) => handle
+    .Err(_) => 0
+  }
+}

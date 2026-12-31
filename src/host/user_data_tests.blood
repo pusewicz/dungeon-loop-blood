@@ -1,11 +1,11 @@
 namespace host
 
-priv fn played(seed: u64, beeps: u64) -> module.Module {
-  let m = module.Module.new(seed)
+priv fn played(seed: u64, beeps: u64) -> shared.States needs { shared.Api } {
+  let states = shared.Api.start(seed)
   for _ in 0..beeps {
-    m.step(shared.Input { pressed: shared.Action.Primary.bit() })
+    shared.Api.step(states, shared.Input { pressed: shared.Action.Primary.bit() })
   }
-  m
+  states
 }
 
 test "a save file comes back equal and a changed one is refused" {
@@ -22,39 +22,40 @@ test "a save file comes back equal and a changed one is refused" {
 }
 
 test "settings and the game are stored and loaded" {
-  provide { std.sys.MemFs } {
+  provide { std.sys.MemFs, module.Direct } {
     let data = user_data_open("player")
     assert data.is_open()
     let settings = shared.Settings { language: .German }
     assert data.store_settings(settings)
     assert data.load_settings() == settings
     assert data.store_game(played(7, 3))
-    let fresh = module.Module.new(7)
-    let save = data.load_game(mut fresh)
+    let fresh = shared.Api.start(7)
+    let save = data.load_game(fresh)
     assert save.version == module.SAVE_VERSION
-    assert fresh.save() == played(7, 3).save()
+    assert shared.Api.save(fresh) == shared.Api.save(played(7, 3))
+    assert shared.Api.save(fresh) != shared.Api.save(played(7, 2))
   }
 }
 
 test "a broken save falls back to the backup" {
-  provide { std.sys.MemFs } {
+  provide { std.sys.MemFs, module.Direct } {
     let data = user_data_open("player")
     assert data.store_game(played(7, 2))
     assert data.store_game(played(7, 5))
     std.sys.Fs.write(data.path(SAVE_FILE), b"broken".to_vec())?
-    let fresh = module.Module.new(7)
-    let _ = data.load_game(mut fresh)
-    assert fresh.save() == played(7, 2).save()
+    let fresh = shared.Api.start(7)
+    let _ = data.load_game(fresh)
+    assert shared.Api.save(fresh) == shared.Api.save(played(7, 2))
   }
 }
 
 test "a save from a newer version is never replaced" {
-  provide { std.sys.MemFs } {
+  provide { std.sys.MemFs, module.Direct } {
     let data = user_data_open("player")
     let newer = save_file_encode(module.SAVE_VERSION + 1, b"future")
     std.sys.Fs.write(data.path(SAVE_FILE), newer)?
-    let fresh = module.Module.new(7)
-    let save = data.load_game(mut fresh)
+    let fresh = shared.Api.start(7)
+    let save = data.load_game(fresh)
     assert save.data.is_empty() && data.save_locked
     assert !data.store_game(played(7, 1))
     assert std.sys.Fs.read(data.path(SAVE_FILE))? == newer

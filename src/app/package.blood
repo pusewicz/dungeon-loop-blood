@@ -4,6 +4,8 @@ Package {
     caps: [.Fs, .Env, .Stdio, .Clock]
     deps: [
         Dep { name: "host", caps: [.Fs, .Env, .Stdio, .Clock] }
+        Dep { name: "shared" }
+        Dep { name: "module", allow_ffi: true }
         Dep { name: "engine.platform" }
         Dep { name: "engine.audio" }
         Dep { name: "engine.renderer" }

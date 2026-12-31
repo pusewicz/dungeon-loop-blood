@@ -18,7 +18,7 @@ pub fn state_text(status: shared.Status) -> str {
   "seed ${status.seed}\ntick ${status.tick}\nstate ${shared.hex(status.hash)}\nvalid ${status.valid}\n"
 }
 
-pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
+pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   let options = app.options.clone()
   let size = shared.Int2 { x: options.width.to_i32(), y: options.height.to_i32() }
   let rate = RECORD_FRAMES_PER_SECOND.to_f64()
@@ -46,7 +46,7 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.a
       std.sys.Fs.write(std.path.join(options.record, name), engine.codec.png_encode(picture))?
     }
     std.sys.Fs.write(std.path.join(options.record, "sound.wav"), engine.codec.wav_encode(sound))?
-    std.sys.Fs.write(std.path.join(options.record, "state.txt"), std.bytes.of_str(state_text(app.game.status())))?
+    std.sys.Fs.write(std.path.join(options.record, "state.txt"), std.bytes.of_str(state_text(shared.Api.status(app.states))))?
     true
   } catch {
     std.sys.IoError { .. } => false

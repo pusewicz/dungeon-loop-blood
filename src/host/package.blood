@@ -4,7 +4,7 @@ Package {
     test_caps: [.Fs, .Env, .Stdio, .Clock]
     deps: [
         Dep { name: "shared" }
-        Dep { name: "module" }
+        Dep { name: "module", allow_ffi: true }
         Dep { name: "passes" }
         Dep { name: "engine.audio" }
         Dep { name: "engine.renderer" }

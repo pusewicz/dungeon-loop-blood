@@ -31,10 +31,10 @@ pub fn replay_load(path: str) -> Option<Replay> needs { std.sys.Fs } {
   replay_decode(data)
 }
 
-pub fn Replay.begin(replay: Replay, mut m: module.Module) -> bool {
-  if replay.header.layout != module.layout() { return false }
+pub fn Replay.begin(replay: Replay, states: shared.States) -> bool needs { shared.Api } {
+  if replay.header.layout != shared.Api.layout() { return false }
   if replay.header.save.is_empty() { return true }
-  m.load(replay.header.save_version, replay.header.save)
+  shared.Api.load(states, replay.header.save_version, replay.header.save)
 }
 
 pub fn Replay.is_finished(replay: Replay) -> bool { replay.tick >= replay.last }

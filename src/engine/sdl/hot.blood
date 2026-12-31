@@ -1,0 +1,116 @@
+namespace engine.sdl
+
+pub const HOT_LIBRARY: str = "module"
+const CURRENT: i32 = 0
+const PREVIOUS: i32 = 1
+
+extern service HotShim {
+  fn init(name: [u8], entry: [u8]) -> i32 = "gh_init"
+  fn destroy() = "gh_destroy"
+  fn poll(entry: [u8]) -> i32 = "gh_poll"
+  fn refuse() = "gh_refuse"
+  fn count() -> i32 = "gh_count"
+  fn call(age: i32, op: u32, a: u64, b: u64, c: u64, d: u64) -> u64 = "gh_call"
+}
+
+priv fn call(op: shared.HotOp, a: u64, b: u64, c: u64, d: u64) -> u64 needs { HotShim } {
+  HotShim.call(CURRENT, op.number(), a, b, c, d)
+}
+
+priv fn types_fit() -> bool needs { HotShim } {
+  let types = shared.hot_box<shared.HotTypes>(shared.HotTypes {})
+  let fits = call(.Fits, types, 0, 0, 0) == shared.HOT_DONE
+  let _ = std.hot.try_box_drop<shared.HotTypes>(types)
+  fits
+}
+
+priv fn load_next() -> bool needs { HotShim } {
+  if HotShim.poll(std.bytes.of_str(shared.HOT_ENTRY)) == 0 { return false }
+  if types_fit() { return true }
+  HotShim.refuse()
+  false
+}
+
+pub layer HotApi: shared.Api needs { HotShim, std.sys.Stdio } {
+  fn start(seed: u64) -> shared.States {
+    if HotShim.init(std.bytes.of_str(HOT_LIBRARY), std.bytes.of_str(shared.HOT_ENTRY)) == 0 || !load_next() {
+      std.sys.Stdio.eprintln("Cannot load the library of the game. Build it with `rake build:module`")
+      return shared.States {}
+    }
+    let rules = call(.GameNew, seed, 0, 0, 0)
+    shared.States { game: rules, view: call(.ViewNew, rules, 0, 0, 0) }
+  }
+
+  fn stop(states: shared.States) {
+    let _ = call(.ViewDrop, states.view, 0, 0, 0)
+    let _ = call(.GameDrop, states.game, 0, 0, 0)
+    HotShim.destroy()
+  }
+
+  fn poll(mut states: shared.States, seed: u64) -> shared.Change {
+    let before = HotShim.count()
+    if HotShim.poll(std.bytes.of_str(shared.HOT_ENTRY)) == 0 { return shared.Change {} }
+    if !types_fit() {
+      HotShim.refuse()
+      std.sys.Stdio.eprintln("The types in src/shared changed. Build and start the game again")
+      return shared.Change {}
+    }
+    let keep_game = call(.GameFits, states.game, 0, 0, 0) == shared.HOT_DONE
+    let keep_view = call(.ViewFits, states.view, 0, 0, 0) == shared.HOT_DONE
+    if !keep_view && before > 0 { let _ = HotShim.call(PREVIOUS, shared.HotOp.ViewDrop.number(), states.view, 0, 0, 0) }
+    if !keep_game {
+      if before > 0 { let _ = HotShim.call(PREVIOUS, shared.HotOp.GameDrop.number(), states.game, 0, 0, 0) }
+      states.game = call(.GameNew, seed, 0, 0, 0)
+    }
+    if !keep_view { states.view = call(.ViewNew, states.game, 0, 0, 0) }
+    let game_text = if keep_game { "kept" } else { "reset" }
+    let view_text = if keep_view { "kept" } else { "reset" }
+    std.sys.Stdio.eprintln("Reloaded the library: game state $game_text, view state $view_text")
+    shared.Change { reloaded: true, game_reset: !keep_game }
+  }
+
+  fn step(states: shared.States, input: shared.Input) {
+    assert call(.Step, states.game, shared.hot_box<shared.Input>(input), 0, 0) == shared.HOT_DONE
+  }
+
+  fn bot(states: shared.States) -> shared.Input {
+    std.hot.try_box_into_inner<shared.Input>(call(.Bot, states.game, 0, 0, 0)) ?? shared.Input {}
+  }
+
+  fn status(states: shared.States) -> shared.Status {
+    let empty = shared.Status { seed: 0, tick: 0, hash: 0, valid: false, bot_finished: false, save_revision: 0 }
+    std.hot.try_box_into_inner<shared.Status>(call(.Status, states.game, 0, 0, 0)) ?? empty
+  }
+
+  fn save(states: shared.States) -> Vec<u8> {
+    std.hot.try_box_into_inner<Vec<u8>>(call(.Save, states.game, 0, 0, 0)) ?? []
+  }
+
+  fn load(states: shared.States, version: u32, data: [u8]) -> bool {
+    call(.Load, states.game, version.to_u64(), shared.hot_box<Vec<u8>>(data.to_vec()), 0) == shared.HOT_DONE
+  }
+
+  fn restart_view(mut states: shared.States) {
+    assert call(.RestartView, states.game, states.view, 0, 0) == shared.HOT_DONE
+  }
+
+  fn update_view(states: shared.States, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) {
+    let output = shared.hot_box<shared.ViewOutput>(shared.ViewOutput { settings, frame: frame.clone() })
+    let done = call(.UpdateView, states.game, states.view, shared.hot_box<shared.ViewInput>(input.clone()), output)
+    let .Some(result) = std.hot.try_box_into_inner<shared.ViewOutput>(output) else {
+      assert false
+      return
+    }
+    assert done == shared.HOT_DONE
+    settings = result.settings
+    frame = result.frame.clone()
+  }
+
+  fn layout() -> u64 { call(.Layout, 0, 0, 0, 0) }
+
+  fn save_version() -> u32 { call(.SaveVersion, 0, 0, 0, 0).to_u32() }
+
+  fn atlas() -> Vec<u8> { std.hot.try_box_into_inner<Vec<u8>>(call(.Atlas, 0, 0, 0, 0)) ?? [] }
+
+  fn sounds() -> Vec<Vec<u8>> { std.hot.try_box_into_inner<Vec<Vec<u8>>>(call(.Sounds, 0, 0, 0, 0)) ?? [] }
+}

@@ -117,25 +117,25 @@ priv fn read_save(path: str) -> Option<LoadedSave> needs { std.sys.Fs } {
   save_file_decode(bytes)
 }
 
-pub fn UserData.load_game(mut data: UserData, mut m: module.Module) -> LoadedSave needs { std.sys.Fs } {
+pub fn UserData.load_game(mut data: UserData, states: shared.States) -> LoadedSave needs { std.sys.Fs, shared.Api } {
   if !data.is_open() { return LoadedSave {} }
   for name in [SAVE_FILE, SAVE_BACKUP_FILE] {
     let .Some(save) = read_save(data.path(name)) else { continue }
-    if save.version > module.SAVE_VERSION {
+    if save.version > shared.Api.save_version() {
       data.save_locked = true
       return LoadedSave {}
     }
-    if m.load(save.version, save.data) { return save }
+    if shared.Api.load(states, save.version, save.data) { return save }
   }
   LoadedSave {}
 }
 
-pub fn UserData.store_game(data: UserData, m: module.Module) -> bool needs { std.sys.Fs } {
+pub fn UserData.store_game(data: UserData, states: shared.States) -> bool needs { std.sys.Fs, shared.Api } {
   if !data.is_open() || data.save_locked { return false }
   let path = data.path(SAVE_FILE)
   try {
     if read_save(path).is_some() { std.sys.Fs.rename(path, data.path(SAVE_BACKUP_FILE))? }
-    std.sys.Fs.write(path, save_file_encode(module.SAVE_VERSION, m.save()))?
+    std.sys.Fs.write(path, save_file_encode(shared.Api.save_version(), shared.Api.save(states)))?
     true
   } catch {
     std.sys.IoError { .. } => false
