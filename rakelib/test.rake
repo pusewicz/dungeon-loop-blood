@@ -37,6 +37,73 @@ namespace :save do
   end
 end
 
+LAYER_TEST_DIR = "#{BUILD_DIR}/layer_test".freeze
+REFUSED_BY_COMPILER = {
+  "src/game" => ["pub fn added() -> f32 { view.GLYPH_ADVANCE }", "pub fn added() -> i32 { engine.platform.KEY_LIMIT }",
+                 "pub fn added() -> u64 { host.SESSIONS_KEPT }"],
+  "src/shared" => ["pub fn added() -> u32 { game.SAVE_VERSION }"],
+  "src/view" => ["pub fn added() -> u32 { module.SAVE_VERSION }", "pub fn added() -> u64 { engine.audio.CHANNELS }"],
+  "src/passes" => ["pub fn added() -> u32 { game.SAVE_VERSION }", "pub fn added() -> f32 { view.GLYPH_ADVANCE }"],
+  "src/engine/renderer" => ["pub fn added() -> f32 { view.GLYPH_ADVANCE }"]
+}.freeze
+REFUSED_BY_LINT = [
+  'pub fn added() -> bool needs { std.sys.Fs } { std.sys.Fs.exists("a") ?? false }',
+  "pub fn added() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }",
+  'pub fn added() needs { std.sys.Stdio } { std.sys.Stdio.eprintln("a") }',
+  "pub fn added() -> Vec<str> { std.os.args() }"
+].freeze
+REFUSED_MATH = ["pub fn added(x: f64) -> f64 { x.sin() }", "pub fn added(x: f32) -> f32 { x.pow(1.5) }",
+                "pub fn added(x: f32) -> f32 { x.ln() }"].freeze
+PERMITTED_CODE = ["pub fn added(x: f32) -> f32 { shared.real_sin(x).abs().sqrt() }",
+                  "// std.sys.Fs is only in this comment\npub fn added(x: u64) -> u64 { shared.hash_number(x, 1) }"].freeze
+
+def with_added(layer, code)
+  rm_rf LAYER_TEST_DIR, verbose: false
+  mkdir_p LAYER_TEST_DIR, verbose: false
+  cp_r %w[src workspace.blood package.lock], LAYER_TEST_DIR, verbose: false
+  File.write("#{LAYER_TEST_DIR}/#{layer}/added.blood", "namespace #{File.read("#{layer}/package.blood")[/name: "([^"]+)"/, 1]}\n\n#{code}\n")
+  yield LAYER_TEST_DIR
+end
+
+def added_fault?(root)
+  rules_faults(root).any? { |fault| fault.include?("/added.blood:3:") }
+end
+
+def compiler_refuses?(root)
+  output, status = Open3.capture2e("blood", "check", "--all-errors", chdir: root)
+  !status.success? && output.include?("undeclared_dep")
+end
+
+namespace :test do
+  desc "Prove that the compiler and the layer check refuse forbidden packages, services of the system and system math"
+  task layers: :generate do
+    wrong = []
+    REFUSED_BY_COMPILER.each do |layer, codes|
+      codes.each { |code| with_added(layer, code) { |root| wrong << "The compiler accepts in #{layer}: #{code}" unless compiler_refuses?(root) } }
+    end
+    RULES_PACKAGES.product(REFUSED_BY_LINT).each do |layer, code|
+      with_added(layer, code) { |root| wrong << "The layer check accepts in #{layer}: #{code}" unless added_fault?(root) }
+    end
+    MATH_PACKAGES.product(REFUSED_MATH).each do |layer, code|
+      with_added(layer, code) { |root| wrong << "The layer check accepts in #{layer}: #{code}" unless added_fault?(root) }
+    end
+    RULES_PACKAGES.product(PERMITTED_CODE).each do |layer, code|
+      with_added(layer, code) { |root| wrong << "The layer check refuses in #{layer}: #{code}" if layer_faults(root).any? }
+    end
+    with_added("src/game", PERMITTED_CODE.first) do |root|
+      manifest = "#{root}/src/game/package.blood"
+      File.write(manifest, File.read(manifest).sub("caps: []", "caps: [.Fs]"))
+      wrong << "The layer check accepts `caps: [.Fs]` in src/game" unless layer_faults(root).any? { |fault| fault.include?("caps: []") }
+      both = 'Dep { name: "shared" }, Dep { name: "view" }'
+      File.write(manifest, File.read(manifest).sub("caps: [.Fs]", "caps: []").sub('Dep { name: "shared" }', both))
+      wrong << "The layer check accepts the package view in src/game" unless layer_faults(root).any? { |fault| fault.include?("must not use view") }
+    end
+    abort wrong.join("\n") if wrong.any?
+    count = REFUSED_BY_COMPILER.values.sum(&:size) + (RULES_PACKAGES.size * REFUSED_BY_LINT.size) + (MATH_PACKAGES.size * REFUSED_MATH.size) + 2
+    puts "The compiler and the layer check refuse #{count} forbidden packages, services and functions"
+  end
+end
+
 namespace :test do
   desc "Run the tests with the address sanitizer, which also finds leaks and faults in the C code of src/engine/sdl"
   task asan: :generate do
@@ -79,7 +146,7 @@ end
 
 desc "Run all checks before a release: doctor, lint, tests with sanitizers, references"
 task :check do
-  %w[doctor lint lint:ruby test test:asan test:tsan test:release test:private playtest reference:check].each do |name|
+  %w[doctor lint lint:ruby test test:layers test:asan test:tsan test:release test:private playtest reference:check].each do |name|
     puts "== #{name}"
     Rake::Task[name].invoke
   end

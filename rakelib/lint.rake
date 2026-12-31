@@ -23,6 +23,27 @@ LAYER_DEPS = {
   "src/app" => %w[shared module host engine.platform engine.audio engine.renderer engine.sdl]
 }.freeze
 
+RULES_PACKAGES = %w[src/shared src/game src/view src/module].freeze
+SYSTEM_NAMES = /\bstd\.(sys|os|time|env|net|process|tasks|log|http)\b|\bneeds\b/
+MATH_PACKAGES = %w[src/shared src/game].freeze
+SYSTEM_MATH = /\.(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|exp|exp2|ln|log|log2|log10|pow|powf|powi|cbrt)\(/
+
+def source_faults(root, directories, pattern, reason)
+  directories.flat_map do |directory|
+    Dir["#{root}/#{directory}/**/*.blood"].reject { |path| path.end_with?("_tests.blood", "/package.blood") }.sort.flat_map do |path|
+      File.readlines(path, encoding: "UTF-8").each_with_index.filter_map do |line, index|
+        used = line.sub(%r{//.*}, "")[pattern]
+        "#{path.delete_prefix("#{root}/")}:#{index + 1}: `#{used}` #{reason}" if used
+      end
+    end
+  end
+end
+
+def rules_faults(root = ".")
+  source_faults(root, RULES_PACKAGES, SYSTEM_NAMES, "is a service of the system: the host gives time, seed, files and texts to the rules") +
+    source_faults(root, MATH_PACKAGES, SYSTEM_MATH, "comes from the system and can differ between computers: use `shared.real_*`")
+end
+
 def layer_faults(root = ".")
   faults = LAYER_DEPS.filter_map do |directory, permitted|
     extra = manifest_deps("#{root}/#{directory}") - permitted
@@ -30,6 +51,7 @@ def layer_faults(root = ".")
   end
   faults += PURE_PACKAGES.reject { |directory| File.read("#{root}/#{directory}/package.blood").match?(/^\s*caps: \[\]$/) }
                          .map { |directory| "#{directory}/package.blood must have `caps: []`" }
+  faults += rules_faults(root)
   faults + FileList["#{root}/src/host/*.blood"].exclude("#{root}/src/host/*_tests.blood")
                                                .select { |path| File.read(path).match?(/\bmodule\./) }
                                                .map { |path| "#{path.delete_prefix("#{root}/")} must use `shared.Api`, not the module" }
