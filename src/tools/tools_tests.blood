@@ -38,8 +38,14 @@ test "the atlas and the font have the same letters" {
 test "each tile and the solid pixel are in the atlas" {
   let image = atlas()
   let size = shared.Int2 { x: view.TILE_EXTENT.x.to_i32(), y: view.TILE_EXTENT.y.to_i32() }
-  for tile in view.TILES {
-    assert is_visible(image, tile.index().to_i32() * size.x, 0, size)
+  for tile in view.used_tiles() {
+    let source = view.tile_source(tile)
+    assert is_visible(image, source.x.to_i32(), source.y.to_i32(), size)
+  }
+  for drawing in view.DRAWINGS {
+    let source = drawing.source()
+    let extent = drawing.extent()
+    assert is_visible(image, source.x.to_i32(), source.y.to_i32(), shared.Int2 { x: extent.x.to_i32(), y: extent.y.to_i32() })
   }
   let solid = ((view.SOLID_SOURCE.y.to_i32() * image.size.x + view.SOLID_SOURCE.x.to_i32()) * 4).to_u64()
   assert image.pixels[solid..solid + 4] == [255u8, 255, 255, 255]

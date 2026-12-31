@@ -58,7 +58,7 @@ def check_linked_libraries(binary)
 end
 
 def module_stamp
-  Dir["src/{shared,game,view,module}/**/*.blood", "assets/**/*"].reject { |path| path == EMBEDDED_ASSETS }.sort.filter_map do |path|
+  Dir["src/{shared,game,view,module}/**/*.blood", "assets/**/*"].reject { |path| [EMBEDDED_ASSETS, EMBEDDED_ROOMS].include?(path) }.sort.filter_map do |path|
     [path, File.mtime(path)] if File.file?(path)
   rescue Errno::ENOENT
     nil

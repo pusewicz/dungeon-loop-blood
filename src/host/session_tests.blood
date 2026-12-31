@@ -155,10 +155,8 @@ test "a changed input is found at the next hash" {
     }
     let changed: u32 = 0
     for index in 0..replay.entries.len() {
-      if changed == 0 && replay.entries[index].kind == .Input && replay.entries[index].tick > 200 {
-        replay.entries[index].input.motion.x += 0.01
-        replay.entries[index].input.held ^= shared.Action.Primary.bit()
-        replay.entries[index].input.pressed ^= shared.Action.Primary.bit()
+      if changed == 0 && replay.entries[index].kind == .Input && replay.entries[index].input.pressed != 0 && replay.entries[index].tick > 200 {
+        replay.entries[index].input.pressed = 0
         changed = replay.entries[index].tick
       }
     }

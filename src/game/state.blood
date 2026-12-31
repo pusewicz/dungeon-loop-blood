@@ -1,78 +1,333 @@
 namespace game
 
-pub const ROOM_SIZE: shared.Int2 = shared.CANVAS_SMALLEST
-pub const SQUARE_SIZE: i32 = 16
-pub const SQUARE_SPEED: f32 = 80.0
 pub const TICKS_PER_SECOND: u64 = 60
-pub const TICK_SECONDS: f32 = 1.0 / 60.0
+pub const HIT_TICKS: u64 = 24
+const MOVE_TICKS: i32 = 6
+const BUMP_TICKS: i32 = 3
+const SIGHT: i32 = 3
+const PLAYER_BONUS: i32 = 25
 
-// GAME: replace the square, its state and its rules with your own.
-// Keep the names State.new, State.step and State.is_valid.
 @derive(Copy, Eq)
-pub struct Square {
-  pub position: shared.Vec2 = shared.Vec2 {}
-  pub previous: shared.Vec2 = shared.Vec2 {}
+pub enum Scene {
+  Intro
+  Play
 }
 
 @derive(Copy, Eq)
+pub enum Actor {
+  Player
+  Enemy(u64)
+}
+
+@derive(Copy, Eq)
+pub enum After {
+  Nothing
+  EnemiesAct
+  OpenDoor(shared.Int2)
+}
+
+@derive(Copy, Eq)
+pub struct Motion {
+  pub actor: Actor
+  pub from: shared.Vec2
+  pub to: shared.Vec2
+  pub duration: i32 = MOVE_TICKS
+  pub tick: i32 = -1
+  pub after: After = .Nothing
+}
+
+@derive(Copy, Eq)
+pub struct Hit {
+  pub position: shared.Vec2
+  pub damage: i32
+  pub tick: u64
+}
+
 pub struct State {
   pub seed: u64 = 0
   pub random: Random = Random {}
   pub tick: u64 = 0
-  pub square: Square = Square {}
-  pub beeps: u32 = 0
+  pub scene: Scene = .Intro
+  pub player: Fighter = Fighter {}
+  pub rooms: Vec<Room> = []
+  pub room: u64 = 0
+  pub swaps: u32 = 0
+  pub motions: Vec<Motion> = []
+  pub hits: Vec<Hit> = []
+  pub hit_count: u32 = 0
   pub save: Save = Save {}
   pub save_revision: u32 = 0
 }
 
-priv fn square_limit() -> shared.Int2 {
-  shared.Int2 { x: ROOM_SIZE.x - SQUARE_SIZE, y: ROOM_SIZE.y - SQUARE_SIZE }
-}
-
 pub fn State.new(seed: u64) -> State {
   let state = State { seed, random: Random { state: seed } }
-  let limit = square_limit()
-  state.square.position.x = state.random.index((limit.x + 1).to_u64()).to_f32()
-  state.square.position.y = state.random.index((limit.y + 1).to_u64()).to_f32()
-  state.square.previous = state.square.position
+  state.prepare_run()
   state
 }
 
-priv fn move_square(mut square: Square, motion: shared.Vec2) {
-  let length = motion.length()
-  let direction = if length > 1.0 { motion.divide(length) } else { motion }
-  let step = direction.scale(SQUARE_SPEED).scale(TICK_SECONDS)
-  let limit = square_limit()
-  square.previous = square.position
-  square.position = square.position.add(step)
-  square.position.x = shared.clamp_f32(square.position.x, 0.0, limit.x.to_f32())
-  square.position.y = shared.clamp_f32(square.position.y, 0.0, limit.y.to_f32())
+priv fn State.prepare_run(mut state: State) {
+  let stats = Stats {
+    health: roll(mut state.random, 50, 100),
+    attack: roll(mut state.random, 10, 30) + PLAYER_BONUS,
+    defense: roll(mut state.random, 5, 10),
+    initiative: roll(mut state.random, 5, 10),
+  }
+  state.player = Fighter.at(START_CELL, stats)
+  state.rooms.clear()
+  let empty: Vec<u64> = []
+  for map in 0..ROOM_NAMES.len() {
+    if has_fight(map) { state.rooms.push(Room.new(map, mut state.random)) } else { empty.push(map) }
+  }
+  for _ in 0..empty.len() {
+    let map = empty[state.random.index(empty.len())]
+    state.rooms.push(Room.new(map, mut state.random))
+  }
+  state.room = 0
+  state.swaps = 0
+  state.motions.clear()
+  state.hits.clear()
+}
+
+priv fn State.begin_run(mut state: State) {
+  state.scene = .Play
+  state.keep_best_loop()
+}
+
+pub fn State.loop_number(state: State) -> u32 { state.swaps / state.rooms.len().to_u32() + 1 }
+
+priv fn State.keep_best_loop(mut state: State) {
+  if state.loop_number() <= state.save.best_loop { return }
+  state.save.best_loop = state.loop_number()
+  state.save_revision += 1
+}
+
+pub fn State.is_over(state: State) -> bool { state.player.is_dead() }
+
+priv fn State.fighter(state: State, actor: Actor) -> Fighter {
+  match actor {
+    .Player => state.player
+    .Enemy(index) => state.rooms[state.room].enemies[index]
+  }
+}
+
+priv fn State.set_fighter(mut state: State, actor: Actor, fighter: Fighter) {
+  match actor {
+    .Player => state.player = fighter
+    .Enemy(index) => state.rooms[state.room].enemies[index] = fighter
+  }
+}
+
+priv fn State.move_actor(mut state: State, actor: Actor, cell: shared.Int2, after: After) {
+  let fighter = state.fighter(actor)
+  state.motions.push(Motion { actor, from: fighter.position, to: cell.to_vec2(), after })
+  fighter.cell = cell
+  state.set_fighter(actor, fighter)
+}
+
+priv fn State.bump(mut state: State, actor: Actor, target: shared.Vec2, middle: After, after: After) {
+  let from = state.fighter(actor).position
+  let to = from.mix(target, 0.5)
+  state.motions.push(Motion { actor, from, to, duration: BUMP_TICKS, after: middle })
+  state.motions.push(Motion { actor, from: to, to: from, after })
+}
+
+priv fn power(value: f64, exponent: i32) -> f64 {
+  let result: f64 = 1.0
+  for _ in 0..exponent {
+    result *= value
+  }
+  result
+}
+
+priv fn Random.part(mut random: Random) -> f64 { (random.next() >> 11).to_f64() / 9007199254740992.0 }
+
+pub fn is_faster(mut random: Random, first: i32, second: i32) -> bool {
+  let a = random.part()
+  let b = random.part()
+  power(a, second) >= power(b, first)
+}
+
+priv fn State.attack(mut state: State, actor: Actor, target: Actor) {
+  let attacker = state.fighter(actor)
+  let attacked = state.fighter(target)
+  let faster = is_faster(mut state.random, attacker.stats.initiative, attacked.stats.initiative)
+  let winner = if faster { attacker } else { attacked }
+  let loser = if faster { attacked } else { attacker }
+  let damage = shared.max_i32(winner.stats.attack - loser.stats.defense, 1)
+  loser.stats.health -= damage
+  state.set_fighter(if faster { target } else { actor }, loser)
+  state.bump(actor, attacked.position, .Nothing, if actor == .Player { .EnemiesAct } else { .Nothing })
+  state.hits.push(Hit { position: loser.position, damage, tick: state.tick })
+  state.hit_count += 1
+}
+
+priv fn State.enemies_act(mut state: State) {
+  if !has_fight(state.rooms[state.room].map) || !is_inner(state.player.cell) { return }
+  state.rooms[state.room].order_enemies()
+  let count = state.rooms[state.room].enemies.len()
+  for index in 0..count {
+    let enemy = state.rooms[state.room].enemies[index]
+    let x = enemy.cell.x - state.player.cell.x
+    let y = enemy.cell.y - state.player.cell.y
+    if x * x + y * y > SIGHT * SIGHT { continue }
+    let .Some(path) = find_path(state.rooms[state.room], enemy.cell, state.player.cell) else { continue }
+    if path.first == state.player.cell {
+      state.attack(.Enemy(index), .Player)
+      continue
+    }
+    if path.first.x != enemy.cell.x { state.rooms[state.room].enemies[index].mirrored = path.first.x > enemy.cell.x }
+    state.move_actor(.Enemy(index), path.first, .Nothing)
+  }
+}
+
+priv fn State.next_room(mut state: State) {
+  state.room = (state.room + 1) % state.rooms.len()
+  state.rooms[state.room].reset(mut state.random)
+  state.swaps += 1
+  state.keep_best_loop()
+  state.player.cell = START_CELL
+  state.player.position = START_CELL.to_vec2()
+}
+
+priv fn State.move_player(mut state: State, action: shared.Action) {
+  let offset = action_offset(action)
+  let cell = add_cells(state.player.cell, offset)
+  if !is_on_grid(cell) {
+    if action == .Up && cell.x == EXIT_COLUMN { state.next_room() }
+    return
+  }
+  match state.rooms[state.room].object(cell) {
+    .Wall => return
+    .Enemy(index) => {
+      state.attack(.Player, .Enemy(index))
+      return
+    }
+    .Door => {
+      if action == .Up && !state.rooms[state.room].is_open(cell) {
+        state.bump(.Player, cell.to_vec2(), .OpenDoor(cell), .EnemiesAct)
+        return
+      }
+    }
+    .Nothing => {}
+  }
+  if offset.x != 0 { state.player.mirrored = action == .Left }
+  state.move_actor(.Player, cell, .EnemiesAct)
+}
+
+pub fn action_offset(action: shared.Action) -> shared.Int2 {
+  match action {
+    .Up => shared.Int2 { x: 0, y: -1 }
+    .Down => shared.Int2 { x: 0, y: 1 }
+    .Left => shared.Int2 { x: -1, y: 0 }
+    .Right => shared.Int2 { x: 1, y: 0 }
+    .Primary => shared.Int2 {}
+    .Menu => shared.Int2 {}
+  }
+}
+
+priv fn ease(part: f32) -> f32 { part * part * part * part * part }
+
+priv fn State.finish_motion(mut state: State, after: After) {
+  match after {
+    .Nothing => {}
+    .EnemiesAct => state.enemies_act()
+    .OpenDoor(cell) => {
+      let room = state.room
+      if is_entrance(cell) || state.rooms[room].enemies.is_empty() { state.rooms[room].open(cell) }
+    }
+  }
+}
+
+priv fn State.step_motion(mut state: State) {
+  let motion = state.motions[0]
+  motion.tick += 1
+  let fighter = state.fighter(motion.actor)
+  let done = motion.tick >= motion.duration
+  fighter.position = if done { motion.to } else { motion.from.mix(motion.to, ease(motion.tick.to_f32() / motion.duration.to_f32())) }
+  state.set_fighter(motion.actor, fighter)
+  if done {
+    state.finish_motion(motion.after)
+    state.motions = state.motions.slice(1, state.motions.len())
+  } else {
+    state.motions[0] = motion
+  }
+}
+
+priv fn State.play(mut state: State, pressed: u32) {
+  if !state.motions.is_empty() {
+    state.step_motion()
+    return
+  }
+  if state.is_over() {
+    if shared.actions_have(pressed, .Primary) {
+      state.prepare_run()
+      state.begin_run()
+    }
+    return
+  }
+  state.rooms[state.room].remove_dead()
+  for action in [shared.Action.Up, .Right, .Down, .Left] {
+    if shared.actions_have(pressed, action) {
+      state.move_player(action)
+      break
+    }
+  }
 }
 
 pub fn State.step(mut state: State, input: shared.Input) {
   state.tick += 1
-  move_square(mut state.square, input.motion)
-  if shared.actions_have(input.pressed, .Primary) {
-    state.beeps += 1
-    state.save.count += 1
-    state.save_revision += 1
+  let tick = state.tick
+  state.hits.retain { hit => tick - hit.tick < HIT_TICKS }
+  match state.scene {
+    .Intro => if shared.actions_have(input.pressed, .Primary) { state.begin_run() }
+    .Play => state.play(input.pressed)
   }
 }
 
 pub fn State.is_valid(state: State) -> bool {
-  let position = state.square.position
-  let limit = square_limit()
-  position.x >= 0.0 && position.x <= limit.x.to_f32() && position.y >= 0.0 && position.y <= limit.y.to_f32()
+  let room = state.rooms[state.room]
+  if !is_on_grid(state.player.cell) || room.object(state.player.cell) is .Wall { return false }
+  if state.motions.is_empty() && state.player.position != state.player.cell.to_vec2() { return false }
+  for index in 0..room.enemies.len() {
+    let enemy = room.enemies[index]
+    if !is_inner(enemy.cell) || enemy.cell == state.player.cell { return false }
+    if room.object(enemy.cell) != .Enemy(index) { return false }
+    if state.motions.is_empty() && enemy.position != enemy.cell.to_vec2() { return false }
+  }
+  true
 }
 
-// GAME: add each value of your state that the rules change.
+priv fn hash_flag(hash: u64, flag: bool) -> u64 { shared.hash_number(hash, if flag { 1 } else { 0 }) }
+
+priv fn hash_fighter(hash: u64, fighter: Fighter) -> u64 {
+  let result = hash
+  for number in [fighter.cell.x, fighter.cell.y, fighter.stats.health, fighter.stats.attack, fighter.stats.defense, fighter.stats.initiative] {
+    result = shared.hash_number(result, number.to_i64().to_u64())
+  }
+  result = shared.hash_float(result, fighter.position.x)
+  result = shared.hash_float(result, fighter.position.y)
+  hash_flag(result, fighter.mirrored)
+}
+
 pub fn State.hash(state: State) -> u64 {
   let hash = shared.HASH_SEED
   hash = shared.hash_number(hash, state.random.state)
   hash = shared.hash_number(hash, state.tick)
-  hash = shared.hash_float(hash, state.square.position.x)
-  hash = shared.hash_float(hash, state.square.position.y)
-  hash = shared.hash_number(hash, state.beeps.to_u64())
-  hash = shared.hash_number(hash, state.save.count.to_u64())
+  hash = hash_flag(hash, state.scene == .Play)
+  hash = hash_fighter(hash, state.player)
+  hash = shared.hash_number(hash, state.room)
+  hash = shared.hash_number(hash, state.swaps.to_u64())
+  for room in state.rooms {
+    hash = shared.hash_number(hash, room.map)
+    hash = hash_flag(hash, room.entrance_open)
+    hash = hash_flag(hash, room.exit_open)
+    for enemy in room.enemies {
+      hash = hash_fighter(hash, enemy)
+    }
+  }
+  hash = shared.hash_number(hash, state.motions.len())
+  if !state.motions.is_empty() { hash = shared.hash_number(hash, (state.motions[0].tick + 1).to_u64()) }
+  hash = shared.hash_number(hash, state.hit_count.to_u64())
+  hash = shared.hash_number(hash, state.save.best_loop.to_u64())
   hash
 }

@@ -1,5 +1,7 @@
 namespace game
 
+const LIMIT: u64 = 18000
+
 priv fn play(seed: u64, limit: u64) -> State {
   let state = State.new(seed)
   while !bot_finished(state) && state.tick < limit {
@@ -9,49 +11,232 @@ priv fn play(seed: u64, limit: u64) -> State {
   state
 }
 
+priv fn cell(x: i32, y: i32) -> shared.Int2 { shared.Int2 { x, y } }
+
+priv fn started(seed: u64) -> State {
+  let state = State.new(seed)
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  state.rooms[0].enemies.clear()
+  state
+}
+
+priv fn settle(mut state: State) -> u64 {
+  let ticks: u64 = 0
+  while !state.motions.is_empty() {
+    state.step(shared.Input {})
+    ticks += 1
+  }
+  state.step(shared.Input {})
+  ticks
+}
+
+priv fn act(mut state: State, action: shared.Action) -> u64 {
+  state.step(shared.Input { pressed: action.bit() })
+  settle(mut state)
+}
+
+priv fn place_player(mut state: State, at: shared.Int2) {
+  state.player.cell = at
+  state.player.position = at.to_vec2()
+}
+
+priv fn weak_enemy(at: shared.Int2) -> Fighter {
+  Fighter.at(at, Stats { health: 1000, attack: 5, defense: 5, initiative: 5 })
+}
+
 test "the same seed gives the same game" {
-  assert play(7, 3600).hash() == play(7, 3600).hash()
-  assert play(7, 3600).hash() != play(8, 3600).hash()
+  assert play(7, LIMIT).hash() == play(7, LIMIT).hash()
+  assert play(7, LIMIT).hash() != play(8, LIMIT).hash()
 }
 
 test "the bot finishes each seed with a valid state" {
+  let finished: u64 = 0
   for seed in 1..50u64 {
-    let state = play(seed, 3600)
+    let state = play(seed, LIMIT)
     assert bot_finished(state)
-    assert state.save.count == 4
+    if !state.is_over() {
+      assert state.save.best_loop == 2
+      finished += 1
+    }
+  }
+  assert finished > 40
+}
+
+test "a run has two rooms with a fight and four empty ones" {
+  for seed in 1..20u64 {
+    let state = State.new(seed)
+    assert state.rooms.len() == 6
+    for index in 0..state.rooms.len() {
+      let room = state.rooms[index]
+      assert has_fight(room.map) == (index < 2)
+      if index < 2 { assert room.enemies.len() >= 1 && room.enemies.len() <= 3 } else { assert room.enemies.is_empty() }
+    }
   }
 }
 
-test "the square stays in the room" {
-  let state = State.new(3)
-  for _ in 0..600u64 {
-    state.step(shared.Input { motion: shared.vec2(5.0, 5.0) })
+test "each fight room has its two doors in the column of the path" {
+  for map in 0..2u64 {
+    assert is_door_tile(wall_tile(map, cell(5, 8)))
+    assert is_door_tile(wall_tile(map, cell(5, 2)))
+    assert is_entrance(cell(5, 8)) && !is_entrance(cell(5, 2))
   }
-  assert state.is_valid()
-  assert state.square.position == shared.vec2((ROOM_SIZE.x - SQUARE_SIZE).to_f32(), (ROOM_SIZE.y - SQUARE_SIZE).to_f32())
 }
 
-test "a diagonal move is as fast as a straight one" {
-  let straight = State.new(1)
-  let diagonal = State.new(1)
-  straight.square.position = shared.vec2(100.0, 100.0)
-  diagonal.square.position = shared.vec2(100.0, 100.0)
-  straight.step(shared.Input { motion: shared.vec2(1.0, 0.0) })
-  diagonal.step(shared.Input { motion: shared.vec2(1.0, 1.0) })
-  let a = straight.square.position.subtract(straight.square.previous).length()
-  let b = diagonal.square.position.subtract(diagonal.square.previous).length()
-  assert (a - b).abs() < 0.001
+test "the stats of the player are in the limits of the original" {
+  for seed in 1..200u64 {
+    let stats = State.new(seed).player.stats
+    assert stats.health >= 50 && stats.health <= 149
+    assert stats.attack >= 35 && stats.attack <= 64
+    assert stats.defense >= 5 && stats.defense <= 14
+    assert stats.initiative >= 5 && stats.initiative <= 14
+  }
+}
+
+test "a step takes seven ticks and other presses do nothing until then" {
+  let state = started(1)
+  state.step(shared.Input { pressed: shared.Action.Up.bit() })
+  let ticks: u64 = 0
+  while !state.motions.is_empty() {
+    state.step(shared.Input { pressed: shared.Action.Up.bit() })
+    ticks += 1
+  }
+  assert ticks == 7
+  assert state.player.cell == cell(5, 9)
+  assert state.player.position == shared.vec2(5.0, 9.0)
+}
+
+test "a wall stops the player" {
+  let state = started(1)
+  assert act(mut state, .Left) == 0
+  assert act(mut state, .Down) == 0
+  assert state.player.cell == START_CELL
+}
+
+test "the entrance opens with one bump and lets the player in" {
+  let state = started(1)
+  let _ = act(mut state, .Up)
+  assert act(mut state, .Up) == 11
+  assert state.rooms[0].entrance_open
+  assert state.player.cell == cell(5, 9)
+  let _ = act(mut state, .Up)
+  let _ = act(mut state, .Up)
+  assert state.player.cell == cell(5, 7)
+}
+
+test "the exit opens only when no enemy is left" {
+  let state = started(1)
+  state.rooms[0].enemies.push(weak_enemy(cell(3, 7)))
+  place_player(mut state, cell(5, 3))
+  let _ = act(mut state, .Up)
+  assert !state.rooms[0].exit_open
+  state.rooms[0].enemies.clear()
+  let _ = act(mut state, .Up)
+  assert state.rooms[0].exit_open
+}
+
+test "the last cell of a room leads to the next one, and six rooms are a loop" {
+  let state = started(1)
+  for swap in 1..7u64 {
+    place_player(mut state, cell(5, 0))
+    let _ = act(mut state, .Up)
+    assert state.room == swap % 6
+    assert state.player.cell == START_CELL
+  }
+  assert state.loop_number() == 2
+  assert state.save.best_loop == 2
+}
+
+test "an attack takes the difference of attack and defense, at least one" {
+  let state = started(3)
+  state.rooms[0].enemies.push(weak_enemy(cell(4, 5)))
+  place_player(mut state, cell(4, 6))
+  let before = state.player.stats
+  let _ = act(mut state, .Up)
+  let player_lost = before.health - state.player.stats.health
+  let enemy_lost = 1000 - state.rooms[0].enemies[0].stats.health
+  assert state.hit_count == 2
+  assert player_lost + (if enemy_lost > 0 { enemy_lost / (before.attack - 5) } else { 0 }) == 2
+  assert state.player.cell == cell(4, 6) && state.rooms[0].enemies[0].cell == cell(4, 5)
+}
+
+test "an enemy comes closer when the player moves within three cells" {
+  let state = started(1)
+  state.rooms[0].enemies.push(weak_enemy(cell(3, 3)))
+  place_player(mut state, cell(6, 4))
+  let _ = act(mut state, .Left)
+  assert state.rooms[0].enemies[0].cell != cell(3, 3)
+  state.rooms[0].enemies[0] = weak_enemy(cell(3, 3))
+  place_player(mut state, cell(7, 6))
+  let _ = act(mut state, .Down)
+  assert state.rooms[0].enemies[0].cell == cell(3, 3)
+}
+
+test "a path goes around a block and does not exist through walls" {
+  let state = started(1)
+  let .Some(path) = find_path(state.rooms[0], cell(4, 5), cell(6, 5)) else {
+    assert false
+    return
+  }
+  assert path.length == 4
+  assert find_path(state.rooms[0], cell(5, 5 - 1), cell(0, 0)).is_none()
+}
+
+test "a dead enemy leaves the room after its last turn" {
+  let state = started(1)
+  state.rooms[0].enemies.push(Fighter.at(cell(4, 5), Stats { health: 0, attack: 1, defense: 1, initiative: 5 }))
+  state.step(shared.Input {})
+  assert state.rooms[0].enemies.is_empty()
+}
+
+test "a dead enemy leaves the room also when the player attacks without a pause" {
+  let state = started(1)
+  state.rooms[0].enemies.push(Fighter.at(cell(4, 5), Stats { health: 1, attack: 1, defense: 1, initiative: 5 }))
+  place_player(mut state, cell(4, 6))
+  let ticks: u64 = 0
+  while !state.rooms[0].enemies.is_empty() && ticks < 6000 {
+    state.step(shared.Input { pressed: shared.Action.Up.bit() })
+    ticks += 1
+    let is_dead = !state.rooms[0].enemies.is_empty() && state.rooms[0].enemies[0].is_dead()
+    if is_dead && state.motions.is_empty() {
+      state.step(shared.Input { pressed: shared.Action.Up.bit() })
+      assert state.rooms[0].enemies.is_empty()
+    }
+  }
+  assert ticks < 6000
+}
+
+test "the faster fighter strikes more often" {
+  let random = Random { state: 5 }
+  let wins: u64 = 0
+  for _ in 0..10000u64 {
+    if is_faster(mut random, 14, 5) { wins += 1 }
+  }
+  assert wins > 7168 && wins < 7568
+}
+
+test "a new run starts after a death and keeps the best loop" {
+  let state = started(1)
+  state.swaps = 11
+  place_player(mut state, cell(5, 0))
+  let _ = act(mut state, .Up)
+  assert state.save.best_loop == 3
+  state.player.stats.health = 0
+  let _ = act(mut state, .Up)
+  assert state.is_over() && state.player.cell == START_CELL
+  let _ = act(mut state, .Primary)
+  assert !state.is_over() && state.scene == .Play
+  assert state.loop_number() == 1 && state.save.best_loop == 3
 }
 
 test "a save comes back equal" {
-  let save = Save { count: 77 }
+  let save = Save { best_loop: 77 }
   let data = save.write()
   assert data.len() == save_steps()[(SAVE_VERSION - 1).to_u64()].size
   assert save_read(SAVE_VERSION, data) == .Some(save)
 }
 
 test "a save with a wrong version or size is refused" {
-  let data = Save { count: 1 }.write()
+  let data = Save { best_loop: 1 }.write()
   assert save_read(0, data).is_none()
   assert save_read(SAVE_VERSION + 1, data).is_none()
   assert save_read(SAVE_VERSION, data[1..]).is_none()
@@ -59,31 +244,4 @@ test "a save with a wrong version or size is refused" {
 
 test "each save version has a step" {
   assert save_steps().len() == SAVE_VERSION.to_u64()
-}
-
-test "another seed starts at another place and the same seed ends in the same state" {
-  let first = play(7, 3600)
-  let second = play(7, 3600)
-  assert State.new(7).square.position != State.new(8).square.position
-  assert bot_finished(first)
-  assert first.tick == second.tick && first.random == second.random
-}
-
-test "the square stays in the room in each direction" {
-  for motion in [shared.vec2(-1.0, -0.3), shared.vec2(1.0, 0.3), shared.vec2(0.2, -1.0), shared.vec2(-0.2, 1.0)] {
-    let state = State.new(3)
-    for _ in 0..10 * shared.TICKS_PER_SECOND {
-      state.step(shared.Input { motion })
-      assert state.is_valid()
-    }
-  }
-}
-
-test "one press counts one time and changes the save" {
-  let state = State.new(1)
-  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
-  state.step(shared.Input { held: shared.Action.Primary.bit() })
-  assert state.beeps == 1
-  assert state.save.count == 1
-  assert state.save_revision == 1
 }

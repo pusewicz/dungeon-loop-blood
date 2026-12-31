@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 TEXT_SOURCES = FileList["*.{rb,md,blood,json}", "Rakefile", "{src,rakelib,assets,.claude,.githooks,.github}/**/*"]
-               .exclude("src/engine/sdl/vendor/**/*", ".claude/skills/blood/**/*", "**/*.{png,wav,ttf,dat,save}")
+               .exclude("src/engine/sdl/vendor/**/*", ".claude/skills/blood/**/*", "**/*.{png,wav,mp3,ttf,dat,save,tmj,tsj}")
                .select { |path| File.file?(path) }
 PURE_PACKAGES = %w[
   src/shared src/game src/view src/module src/passes src/engine/audio src/engine/codec src/engine/platform

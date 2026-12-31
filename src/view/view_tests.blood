@@ -12,16 +12,34 @@ priv fn press(mut state: State, rules: game.State, mut settings: shared.Settings
   frame
 }
 
-test "a new beep plays one sound" {
+test "a hit plays one sound and a death stops the music" {
   let rules = game.State.new(7)
   let state = State.new(rules)
   let settings = shared.Settings {}
   rules.step(shared.Input { pressed: shared.Action.Primary.bit() })
-  let frame = press(mut state, rules, mut settings, .Up)
-  assert frame.sounds.len() == 1
-  assert frame.sounds[0].group == .Effects
-  let silent = press(mut state, rules, mut settings, .Up)
-  assert silent.sounds.len() == 0
+  let playing = press(mut state, rules, mut settings, .Up)
+  assert playing.sounds.len() == 0 && playing.loops.len() == 1
+  rules.hit_count += 2
+  let hit = press(mut state, rules, mut settings, .Up)
+  assert hit.sounds.len() == 1 && hit.sounds[0].sound == Sound.Hit.index()
+  rules.player.stats.health = 0
+  let death = press(mut state, rules, mut settings, .Up)
+  assert death.sounds.len() == 1 && death.sounds[0].sound == Sound.GameOver.index()
+  assert death.loops.len() == 0
+  assert press(mut state, rules, mut settings, .Up).sounds.len() == 0
+}
+
+test "the start hint names the key" {
+  assert small_prompt("Press @ to start", shared.Prompt { name: "Return", position_name: "Return" }) == "Press Return to start"
+  assert small_prompt("@", shared.Prompt { name: "△", position_name: "Y" }) == "Y"
+}
+
+test "the game texts have only small letters" {
+  for language in shared.LANGUAGES {
+    for text in [Text.Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Start, .TryAgain] {
+      assert small_has(text_get(language, text))
+    }
+  }
 }
 
 test "the menu key pauses and the same key continues" {
@@ -190,8 +208,8 @@ test "a missing letter in a key name selects the position name" {
 test "a mirrored tile reads the same place from the right" {
   let frame = shared.Frame {}
   frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
-  draw_tile(mut frame, .Square, shared.vec2(3.0, 4.0), shared.WHITE)
-  draw_tile_mirrored(mut frame, .Square, shared.vec2(3.0, 4.0), shared.WHITE)
+  draw_tile(mut frame, 1035, shared.vec2(3.0, 4.0), shared.WHITE)
+  draw_tile_mirrored(mut frame, 1035, shared.vec2(3.0, 4.0), shared.WHITE)
   let plain = frame.picture.sprites[0]
   let mirrored = frame.picture.sprites[1]
   assert mirrored.position == plain.position && mirrored.size == plain.size

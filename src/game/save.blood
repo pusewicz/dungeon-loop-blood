@@ -2,10 +2,9 @@ namespace game
 
 pub const SAVE_VERSION: u32 = 1
 
-// GAME: replace the count with what a player keeps between two runs.
 @derive(Copy, Eq)
 pub struct Save {
-  pub count: u32 = 0
+  pub best_loop: u32 = 0
 }
 
 // GAME: after a release, keep the old layout as a step here: its size, and a procedure that
@@ -16,14 +15,14 @@ pub fn save_steps() -> Vec<shared.SaveStep> {
 
 pub fn Save.write(save: Save) -> Vec<u8> {
   let data: Vec<u8> = []
-  data.push_u32_le(save.count)
+  data.push_u32_le(save.best_loop)
   data
 }
 
 priv fn read_newest(data: [u8]) -> Option<Save> {
   let reader = std.bytes.Reader.new(data)
-  let count = reader.u32_le()?
-  .Some(Save { count })
+  let best_loop = reader.u32_le()?
+  .Some(Save { best_loop })
 }
 
 pub fn save_read(version: u32, data: [u8]) -> Option<Save> {

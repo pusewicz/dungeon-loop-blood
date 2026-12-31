@@ -1,0 +1,161 @@
+namespace game
+
+pub const NO_TILE: u32 = 0
+pub const INNER_FIRST: i32 = 3
+pub const INNER_LAST: i32 = 7
+pub const START_CELL: shared.Int2 = shared.Int2 { x: 5, y: 10 }
+pub const EXIT_COLUMN: i32 = 5
+const FIRST_ENTRANCE_ROW: i32 = 5
+const MOST_NEW_ENEMIES: u64 = 3
+
+@derive(Copy, Eq)
+pub enum EnemyKind {
+  Bandit
+  Bat
+  Ghost
+  Orc
+}
+
+pub const ENEMY_KINDS: [EnemyKind; 4] = [.Bandit, .Bat, .Ghost, .Orc]
+
+@derive(Copy, Eq)
+pub struct Stats {
+  pub health: i32 = 0
+  pub attack: i32 = 0
+  pub defense: i32 = 0
+  pub initiative: i32 = 1
+}
+
+@derive(Copy, Eq)
+pub struct Fighter {
+  pub cell: shared.Int2 = shared.Int2 {}
+  pub position: shared.Vec2 = shared.Vec2 {}
+  pub stats: Stats = Stats {}
+  pub mirrored: bool = false
+}
+
+pub struct Room {
+  pub map: u64
+  pub kind: EnemyKind
+  pub entrance_open: bool = false
+  pub exit_open: bool = false
+  pub enemies: Vec<Fighter> = []
+}
+
+@derive(Copy, Eq)
+pub enum Object {
+  Nothing
+  Wall
+  Door
+  Enemy(u64)
+}
+
+pub fn Fighter.at(cell: shared.Int2, stats: Stats) -> Fighter {
+  Fighter { cell, position: cell.to_vec2(), stats }
+}
+
+pub fn Fighter.is_dead(fighter: Fighter) -> bool { fighter.stats.health <= 0 }
+
+pub fn roll(mut random: Random, smallest: i32, count: u64) -> i32 { smallest + random.index(count).to_i32() }
+
+priv fn enemy_stats(kind: EnemyKind, mut random: Random) -> Stats {
+  let initiative = roll(mut random, 5, 10)
+  match kind {
+    .Bandit => Stats { health: 20, attack: 3, defense: 6, initiative }
+    .Bat => Stats { health: 10, attack: 2, defense: 2, initiative }
+    .Ghost => Stats { health: 50, attack: 5, defense: 5, initiative }
+    .Orc => Stats { health: 50, attack: 5, defense: 5, initiative }
+  }
+}
+
+pub fn is_on_grid(cell: shared.Int2) -> bool { cell.x >= 0 && cell.y >= 0 && cell.x < ROOM_CELLS && cell.y < ROOM_CELLS }
+
+pub fn is_inner(cell: shared.Int2) -> bool {
+  cell.x >= INNER_FIRST && cell.x <= INNER_LAST && cell.y >= INNER_FIRST && cell.y <= INNER_LAST
+}
+
+priv fn tile_index(map: u64, cell: shared.Int2) -> u64 {
+  assert is_on_grid(cell)
+  map * (ROOM_CELLS * ROOM_CELLS).to_u64() + (cell.y * ROOM_CELLS + cell.x).to_u64()
+}
+
+pub fn floor_tile(map: u64, cell: shared.Int2) -> u32 { ROOM_FLOORS[tile_index(map, cell)] }
+
+pub fn wall_tile(map: u64, cell: shared.Int2) -> u32 { ROOM_WALLS[tile_index(map, cell)] }
+
+pub fn is_door_tile(tile: u32) -> bool {
+  for door in DOOR_TILES {
+    if tile == door + 1 { return true }
+  }
+  false
+}
+
+pub fn has_fight(map: u64) -> bool { !ROOM_NAMES[map].contains("empty") }
+
+pub fn is_entrance(cell: shared.Int2) -> bool { cell.y >= FIRST_ENTRANCE_ROW }
+
+pub fn Room.new(map: u64, mut random: Random) -> Room {
+  let kind = ENEMY_KINDS[random.index(ENEMY_KINDS.len())]
+  let room = Room { map, kind }
+  room.add_enemies(mut random)
+  room
+}
+
+pub fn Room.reset(mut room: Room, mut random: Random) {
+  room.entrance_open = false
+  room.exit_open = false
+  room.add_enemies(mut random)
+}
+
+priv fn Room.add_enemies(mut room: Room, mut random: Random) {
+  if !has_fight(room.map) { return }
+  let side = (INNER_LAST - INNER_FIRST + 1).to_u64()
+  let count = random.index(MOST_NEW_ENEMIES) + 1
+  for _ in 0..count {
+    let cell = shared.Int2 {}
+    loop {
+      cell = shared.Int2 { x: roll(mut random, INNER_FIRST, side), y: roll(mut random, INNER_FIRST, side) }
+      if room.object(cell) == .Nothing { break }
+    }
+    let stats = enemy_stats(room.kind, mut random)
+    room.enemies.push(Fighter.at(cell, stats))
+  }
+}
+
+pub fn Room.is_open(room: Room, cell: shared.Int2) -> bool {
+  if is_entrance(cell) { room.entrance_open } else { room.exit_open }
+}
+
+pub fn Room.open(mut room: Room, cell: shared.Int2) {
+  if is_entrance(cell) { room.entrance_open = true } else { room.exit_open = true }
+}
+
+pub fn Room.object(room: Room, cell: shared.Int2) -> Object {
+  let tile = wall_tile(room.map, cell)
+  if is_door_tile(tile) { return .Door }
+  if tile != NO_TILE { return .Wall }
+  for index in 0..room.enemies.len() {
+    if room.enemies[index].cell == cell { return .Enemy(index) }
+  }
+  .Nothing
+}
+
+pub fn Room.remove_dead(mut room: Room) {
+  room.enemies.retain { enemy => !enemy.is_dead() }
+}
+
+priv fn acts_before(a: Fighter, b: Fighter) -> bool {
+  if a.cell.y != b.cell.y { a.cell.y > b.cell.y } else { a.cell.x < b.cell.x }
+}
+
+pub fn Room.order_enemies(mut room: Room) {
+  for last in 1..room.enemies.len() {
+    let place = last
+    while place > 0 && acts_before(room.enemies[place], room.enemies[place - 1]) {
+      let moved = room.enemies[place]
+      room.enemies[place] = room.enemies[place - 1]
+      room.enemies[place - 1] = moved
+      place -= 1
+    }
+  }
+}

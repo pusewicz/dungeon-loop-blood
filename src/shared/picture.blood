@@ -6,9 +6,7 @@ pub enum PictureKind {
   Window
 }
 
-// GAME: choose the size of the picture. Fixed is pixel art of this size, Window is the size of the
-// window.
-pub const CANVAS_SMALLEST: Int2 = Int2 { x: 320, y: 180 }
+pub const CANVAS_SMALLEST: Int2 = Int2 { x: 240, y: 176 }
 pub const PICTURE_KIND: PictureKind = .Fixed
 pub const MAX_SPRITES: u64 = 2048
 

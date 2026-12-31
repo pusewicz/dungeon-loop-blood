@@ -1,22 +1,37 @@
 namespace game
 
-// GAME: replace with a bot that finishes one run of your game.
-const ARRIVED_DISTANCE: f32 = 1.0
+const LOOPS_TO_FINISH: u32 = 1
 
-const POINTS: [shared.Vec2; 4] = [
-  shared.Vec2 { x: 40.0, y: 40.0 },
-  shared.Vec2 { x: 260.0, y: 40.0 },
-  shared.Vec2 { x: 260.0, y: 120.0 },
-  shared.Vec2 { x: 40.0, y: 120.0 },
-]
+pub fn bot_finished(state: State) -> bool { state.is_over() || state.swaps >= LOOPS_TO_FINISH * state.rooms.len().to_u32() }
 
-pub fn bot_finished(state: State) -> bool { state.beeps.to_u64() >= POINTS.len() }
+priv fn direction_to(from: shared.Int2, to: shared.Int2) -> shared.Action {
+  if to.y < from.y { return .Up }
+  if to.y > from.y { return .Down }
+  if to.x < from.x { .Left } else { .Right }
+}
+
+priv fn nearest_enemy(state: State) -> Option<Path> {
+  let room = state.rooms[state.room]
+  let best: Option<Path> = .None
+  for enemy in room.enemies {
+    let .Some(path) = find_path(room, state.player.cell, enemy.cell) else { continue }
+    let length = if best is .Some(known) { known.length } else { ROOM_CELLS * ROOM_CELLS }
+    if path.length < length { best = .Some(path) }
+  }
+  best
+}
+
+priv fn bot_direction(state: State) -> shared.Action {
+  let cell = state.player.cell
+  if !is_inner(cell) { return .Up }
+  if nearest_enemy(state) is .Some(path) { return direction_to(cell, path.first) }
+  let exit = shared.Int2 { x: EXIT_COLUMN, y: INNER_FIRST }
+  if find_path(state.rooms[state.room], cell, exit) is .Some(path) { return direction_to(cell, path.first) }
+  .Up
+}
 
 pub fn bot_input(state: State) -> shared.Input {
-  if bot_finished(state) { return shared.Input {} }
-  let offset = POINTS[state.beeps.to_u64()].subtract(state.square.position)
-  if offset.length() < ARRIVED_DISTANCE {
-    return shared.Input { pressed: shared.Action.Primary.bit() }
-  }
-  shared.Input { motion: offset.normalize() }
+  if state.scene == .Intro { return shared.Input { pressed: shared.Action.Primary.bit() } }
+  if bot_finished(state) || !state.motions.is_empty() { return shared.Input {} }
+  shared.Input { pressed: bot_direction(state).bit() }
 }

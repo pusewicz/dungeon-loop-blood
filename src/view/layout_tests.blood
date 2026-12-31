@@ -14,20 +14,33 @@ const OUTPUTS: [shared.Int2; 7] = [
 ]
 const KINDS: [shared.PictureKind; 2] = [.Fixed, .Window]
 
-// GAME: add a scene for each screen and each full display of your game.
 @derive(Copy, Eq)
 enum Scene {
-  Start
-  LargeCounter
+  Intro
+  Hint
+  Play
+  LargeNumbers
+  Death
 }
 
-const SCENES: [Scene; 2] = [.Start, .LargeCounter]
+const SCENES: [Scene; 5] = [.Intro, .Hint, .Play, .LargeNumbers, .Death]
 
 priv fn scene_rules(scene: Scene) -> game.State {
   let rules = game.State.new(7)
   match scene {
-    .Start => {}
-    .LargeCounter => rules.save.count = 0xffffffff
+    .Intro => {}
+    .Hint => rules.tick = 239
+    .Play => rules.scene = .Play
+    .LargeNumbers => {
+      rules.scene = .Play
+      rules.player.stats = game.Stats { health: -1234, attack: 9999, defense: 9999, initiative: 99 }
+      rules.swaps = 99999
+      rules.save.best_loop = 99999
+    }
+    .Death => {
+      rules.scene = .Play
+      rules.player.stats.health = 0
+    }
   }
   rules
 }
@@ -111,6 +124,14 @@ priv fn sprite_is_in_atlas(sprite: shared.Sprite, atlas: shared.Vec2) -> bool {
   box_contains(Box { size: atlas }, Box { position: low, size: high.subtract(low) })
 }
 
+priv fn is_small(sprite: shared.Sprite) -> bool { sprite.extent == SMALL_EXTENT }
+
+priv fn small_fits(sprite: shared.Sprite, canvas: shared.Vec2) -> bool {
+  let corner = canvas.subtract(VIEW_SIZE).divide(2.0).floor()
+  let right = corner.x + VIEW_SIZE.x - PANEL_TEXT
+  sprite.position.x >= corner.x && sprite.position.x + sprite.size.x <= right
+}
+
 priv fn sprite_fault(picture: shared.Picture, atlas: shared.Vec2) -> str {
   let canvas = Box { size: picture.canvas() }
   for index in 0..picture.sprites.len() {
@@ -121,6 +142,8 @@ priv fn sprite_fault(picture: shared.Picture, atlas: shared.Vec2) -> str {
       "is outside the picture"
     } else if !sprite_is_in_atlas(sprite, atlas) {
       "is outside the atlas"
+    } else if is_small(sprite) && !small_fits(sprite, picture.canvas()) {
+      "is a small letter outside its panel"
     } else {
       ""
     }
@@ -247,7 +270,7 @@ test "each scene and menu page fits the picture" {
 test "each tick of a bot game fits the picture" {
   for language in shared.LANGUAGES {
     for layout in all_layouts() {
-      let check = check_new(.Start, language, layout)
+      let check = check_new(.Intro, language, layout)
       while !game.bot_finished(check.rules) && check.rules.tick < BOT_LIMIT_TICKS {
         check.rules.step(game.bot_input(check.rules))
         assert check_frame(mut check, 0, (check.rules.tick % 4).to_f32() / 4.0) == ""
@@ -338,6 +361,6 @@ test "the check finds wrong sprites" {
   }
   let frame = started()
   draw_box(mut frame, shared.vec2(0.0, 0.0), edge, LIGHT)
-  draw_tile_mirrored(mut frame, .Square, shared.vec2(edge.x - 16.0, edge.y - 16.0), LIGHT)
+  draw_tile_mirrored(mut frame, 1035, shared.vec2(edge.x - 16.0, edge.y - 16.0), LIGHT)
   assert find_fault(frame.picture, atlas) == ""
 }

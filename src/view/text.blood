@@ -1,10 +1,16 @@
 namespace view
 
-// GAME: replace Counter and Hint with your texts. The other texts are for the menu.
 @derive(Copy, Eq)
 pub enum Text {
-  Counter
-  Hint
+  Title
+  Health
+  Attack
+  Defense
+  Initiative
+  Loop
+  Best
+  Start
+  TryAgain
   Paused
   Continue
   Settings
@@ -30,16 +36,24 @@ pub enum Text {
   ResetControls
 }
 
-pub const TEXTS: [Text; 25] = [
-  .Counter, .Hint, .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
+pub const TEXTS: [Text; 32] = [
+  .Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Start, .TryAgain,
+  .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
   .VolumeMusic, .VolumeInterface, .FullScreen, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
 ]
 
 priv fn english(text: Text) -> str {
   match text {
-    .Counter => "Count %d"
-    .Hint => "Press @ to beep"
+    .Title => "Dungeon Loop"
+    .Health => "Health:%d"
+    .Attack => "Attack:%d"
+    .Defense => "Defense:%d"
+    .Initiative => "Initiative:%d"
+    .Loop => "Loop:%d"
+    .Best => "Best:%d"
+    .Start => "Press @ to start"
+    .TryAgain => "Press @ to try again"
     .Paused => "PAUSED"
     .Continue => "Continue"
     .Settings => "Settings"
@@ -68,8 +82,15 @@ priv fn english(text: Text) -> str {
 
 priv fn german(text: Text) -> str {
   match text {
-    .Counter => "Zähler %d"
-    .Hint => "Drücke @ für einen Ton"
+    .Title => "Dungeon Loop"
+    .Health => "Leben:%d"
+    .Attack => "Angriff:%d"
+    .Defense => "Abwehr:%d"
+    .Initiative => "Initiative:%d"
+    .Loop => "Runde:%d"
+    .Best => "Rekord:%d"
+    .Start => "Start mit @"
+    .TryAgain => "Neuer Versuch mit @"
     .Paused => "PAUSE"
     .Continue => "Weiter"
     .Settings => "Einstellungen"
@@ -103,4 +124,4 @@ pub fn text_get(language: shared.Language, text: Text) -> str {
   }
 }
 
-pub fn text_with_number(text: str, number: u32) -> str { text.replace("%d", "$number") }
+pub fn text_with_number(text: str, number: i64) -> str { text.replace("%d", "$number") }

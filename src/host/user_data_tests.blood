@@ -1,22 +1,22 @@
 namespace host
 
-priv fn played(seed: u64, beeps: u64) -> shared.States needs { shared.Api } {
+priv fn played(seed: u64, best_loop: u64) -> shared.States needs { shared.Api } {
   let states = shared.Api.start(seed)
-  for _ in 0..beeps {
-    shared.Api.step(states, shared.Input { pressed: shared.Action.Primary.bit() })
-  }
+  let data: Vec<u8> = []
+  data.push_u32_le(best_loop.to_u32())
+  assert shared.Api.load(states, module.SAVE_VERSION, data)
   states
 }
 
-priv fn saved(seed: u64, beeps: u64) -> Vec<u8> needs { shared.Api } {
-  let states = played(seed, beeps)
+priv fn saved(seed: u64, best_loop: u64) -> Vec<u8> needs { shared.Api } {
+  let states = played(seed, best_loop)
   let save = shared.Api.save(states)
   shared.Api.stop(states)
   save
 }
 
-priv fn stored(mut data: UserData, seed: u64, beeps: u64) -> bool needs { shared.Api, std.sys.Fs, std.sys.Stdio } {
-  let states = played(seed, beeps)
+priv fn stored(mut data: UserData, seed: u64, best_loop: u64) -> bool needs { shared.Api, std.sys.Fs, std.sys.Stdio } {
+  let states = played(seed, best_loop)
   let done = data.store_game(states)
   shared.Api.stop(states)
   done

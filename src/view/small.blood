@@ -1,0 +1,43 @@
+namespace view
+
+pub const SMALL_EXTENT: shared.Vec2 = shared.Vec2 { x: 4.0, y: 6.0 }
+pub const SMALL_ORIGIN: shared.Vec2 = shared.Vec2 { x: 256.0, y: 142.0 }
+const SMALL_FIRST: u32 = 32
+const SMALL_LAST: u32 = 126
+
+pub fn small_has(text: str) -> bool {
+  for letter in text.chars() {
+    let code: u32 = letter
+    if code < SMALL_FIRST || code > SMALL_LAST { return false }
+  }
+  true
+}
+
+pub fn small_width(text: str) -> f32 {
+  let count: u64 = 0
+  for _ in text.chars() {
+    count += 1
+  }
+  count.to_f32() * SMALL_EXTENT.x
+}
+
+pub fn draw_small(mut frame: shared.Frame, text: str, position: shared.Vec2, color: shared.Color) {
+  let left = position.x
+  for letter in text.chars() {
+    let code: u32 = letter
+    let known: u32 = if code < SMALL_FIRST || code > SMALL_LAST { '?' } else { code }
+    let source = shared.vec2(SMALL_ORIGIN.x + (known - SMALL_FIRST).to_f32() * SMALL_EXTENT.x, SMALL_ORIGIN.y)
+    frame.picture.sprite(shared.Sprite { position: shared.vec2(left, position.y), size: SMALL_EXTENT, source, extent: SMALL_EXTENT, color })
+    left += SMALL_EXTENT.x
+  }
+}
+
+pub fn draw_small_centered(mut frame: shared.Frame, text: str, center: shared.Vec2, color: shared.Color) {
+  let left = center.x - (small_width(text) / 2.0).floor()
+  draw_small(mut frame, text, shared.vec2(left, center.y), color)
+}
+
+pub fn small_prompt(text: str, prompt: shared.Prompt) -> str {
+  let name = if !prompt.name.is_empty() && small_has(prompt.name) { prompt.name.clone() } else { prompt.position_name.clone() }
+  text.replace(PROMPT_MARK, name)
+}

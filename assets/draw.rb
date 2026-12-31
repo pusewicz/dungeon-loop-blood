@@ -1,12 +1,24 @@
 # frozen_string_literal: true
 
 require "zlib"
+require_relative "picture"
 require_relative "truetype"
 
-# GAME: draw your own atlas, sounds and icon, then delete this script. Keep the letters and the solid square.
 DIRECTORY = __dir__
-ATLAS_SIZE = [256, 148].freeze
-SQUARE_SIZE = 16
+ATLAS_SIZE = [768, 612].freeze
+GLYPH_TOP = 16
+SPRITES = {
+  "sprites/2bitsunrise_b.png" => [0, 148],
+  "sprites/intro_hero.png" => [256, 0],
+  "sprites/intro_text.png" => [408, 0],
+  "sprites/sheet_window__2.png" => [408, 24],
+  "fonts/tom_thumb_4x6.png" => [256, 142]
+}.freeze
+TITLE_FONT = "#{__dir__}/fonts/alagard.ttf".freeze
+TITLE_PIXELS = 16
+TITLE_SIZE = [84, 16].freeze
+TITLE_BASELINE = 12
+TITLES = { "You died!" => [500, 24], "Du bist tot!" => [500, 44] }.freeze
 SOLID_CORNER = [250, 2].freeze
 SOLID_SIZE = 4
 FONT = "#{DIRECTORY}/fonts/monogram-extended.ttf".freeze
@@ -25,11 +37,11 @@ SHAPES = {
 }.freeze
 ICON_SIZE = 1024
 ICON_RADIUS = 200
-ICON_SQUARE = (312..711)
+ICON_SPRITE = "sprites/intro_hero.png"
+ICON_SCALE = 5
 CLEAR = [0, 0, 0, 0].freeze
 WHITE = [255, 255, 255, 255].freeze
-DARK = [23, 28, 48, 255].freeze
-ACCENT = [255, 204, 77, 255].freeze
+DARK = [23, 23, 38, 255].freeze
 SAMPLE_RATE = 48_000
 BEEP_SECONDS = 0.12
 BEEP_FREQUENCY = 660
@@ -60,14 +72,39 @@ def letter_pixels(font, letter)
   font.pixels(letter, FONT_PIXELS).map { |x, y| [GLYPH_OVERHANG + x, GLYPH_BASELINE - 1 - y] }
 end
 
+def draw_sprite(pixels, path, corner)
+  picture = Picture.new("#{DIRECTORY}/#{path}")
+  picture.pixels.each_slice(picture.width).with_index do |row, y|
+    pixels[((corner[1] + y) * ATLAS_SIZE[0]) + corner[0], picture.width] = row.map { |color| color[3].zero? ? CLEAR : color }
+  end
+end
+
+def draw_title(pixels, text, corner)
+  font = TrueType.new(TITLE_FONT)
+  letters = text.codepoints
+  width = letters.sum { |letter| font.advance(letter, TITLE_PIXELS) }
+  abort "The title #{text} is larger than its place" if width > TITLE_SIZE[0]
+  left = (TITLE_SIZE[0] - width) / 2
+  letters.each do |letter|
+    font.pixels(letter, TITLE_PIXELS).each do |x, y|
+      row = TITLE_BASELINE - 1 - y
+      abort "The title #{text} is larger than its place" unless row.between?(0, TITLE_SIZE[1] - 1)
+
+      pixels[((corner[1] + row) * ATLAS_SIZE[0]) + corner[0] + left + x] = WHITE
+    end
+    left += font.advance(letter, TITLE_PIXELS)
+  end
+end
+
 def draw_atlas
   pixels = Array.new(ATLAS_SIZE[0] * ATLAS_SIZE[1]) { CLEAR }
-  fill(pixels, [0, 0], SQUARE_SIZE)
+  SPRITES.each { |path, corner| draw_sprite(pixels, path, corner) }
+  TITLES.each { |text, corner| draw_title(pixels, text, corner) }
   fill(pixels, SOLID_CORNER, SOLID_SIZE)
   font = TrueType.new(FONT)
   LETTERS.each_with_index do |letter, index|
     left = index % GLYPH_COLUMNS * GLYPH_SIZE[0]
-    top = SQUARE_SIZE + (index / GLYPH_COLUMNS * GLYPH_SIZE[1])
+    top = GLYPH_TOP + (index / GLYPH_COLUMNS * GLYPH_SIZE[1])
     letter_pixels(font, letter).each do |x, y|
       abort "The letter #{[letter].pack("U")} is larger than its place" unless x.between?(0, GLYPH_SIZE[0] - 1) && y.between?(0, GLYPH_SIZE[1] - 1)
 
@@ -79,11 +116,18 @@ end
 
 def draw_icon
   inner = ICON_RADIUS..(ICON_SIZE - 1 - ICON_RADIUS)
+  hero = Picture.new("#{DIRECTORY}/#{ICON_SPRITE}")
+  left, top = [hero.width, hero.height].map { |size| (ICON_SIZE - (size * ICON_SCALE)) / 2 }
   pixels = Array.new(ICON_SIZE * ICON_SIZE) do |index|
     y, x = index.divmod(ICON_SIZE)
     next CLEAR if Math.hypot(x - x.clamp(inner), y - y.clamp(inner)) > ICON_RADIUS
 
-    ICON_SQUARE.cover?(x) && ICON_SQUARE.cover?(y) ? ACCENT : DARK
+    column = (x - left).div(ICON_SCALE)
+    row = (y - top).div(ICON_SCALE)
+    next DARK unless column.between?(0, hero.width - 1) && row.between?(0, hero.height - 1)
+
+    color = hero.pixels[(row * hero.width) + column]
+    color[3].zero? ? DARK : color
   end
   write_png("icon.png", ICON_SIZE, ICON_SIZE, pixels)
 end

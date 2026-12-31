@@ -1,7 +1,7 @@
 namespace host
 
-pub const GAME_ID: str = "game"
-pub const GAME_NAME: str = "Game"
-pub const GAME_WINDOW_TITLE: str = "Game"
-pub const GAME_BUNDLE_ID: str = "com.example.game"
+pub const GAME_ID: str = "dungeon_loop"
+pub const GAME_NAME: str = "Dungeon Loop"
+pub const GAME_WINDOW_TITLE: str = "Dungeon Loop"
+pub const GAME_BUNDLE_ID: str = "com.pusewicz.dungeon-loop"
 pub const GAME_VERSION: str = "0.1.0"

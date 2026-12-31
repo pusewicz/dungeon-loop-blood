@@ -1,6 +1,15 @@
-# Blood Game Template
+# Dungeon Loop
 
-A base for one game in Blood on SDL3. `README.md` tells how to start a game, how to update from the template, and what is different from the C template.
+A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `README.md` tells the rules of the game and what is different from the DragonRuby original.
+
+## Game
+
+- `src/game/state.blood` has the run, the movements and the fight, `room.blood` the rooms and enemies, `path.blood` the search for a path, and `bot.blood` the bot.
+- The rules think in cells of `ROOM_CELLS` by `ROOM_CELLS`, with row 0 at the top. `Fighter.cell` is the place in the rules, and `Fighter.position` is where the view draws it.
+- `State.motions` is a queue: only the first motion moves, and the player can act only when it is empty. `Motion.after` tells what happens at its end.
+- `src/view/small.blood` has the small font of the panel, only ASCII. The menu uses the font of the template.
+- `src/game/embedded.blood` is generated from `assets/rooms`.
+- Blood needs a time that grows with the square of the size of a literal in a release build. So `blood_file` in `rakelib/generated.rake` cuts each file into parts of `EMBEDDED_PART_BYTES`.
 
 ## Rules
 
@@ -19,7 +28,7 @@ A base for one game in Blood on SDL3. `README.md` tells how to start a game, how
 - Do not turn off a lint in `blood-lint.json` to make a check pass. Ask the owner.
 - Use SDL3 and miniaudio only, and only in `src/engine/sdl`. Do not add SDL_mixer, SDL_ttf or SDL_image.
 - Test on the system that you have. `README.md` lists under "Not tested" what nobody ran: do not call one of these parts working without a run there.
-- `build/`, `.tools/`, `src/engine/sdl/vendor/`, `src/host/commit.blood`, `src/view/embedded.blood` and `src/passes/embedded.blood` are generated, so an edit there is lost. `rake info` writes `src/host/info.blood` from `game.rb`: change `game.rb`.
+- `build/`, `.tools/`, `src/engine/sdl/vendor/`, `src/host/commit.blood`, `src/game/embedded.blood`, `src/view/embedded.blood` and `src/passes/embedded.blood` are generated, so an edit there is lost. `rake info` writes `src/host/info.blood` from `game.rb`: change `game.rb`.
 - `.claude/skills/blood` is a copy. Do not edit it: `rake skills:update` replaces it.
 - `rake template:update` keeps the version of the game for the paths in `GAME_OWNED_PATHS` in `rakelib/template.rake`. It merges all other files, and a file that
   both changed can conflict. This is no reason against a change. If the game replaces a file fully, add its path to that list.

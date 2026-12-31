@@ -28,6 +28,12 @@ class TrueType
     @letters.key?(letter)
   end
 
+  def advance(letter, pixels_per_em)
+    wide = @data.unpack1("n", offset: @tables.fetch("hhea") + 34)
+    glyph = [@letters.fetch(letter), wide - 1].min
+    whole(@data.unpack1("n", offset: @tables.fetch("hmtx") + (glyph * 4)) / units.fdiv(pixels_per_em), letter)
+  end
+
   def pixels(letter, pixels_per_em)
     unit = units.fdiv(pixels_per_em)
     contours = outline(@letters.fetch(letter)).map { |points| points.map { |x, y| [whole(x / unit, letter), whole(y / unit, letter)] } }
