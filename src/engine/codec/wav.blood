@@ -2,6 +2,7 @@ namespace engine.codec
 
 const FORMAT_PCM: u16 = 1
 
+@derive(Copy)
 priv struct WavFormat {
   channels: u16 = 0
   rate: u32 = 0

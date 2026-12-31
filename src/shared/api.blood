@@ -1,5 +1,6 @@
 namespace shared
 
+@derive(Copy)
 pub struct Status {
   pub seed: u64
   pub tick: u64

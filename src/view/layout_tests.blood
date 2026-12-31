@@ -1,0 +1,51 @@
+namespace view
+
+const ATLAS_SIZE: shared.Vec2 = shared.Vec2 { x: 256.0, y: 148.0 }
+
+priv fn long_prompts() -> Vec<shared.Prompt> {
+  [shared.Prompt { name: "Backspace", position_name: "Backspace" } for _ in shared.ACTIONS]
+}
+
+priv fn outside(frame: shared.Frame) -> u64 {
+  let canvas = frame.picture.canvas()
+  let count: u64 = 0
+  for sprite in frame.picture.sprites {
+    let right = sprite.position.x + sprite.size.x
+    let bottom = sprite.position.y + sprite.size.y
+    let low = shared.vec2(std.f32.min(sprite.source.x, sprite.source.x + sprite.extent.x), std.f32.min(sprite.source.y, sprite.source.y + sprite.extent.y))
+    let high = shared.vec2(std.f32.max(sprite.source.x, sprite.source.x + sprite.extent.x), std.f32.max(sprite.source.y, sprite.source.y + sprite.extent.y))
+    let in_picture = sprite.position.x >= 0.0 && sprite.position.y >= 0.0 && right <= canvas.x && bottom <= canvas.y
+    let in_atlas = low.x >= 0.0 && low.y >= 0.0 && high.x <= ATLAS_SIZE.x && high.y <= ATLAS_SIZE.y
+    if !in_picture || !in_atlas { count += 1 }
+  }
+  count
+}
+
+test "each page in each language stays in the picture and in the atlas" {
+  for language in shared.LANGUAGES {
+    for page in [Page.Closed, Page.Main, Page.Settings, Page.Controls] {
+      let rules = game.State.new(7)
+      let state = State.new(rules)
+      state.menu.page = page
+      let settings = shared.Settings { language, ..shared.Settings {} }
+      let frame = shared.Frame {}
+      frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+      state.update(rules, shared.ViewInput { prompts: long_prompts() }, mut settings, mut frame)
+      assert frame.picture.sprites.len() > 0
+      assert outside(frame) == 0
+    }
+  }
+}
+
+test "a bot game stays in the picture" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  for _ in 0..600u64 {
+    rules.step(game.bot_input(rules))
+    let frame = shared.Frame {}
+    frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+    state.update(rules, shared.ViewInput { tick_fraction: 1.0, prompts: long_prompts() }, mut settings, mut frame)
+    assert outside(frame) == 0
+  }
+}

@@ -4,12 +4,17 @@ const BOT_LIMIT_TICKS: u64 = module.TICKS_PER_SECOND * 600
 const SPEED_TICKS: u64 = 100000
 const SPEED_FRAMES: u64 = 2000
 
-priv fn say(text: str) needs { std.sys.Stdio } {
+priv fn written(text: str) -> bool needs { std.sys.Stdio } {
   try {
     std.sys.Stdio.write_out("$text\n")?
+    true
   } catch {
-    std.sys.IoError { .. } => {}
+    std.sys.IoError { .. } => false
   }
+}
+
+priv fn say(text: str) needs { std.sys.Stdio } {
+  let _ = written(text)
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
@@ -43,6 +48,7 @@ priv fn record(arguments: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
   }
 }
 
+@derive(Copy)
 pub struct Played {
   pub ticks: u64
   pub hash: u64
@@ -110,7 +116,7 @@ priv fn speed() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
   0
 }
 
-priv fn save_sample(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn save_sample(path: str) -> u8 needs { std.sys.Fs } {
   let game = module.Module.new(7)
   let bytes = host.save_file_encode(module.SAVE_VERSION, game.save())
   let written = try {

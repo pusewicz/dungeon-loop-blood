@@ -1,0 +1,139 @@
+namespace engine.sdl
+
+const TEXT_SIZE: u64 = 1024
+const EVENT_LIMIT: u64 = 256
+
+extern service Shim {
+  fn open(title: [u8], id: [u8], width: i32, height: i32, minimum_width: i32, minimum_height: i32, hidden: i32) -> i32 = "gt_open"
+  fn close() = "gt_close"
+  fn next_event(mut code: i32, mut x: f32, mut y: f32) -> i32 = "gt_next_event"
+  fn scale(mut width: i32, mut height: i32, mut pixel_width: i32, mut pixel_height: i32, mut density: f32, mut display: f32, mut full_screen: i32) = "gt_scale"
+  fn is_visible() -> i32 = "gt_is_visible"
+  fn present(pixels: [u8], width: i32, height: i32, source_x: i32, source_y: i32, source_width: i32, source_height: i32, output_x: i32, output_y: i32, output_width: i32, output_height: i32, red: i32, green: i32, blue: i32) -> i32 = "gt_present"
+  fn set_full_screen(full_screen: i32) = "gt_set_full_screen"
+  fn key_name(code: i32, mut target: [u8]) -> u64 = "gt_key_name"
+  fn button_name(code: i32, mut target: [u8]) -> u64 = "gt_button_name"
+  fn audio_open() -> i32 = "gt_audio_open"
+  fn audio_queued() -> u64 = "gt_audio_queued"
+  fn audio_push(frames: [f32]) = "gt_audio_push"
+  fn ticks_ns() -> u64 = "gt_ticks_ns"
+  fn sleep_ms(duration: u32) = "gt_sleep_ms"
+  fn user_folder(id: [u8], mut target: [u8]) -> u64 = "gt_user_folder"
+  fn base_folder(mut target: [u8]) -> u64 = "gt_base_folder"
+  fn show_failure(title: [u8], message: [u8]) = "gt_show_failure"
+  fn failure(mut target: [u8]) -> u64 = "gt_failure"
+}
+
+pub fn event_kind(number: i32) -> Option<engine.platform.EventKind> {
+  match number {
+    1 => .Some(.Quit)
+    2 => .Some(.KeyDown)
+    3 => .Some(.KeyUp)
+    4 => .Some(.ButtonDown)
+    5 => .Some(.ButtonUp)
+    6 => .Some(.Stick)
+    7 => .Some(.GamepadRemoved)
+    8 => .Some(.FocusLost)
+    9 => .Some(.FocusGained)
+    10 => .Some(.Minimized)
+    11 => .Some(.Restored)
+    12 => .Some(.FullScreenEntered)
+    13 => .Some(.FullScreenLeft)
+    _ => .None
+  }
+}
+
+priv fn text_of(buffer: Vec<u8>, length: u64) -> str {
+  let text: Option<str> = try std.text.from_utf8_slice(buffer[0..length])
+  text ?? ""
+}
+
+priv fn prompt_of(name: str, standard: str) -> shared.Prompt {
+  if name.is_empty() { return shared.Prompt { name: standard.clone(), position_name: standard.clone() } }
+  shared.Prompt { name: name.clone(), position_name: standard.clone() }
+}
+
+pub layer Live: engine.platform.Platform needs { Shim } {
+  fn open(desc: engine.platform.WindowDesc) -> bool {
+    let hidden: i32 = if desc.hidden { 1 } else { 0 }
+    Shim.open(std.bytes.of_str(desc.title), std.bytes.of_str(desc.id), desc.size.x, desc.size.y, desc.minimum.x, desc.minimum.y, hidden) != 0
+  }
+
+  fn close() { Shim.close() }
+
+  fn poll(mut events: Vec<engine.platform.Event>) {
+    let code: i32 = 0
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    while events.len() < EVENT_LIMIT {
+      let kind = event_kind(Shim.next_event(mut code, mut x, mut y)) ?? break
+      events.push(engine.platform.Event { kind, code, x, y })
+    }
+  }
+
+  fn scale() -> engine.platform.WindowScale {
+    let size = shared.Int2 {}
+    let pixels = shared.Int2 {}
+    let density: f32 = 1.0
+    let display: f32 = 1.0
+    let full_screen: i32 = 0
+    Shim.scale(mut size.x, mut size.y, mut pixels.x, mut pixels.y, mut density, mut display, mut full_screen)
+    engine.platform.WindowScale { size, pixels, density, display, full_screen: full_screen != 0 }
+  }
+
+  fn is_visible() -> bool { Shim.is_visible() != 0 }
+
+  fn present(canvas: shared.Image, fit: shared.Fit, background: shared.Color) -> bool {
+    let red = shared.color_byte(background.r).to_i32()
+    let green = shared.color_byte(background.g).to_i32()
+    let blue = shared.color_byte(background.b).to_i32()
+    Shim.present(canvas.pixels, canvas.size.x, canvas.size.y, fit.source.x, fit.source.y, fit.source_size.x, fit.source_size.y, fit.output.x, fit.output.y, fit.output_size.x, fit.output_size.y, red, green, blue) != 0
+  }
+
+  fn set_full_screen(full_screen: bool) {
+    let value: i32 = if full_screen { 1 } else { 0 }
+    Shim.set_full_screen(value)
+  }
+
+  fn key_name(code: i32) -> shared.Prompt {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.key_name(code, mut buffer)
+    prompt_of(text_of(buffer, length), engine.platform.standard_key_name(code))
+  }
+
+  fn button_name(code: i32) -> shared.Prompt {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.button_name(code - engine.platform.BUTTON_OFFSET, mut buffer)
+    prompt_of(text_of(buffer, length), engine.platform.standard_button_name(code))
+  }
+
+  fn audio_open() -> bool { Shim.audio_open() != 0 }
+
+  fn audio_queued() -> u64 { Shim.audio_queued() }
+
+  fn audio_push(frames: [f32]) { Shim.audio_push(frames) }
+
+  fn ticks_ns() -> u64 { Shim.ticks_ns() }
+
+  fn sleep_ms(duration: u32) { Shim.sleep_ms(duration) }
+
+  fn user_folder(id: str) -> str {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.user_folder(std.bytes.of_str(id), mut buffer)
+    text_of(buffer, length)
+  }
+
+  fn base_folder() -> str {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.base_folder(mut buffer)
+    text_of(buffer, length)
+  }
+
+  fn show_failure(title: str, message: str) { Shim.show_failure(std.bytes.of_str(title), std.bytes.of_str(message)) }
+
+  fn failure() -> str {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.failure(mut buffer)
+    text_of(buffer, length)
+  }
+}

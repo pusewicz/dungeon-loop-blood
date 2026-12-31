@@ -45,7 +45,7 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio } {
   let count = (options.seconds * rate + 0.5).to_u64()
   let last = first + if count == 0 { 1 } else { count }
   let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
-  let sound: Vec<f32> = Vec.with_capacity((last - first) * RECORD_AUDIO_FRAMES * AUDIO_CHANNELS)
+  let sound: Vec<f32> = Vec.with_capacity(last * RECORD_AUDIO_FRAMES * AUDIO_CHANNELS)
   let block: Vec<f32> = Vec.filled(RECORD_AUDIO_FRAMES * AUDIO_CHANNELS, 0.0f32)
 
   let written = try {
@@ -53,8 +53,8 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     for frame in 0..last {
       app.update(engine.platform.WindowInput {}, prompts, 1.0 / rate, size)
       app.mixer.render(mut block)
-      if frame < first { continue }
       sound.append_copy(block)
+      if frame < first { continue }
       app.draw()
       let picture = scale_image(app.passes.canvas, size, app.frame.picture.background)
       let name = if count == 0 { "picture.png" } else { frame_name(frame - first) }

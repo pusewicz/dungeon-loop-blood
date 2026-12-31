@@ -4,3 +4,4 @@
 /src/engine/sdl/vendor/
 .DS_Store
 /.claude/settings.local.json
+/src/host/commit.blood

@@ -66,17 +66,22 @@ pub fn user_data_open(directory: str) -> UserData needs { std.sys.Fs } {
   }
 }
 
+priv fn append_line(path: str, text: str) -> bool needs { std.sys.Fs } {
+  let line = "$text\n"
+  try {
+    let file = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, line)?
+    true
+  } catch {
+    std.sys.IoError { .. } => false
+  }
+}
+
 pub fn UserData.log(data: UserData, text: str) needs { std.sys.Fs, std.sys.Stdio } {
   std.sys.Stdio.eprintln(text)
   if !data.is_open() { return }
-  let line = "$text\n"
-  try {
-    let file = std.sys.Fs.open(data.path(LOG_FILE), .Append)?
-    defer std.sys.Fs.close_quiet(move file)
-    std.sys.Fs.write_all(file, line)?
-  } catch {
-    std.sys.IoError { .. } => {}
-  }
+  let _ = append_line(data.path(LOG_FILE), text)
 }
 
 pub fn UserData.load_settings(data: UserData) -> shared.Settings needs { std.sys.Fs } {

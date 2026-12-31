@@ -1,0 +1,19 @@
+namespace app
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+  let options = match host.options_parse(std.os.args()) {
+    .Start(options) => options
+    .Help => {
+      std.sys.Stdio.eprintln(host.options_help())
+      return 0
+    }
+    .Wrong(message) => {
+      std.sys.Stdio.eprintln(message)
+      std.sys.Stdio.eprintln(host.options_help())
+      return 2
+    }
+  }
+  provide { engine.sdl.Shim, engine.sdl.Live } {
+    host.start(options).to_u8()
+  }
+}

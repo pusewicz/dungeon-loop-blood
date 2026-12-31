@@ -1,0 +1,17 @@
+Package {
+    name: "engine.sdl"
+    caps: []
+    deps: [Dep { name: "shared" }, Dep { name: "engine.platform" }]
+    ffi: Ffi {
+        symbols: ["gt_*"]
+        common: Link { c_sources: ["shim.c"], include_dirs: ["vendor/include"], lib_dirs: ["vendor/lib"], libs: ["SDL3"] }
+        macos: Link {
+            libs: ["iconv"]
+            frameworks: [
+                "AVFoundation", "AudioToolbox", "Carbon", "Cocoa", "CoreAudio", "CoreHaptics", "CoreMedia", "CoreVideo",
+                "ForceFeedback", "Foundation", "GameController", "IOKit", "Metal", "QuartzCore", "UniformTypeIdentifiers",
+            ]
+        }
+        linux: Link { libs: ["m", "pthread", "dl"] }
+    }
+}

@@ -1,0 +1,10 @@
+Package {
+    name: "app"
+    entry: "app.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "host", caps: [.Fs, .Env, .Stdio, .Clock] }
+        Dep { name: "engine.platform" }
+        Dep { name: "engine.sdl", allow_ffi: true }
+    ]
+}

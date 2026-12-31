@@ -92,6 +92,7 @@ pub fn run(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs
     let seconds = if slept { 0.0 } else { (now - previous).to_f64() / 1000000000.0 }
     previous = now
     if slept { input.interrupted = true }
+    if options.bot || app.replay.loaded { input.interrupted = false }
     if input.full_screen_changed { app.settings.full_screen = input.full_screen }
 
     let scale = engine.platform.Platform.scale()
@@ -114,4 +115,32 @@ pub fn run(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs
   }
   app.finish()
   if app.replay.different_at.is_some() { 2 } else { 0 }
+}
+
+priv fn crash(kind: Crash) -> i32 {
+  let numbers: Vec<i32> = [std.i32.MAX]
+  let at = numbers.len()
+  match kind {
+    .None => 0
+    .Assertion => {
+      assert at == 0
+      0
+    }
+    .Bounds => numbers[at]
+    .Overflow => numbers[0] + at.to_i32()
+    .Failure => 1
+  }
+}
+
+pub fn start(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+  if options.crash != .None { return crash(options.crash) }
+  if options.record.is_empty() { return run(options) }
+  let assets = if options.assets.is_empty() { "assets" } else { options.assets.clone() }
+  match app_start(options, options.data, assets, 1) {
+    .Ready(app) => if record(move app) { 0 } else { 1 }
+    .Failed(message) => {
+      std.sys.Stdio.eprintln(message)
+      1
+    }
+  }
 }

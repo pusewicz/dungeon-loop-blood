@@ -52,7 +52,7 @@ test "a save from a newer version is never replaced" {
   provide { std.sys.MemFs } {
     let data = user_data_open("player")
     let newer = save_file_encode(module.SAVE_VERSION + 1, b"future")
-    std.sys.Fs.write(data.path(SAVE_FILE), newer.clone())?
+    std.sys.Fs.write(data.path(SAVE_FILE), newer)?
     let fresh = module.Module.new(7)
     let save = data.load_game(mut fresh)
     assert save.data.is_empty() && data.save_locked

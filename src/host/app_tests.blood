@@ -125,7 +125,7 @@ test "a record writes a picture, the sound and the state" {
     let state = std.sys.Fs.read_text("out/state.txt")?
     assert state.starts_with("seed 7\ntick 61\n")
     let sound = std.sys.Fs.read("out/sound.wav")?
-    assert sound.len() == 44 + RECORD_AUDIO_FRAMES * 4
+    assert sound.len() == 44 + 61 * RECORD_AUDIO_FRAMES * 4
   }
 }
 

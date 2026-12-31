@@ -8,6 +8,7 @@ pub struct Fit {
   pub output_size: Int2
 }
 
+@derive(Copy)
 pub struct CanvasPoint {
   pub position: Vec2
   pub inside: bool
