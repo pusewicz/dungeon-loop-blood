@@ -18,7 +18,8 @@ def reference_results
   results = { "bot state" => bots[/states (\h+)/, 1] || abort("The output has no state hash:\n#{bots}") }
   REFERENCE_SCENES.each do |name, arguments|
     directory = "#{REFERENCE_WORK_DIR}/#{name}"
-    tool_output "record", "-record:#{directory}", "-bot", *arguments, *REFERENCE_SIZE
+    output, status = Open3.capture2e(host_binary(:release), "-record:#{directory}", "-bot", *arguments, *REFERENCE_SIZE)
+    abort output unless status.success?
     results["#{name} state"] = File.read("#{directory}/state.txt")[/^state (\h+)/, 1]
     results["#{name} sound"] = Digest::SHA256.file("#{directory}/sound.wav").hexdigest
     results["#{name} picture"] = Digest::SHA256.file("#{directory}/picture.png").hexdigest
@@ -28,7 +29,7 @@ end
 
 namespace :reference do
   desc "Compare pictures, sound and states of the bot with #{REFERENCE_DIR}"
-  task check: "build:tools" do
+  task check: %w[build:tools build:release] do
     expected = File.readlines(REFERENCE_RESULTS, chomp: true).to_h { |line| line.split(": ") }
     results = reference_results
     names = (expected.keys | results.keys).reject { |name| expected[name] == results[name] }
@@ -41,7 +42,7 @@ namespace :reference do
   end
 
   desc "Replace the references with the results of this version, after you looked at them"
-  task update: "build:tools" do
+  task update: %w[build:tools build:release] do
     results = reference_results
     rm_rf REFERENCE_DIR, verbose: false
     mkdir_p REFERENCE_DIR, verbose: false

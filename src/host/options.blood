@@ -23,7 +23,6 @@ pub struct Options {
   pub replay: str = ""
   pub display: bool = false
   pub data: str = ""
-  pub assets: str = ""
   pub language: str = ""
   pub crash: Crash = .None
 }
@@ -34,7 +33,7 @@ pub enum Parsed {
   Wrong(str)
 }
 
-const USAGE: [(str, str); 16] = [
+const USAGE: [(str, str); 15] = [
   ("seed:<number>", "Start with this seed. 0 selects a random one."),
   ("bot", "Let the bot play."),
   ("mute", "Start without sound."),
@@ -48,7 +47,6 @@ const USAGE: [(str, str); 16] = [
   ("replay:<file>", "Play this replay file. It replaces -seed, -bot and the save."),
   ("display", "Write the sizes and scales of the window to the log, and exit."),
   ("data:<folder>", "Keep settings, save and logs in this folder."),
-  ("assets:<folder>", "Read the picture and the sounds from this folder."),
   ("language:<code>", "Use this language for -record."),
   ("crash:<kind>", "Crash after the start (Assertion, Bounds, Overflow, Failure), write the report and exit."),
 ]
@@ -89,7 +87,6 @@ priv fn set_option(mut options: Options, name: str, value: Option<str>) -> bool 
         "record" => options.record = text.clone()
         "replay" => options.replay = text.clone()
         "data" => options.data = text.clone()
-        "assets" => options.assets = text.clone()
         "language" => options.language = text.clone()
         "crash" => options.crash = crash_named(text) ?? return false
         _ => return false

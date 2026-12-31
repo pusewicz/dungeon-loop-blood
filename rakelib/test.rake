@@ -3,7 +3,7 @@
 SAVE_SAMPLES_DIR = "src/game/saves"
 
 desc "Run all tests, and load the samples of the saves"
-task test: %w[info save:check] do
+task test: %w[generate save:check] do
   blood "test"
 end
 

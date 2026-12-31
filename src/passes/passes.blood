@@ -1,21 +1,41 @@
 namespace passes
 
-// GAME: add your passes here. Each one draws from `Picture` into the canvas, in this order.
+// GAME: add your passes here. Each one draws from `Picture` into the picture texture, in this order.
+// Only the first one clears the texture.
 pub struct Passes {
-  pub atlas: shared.Image = shared.Image {}
-  pub canvas: shared.Image = shared.Image {}
+  pub sprites: SpritePass = SpritePass {}
+  pub picture: u64 = 0
+  pub picture_size: shared.Int2 = shared.Int2 {}
 }
 
-pub fn Passes.load(mut passes: Passes, move atlas: shared.Image) -> bool {
+pub fn Passes.init(mut passes: Passes) -> bool needs { engine.renderer.Gpu } { passes.sprites.init() }
+
+pub fn Passes.load(mut passes: Passes, atlas: shared.Image) -> bool needs { engine.renderer.Gpu } {
   if atlas.size.x <= 0 || atlas.size.y <= 0 { return false }
   if atlas.pixels.len() != (atlas.size.x * atlas.size.y * 4).to_u64() { return false }
-  passes.atlas = atlas
+  passes.sprites.load(atlas)
+}
+
+pub fn Passes.destroy(mut passes: Passes) needs { engine.renderer.Gpu } {
+  passes.sprites.destroy()
+  engine.renderer.Gpu.texture_release(passes.picture)
+  passes.picture = 0
+  passes.picture_size = shared.Int2 {}
+}
+
+priv fn Passes.resize(mut passes: Passes, size: shared.Int2) -> bool needs { engine.renderer.Gpu } {
+  if passes.picture != 0 && passes.picture_size == size { return true }
+  let created = engine.renderer.Gpu.texture_create(size, true, true)
+  if created == 0 { return false }
+  engine.renderer.Gpu.texture_release(passes.picture)
+  passes.picture = created
+  passes.picture_size = size
   true
 }
 
-pub fn Passes.draw(mut passes: Passes, picture: shared.Picture) {
-  let size = picture.layout.pixels
-  if passes.canvas.size != size { passes.canvas = shared.Image.filled(size, picture.background) }
-  passes.canvas.fill(picture.background)
-  sprite_pass(passes.atlas, picture, mut passes.canvas)
+pub fn Passes.draw(mut passes: Passes, target: shared.Int2, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
+  if !passes.resize(picture.layout.pixels) { return false }
+  if !passes.sprites.draw(passes.picture, picture, true) { return false }
+  engine.renderer.Gpu.show(passes.picture, shared.fit_whole_steps(passes.picture_size, target), picture.background)
+  true
 }

@@ -1,44 +1,91 @@
 namespace passes
 
-priv fn first_center(edge: f32) -> i32 { (edge - 0.5).ceil().to_i32() }
+pub const VERTICES_PER_SPRITE: u64 = 6
+pub const VERTEX_FLOATS: u64 = 8
+const CORNERS: [shared.Vec2; 6] = [
+  shared.Vec2 { x: 0.0, y: 0.0 },
+  shared.Vec2 { x: 1.0, y: 0.0 },
+  shared.Vec2 { x: 1.0, y: 1.0 },
+  shared.Vec2 { x: 0.0, y: 0.0 },
+  shared.Vec2 { x: 1.0, y: 1.0 },
+  shared.Vec2 { x: 0.0, y: 1.0 },
+]
 
-priv fn blend(below: u8, above: f32, alpha: f32) -> u8 {
-  (above * alpha + below.to_f32() * (1.0 - alpha) + 0.5).to_u8()
+pub struct SpritePass {
+  pub vertices: u64 = 0
+  pub sampler: u64 = 0
+  pub pipeline: u64 = 0
+  pub atlas: u64 = 0
+  pub data: Vec<f32> = []
 }
 
-priv fn draw_sprite(atlas: shared.Image, sprite: shared.Sprite, scale: f32, mut canvas: shared.Image) {
-  let left = sprite.position.x * scale
-  let top = sprite.position.y * scale
-  let width = sprite.size.x * scale
-  let height = sprite.size.y * scale
-  if width <= 0.0 || height <= 0.0 || sprite.color.a <= 0.0 { return }
-  let first_x = shared.max_i32(first_center(left), 0)
-  let first_y = shared.max_i32(first_center(top), 0)
-  let end_x = shared.min_i32(first_center(left + width), canvas.size.x)
-  let end_y = shared.min_i32(first_center(top + height), canvas.size.y)
-  let limit_x = (atlas.size.x - 1).to_f32()
-  let limit_y = (atlas.size.y - 1).to_f32()
-  for y in first_y..end_y {
-    let v = (y.to_f32() + 0.5 - top) / height
-    let texel_y = shared.clamp_f32((sprite.source.y + sprite.extent.y * v).floor(), 0.0, limit_y).to_u64()
-    for x in first_x..end_x {
-      let u = (x.to_f32() + 0.5 - left) / width
-      let texel_x = shared.clamp_f32((sprite.source.x + sprite.extent.x * u).floor(), 0.0, limit_x).to_u64()
-      let from = (texel_y * atlas.size.x.to_u64() + texel_x) * 4
-      let alpha = atlas.pixels[from + 3].to_f32() / 255.0 * sprite.color.a
-      if alpha <= 0.0 { continue }
-      let to = (y.to_u64() * canvas.size.x.to_u64() + x.to_u64()) * 4
-      canvas.pixels[to] = blend(canvas.pixels[to], atlas.pixels[from].to_f32() * sprite.color.r, alpha)
-      canvas.pixels[to + 1] = blend(canvas.pixels[to + 1], atlas.pixels[from + 1].to_f32() * sprite.color.g, alpha)
-      canvas.pixels[to + 2] = blend(canvas.pixels[to + 2], atlas.pixels[from + 2].to_f32() * sprite.color.b, alpha)
-      canvas.pixels[to + 3] = blend(canvas.pixels[to + 3], 255.0, alpha)
+pub fn sprite_vertices(picture: shared.Picture, mut data: Vec<f32>) {
+  data.clear()
+  for sprite in picture.sprites {
+    for corner in CORNERS {
+      let position = sprite.position.add(sprite.size.multiply(corner))
+      let texel = sprite.source.add(sprite.extent.multiply(corner))
+      data.push(position.x)
+      data.push(position.y)
+      data.push(texel.x)
+      data.push(texel.y)
+      data.push(sprite.color.r)
+      data.push(sprite.color.g)
+      data.push(sprite.color.b)
+      data.push(sprite.color.a)
     }
   }
 }
 
-pub fn sprite_pass(atlas: shared.Image, picture: shared.Picture, mut canvas: shared.Image) {
-  let scale = picture.layout.scale.to_f32()
-  for sprite in picture.sprites {
-    draw_sprite(atlas, sprite, scale, mut canvas)
+pub fn SpritePass.init(mut pass: SpritePass) -> bool needs { engine.renderer.Gpu } {
+  let floats = shared.MAX_SPRITES * VERTICES_PER_SPRITE * VERTEX_FLOATS
+  pass.data = Vec.with_capacity(floats)
+  pass.vertices = engine.renderer.Gpu.stream_create(floats)
+  if pass.vertices == 0 { return false }
+  pass.sampler = engine.renderer.Gpu.sampler_create()
+  let desc = engine.renderer.PipelineDesc {
+    vertex: engine.renderer.Shader { code: sprite_vertex_shader(), uniform_buffers: 1 },
+    fragment: engine.renderer.Shader { code: sprite_fragment_shader(), samplers: 1 },
+    attribute_floats: [2, 2, 4],
+    blend: true,
   }
+  assert desc.vertex_floats() == VERTEX_FLOATS
+  pass.pipeline = engine.renderer.Gpu.pipeline_create(desc)
+  pass.sampler != 0 && pass.pipeline != 0
+}
+
+pub fn SpritePass.load(mut pass: SpritePass, atlas: shared.Image) -> bool needs { engine.renderer.Gpu } {
+  let loaded = engine.renderer.Gpu.texture_create(atlas.size, true, false)
+  if loaded == 0 { return false }
+  if !engine.renderer.Gpu.texture_upload(loaded, atlas) {
+    engine.renderer.Gpu.texture_release(loaded)
+    return false
+  }
+  engine.renderer.Gpu.texture_release(pass.atlas)
+  pass.atlas = loaded
+  true
+}
+
+pub fn SpritePass.destroy(mut pass: SpritePass) needs { engine.renderer.Gpu } {
+  engine.renderer.Gpu.pipeline_release(pass.pipeline)
+  engine.renderer.Gpu.sampler_release(pass.sampler)
+  engine.renderer.Gpu.texture_release(pass.atlas)
+  engine.renderer.Gpu.stream_release(pass.vertices)
+  pass.pipeline = 0
+  pass.sampler = 0
+  pass.atlas = 0
+  pass.vertices = 0
+}
+
+pub fn SpritePass.draw(mut pass: SpritePass, output: u64, picture: shared.Picture, clear: bool) -> bool needs { engine.renderer.Gpu } {
+  sprite_vertices(picture, mut pass.data)
+  if !pass.data.is_empty() && !engine.renderer.Gpu.stream_upload(pass.vertices, pass.data) { return false }
+  let scale = picture.layout.scale.to_f32()
+  let view_size: [f32; 2] = [picture.layout.pixels.x.to_f32() / scale, picture.layout.pixels.y.to_f32() / scale]
+  engine.renderer.Gpu.push_vertex_uniform(0, view_size)
+  if !engine.renderer.Gpu.pass_begin(output, picture.background, clear) { return false }
+  let count = (picture.sprites.len() * VERTICES_PER_SPRITE).to_u32()
+  engine.renderer.Gpu.draw(pass.pipeline, pass.vertices, pass.atlas, pass.sampler, count)
+  engine.renderer.Gpu.pass_end()
+  true
 }

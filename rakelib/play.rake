@@ -9,7 +9,7 @@ end
 def record_game(directory, *arguments)
   size = %w[WIDTH HEIGHT].filter_map { |name| "-#{name.downcase}:#{ENV[name]}" if ENV[name] }
   rm_rf directory, verbose: false
-  sh TOOLS_BINARY, "record", "-record:#{directory}", "-bot", "-seed:#{ENV.fetch("SEED", "1")}",
+  sh host_binary(:release), "-record:#{directory}", "-bot", "-seed:#{ENV.fetch("SEED", "1")}",
      "-from:#{ENV.fetch("AT", "0")}", *arguments, *size
 end
 
@@ -49,7 +49,7 @@ namespace :smoke do
 end
 
 desc "Save one picture of a bot game without a window (SEED, AT in seconds, WIDTH, HEIGHT, OUT)"
-task shot: "build:tools" do
+task shot: "build:release" do
   directory = ENV.fetch("OUT", "#{RECORD_DIR}/shot")
   record_game directory
   puts "#{directory}/picture.png"
@@ -66,7 +66,7 @@ end
 
 namespace :replay do
   desc "Play a session again without a window, and save the last picture or a video (FILE, AT, SECONDS, WIDTH, HEIGHT, OUT)"
-  task record: "build:tools" do
+  task record: "build:release" do
     seconds = ENV["SECONDS"] ? ["-seconds:#{ENV["SECONDS"]}"] : []
     directory = ENV.fetch("OUT", "#{RECORD_DIR}/replay")
     record_game directory, "-replay:#{replay_file}", *seconds
@@ -75,7 +75,7 @@ namespace :replay do
 end
 
 desc "Save a video with sound of a bot game without a window; needs ffmpeg (SEED, AT, SECONDS, WIDTH, HEIGHT, OUT)"
-task record: "build:tools" do
+task record: "build:release" do
   directory = ENV.fetch("OUT", "#{RECORD_DIR}/video")
   record_game directory, "-seconds:#{ENV.fetch("SECONDS", "10")}"
   join_video directory

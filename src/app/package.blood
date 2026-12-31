@@ -5,6 +5,8 @@ Package {
     deps: [
         Dep { name: "host", caps: [.Fs, .Env, .Stdio, .Clock] }
         Dep { name: "engine.platform" }
+        Dep { name: "engine.audio" }
+        Dep { name: "engine.renderer" }
         Dep { name: "engine.sdl", allow_ffi: true }
     ]
 }

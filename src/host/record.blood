@@ -3,25 +3,6 @@ namespace host
 pub const RECORD_FRAMES_PER_SECOND: u64 = 60
 pub const RECORD_AUDIO_FRAMES: u64 = shared.SAMPLE_RATE.to_u64() / RECORD_FRAMES_PER_SECOND
 
-pub fn scale_image(canvas: shared.Image, size: shared.Int2, background: shared.Color) -> shared.Image {
-  let result = shared.Image.filled(size, background)
-  let fit = shared.fit_whole_steps(canvas.size, size)
-  let steps = shared.fit_steps(canvas.size, size)
-  for y in 0..fit.output_size.y {
-    let source_y = shared.min_i32(fit.source.y + y / steps, canvas.size.y - 1)
-    for x in 0..fit.output_size.x {
-      let source_x = shared.min_i32(fit.source.x + x / steps, canvas.size.x - 1)
-      let from = ((source_y * canvas.size.x + source_x) * 4).to_u64()
-      let to = (((fit.output.y + y) * size.x + fit.output.x + x) * 4).to_u64()
-      result.pixels[to] = canvas.pixels[from]
-      result.pixels[to + 1] = canvas.pixels[from + 1]
-      result.pixels[to + 2] = canvas.pixels[from + 2]
-      result.pixels[to + 3] = 255
-    }
-  }
-  result
-}
-
 pub fn frame_name(number: u64) -> str {
   let digits = "$number"
   let name = "frame-"
@@ -37,7 +18,7 @@ pub fn state_text(status: shared.Status) -> str {
   "seed ${status.seed}\ntick ${status.tick}\nstate ${shared.hex(status.hash)}\nvalid ${status.valid}\n"
 }
 
-pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
   let options = app.options.clone()
   let size = shared.Int2 { x: options.width.to_i32(), y: options.height.to_i32() }
   let rate = RECORD_FRAMES_PER_SECOND.to_f64()
@@ -45,18 +26,22 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio } {
   let count = (options.seconds * rate + 0.5).to_u64()
   let last = first + if count == 0 { 1 } else { count }
   let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
-  let sound: Vec<f32> = Vec.with_capacity(last * RECORD_AUDIO_FRAMES * AUDIO_CHANNELS)
-  let block: Vec<f32> = Vec.filled(RECORD_AUDIO_FRAMES * AUDIO_CHANNELS, 0.0f32)
+  let sound: Vec<f32> = Vec.with_capacity(last * RECORD_AUDIO_FRAMES * engine.audio.CHANNELS)
+  let block: Vec<f32> = Vec.filled(RECORD_AUDIO_FRAMES * engine.audio.CHANNELS, 0.0f32)
 
+  let drawn = true
   let written = try {
     std.sys.Fs.make_dir_all(options.record)?
     for frame in 0..last {
       app.update(engine.platform.WindowInput {}, prompts, 1.0 / rate, size)
-      app.mixer.render(mut block)
+      engine.audio.Audio.render(app.audio, mut block)
       sound.append_copy(block)
       if frame < first { continue }
-      app.draw()
-      let picture = scale_image(app.passes.canvas, size, app.frame.picture.background)
+      let picture = app.capture(size) ?? {
+        std.sys.Stdio.eprintln("record: the GPU gave no picture")
+        drawn = false
+        break
+      }
       let name = if count == 0 { "picture.png" } else { frame_name(frame - first) }
       std.sys.Fs.write(std.path.join(options.record, name), engine.codec.png_encode(picture))?
     }
@@ -67,5 +52,5 @@ pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     std.sys.IoError { .. } => false
   }
   app.finish()
-  written
+  written && drawn
 }

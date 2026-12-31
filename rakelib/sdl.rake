@@ -9,7 +9,7 @@ SDL_VENDOR_LINK = "#{SDL_PACKAGE_DIR}/vendor".freeze
 MACOS_MINIMUM_VERSION = "11.0"
 SDL_CMAKE_FLAGS = %w[
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF
-  -DSDL_CAMERA=OFF -DSDL_SENSOR=OFF -DSDL_GPU=OFF
+  -DSDL_CAMERA=OFF -DSDL_SENSOR=OFF -DSDL_RENDER=OFF
 ].freeze
 SDL_PLATFORM_FLAGS = {
   macos: ["-DCMAKE_OSX_DEPLOYMENT_TARGET=#{MACOS_MINIMUM_VERSION}"],
@@ -22,7 +22,8 @@ def sdl_directory(platform)
 end
 
 def sdl_installed?
-  File.exist?("#{sdl_directory(HOST_PLATFORM)}/lib/libSDL3.a") && File.exist?("#{SDL_VENDOR_LINK}/lib/libSDL3.a")
+  File.exist?("#{sdl_directory(HOST_PLATFORM)}/lib/libSDL3.a") && File.exist?("#{SDL_VENDOR_LINK}/lib/libSDL3.a") &&
+    File.exist?("#{SDL_VENDOR_LINK}/include/miniaudio.h") && File.exist?(SLANG_COMPILER)
 end
 
 def sdl_system_libraries(platform)
@@ -43,7 +44,7 @@ end
 
 namespace :sdl do
   desc "Build the pinned static SDL #{SDL_VERSION} and give it to the package #{SDL_PACKAGE_DIR}"
-  task :install do
+  task install: "miniaudio:install" do
     target = sdl_directory(HOST_PLATFORM)
     unless File.exist?("#{target}/lib/libSDL3.a")
       install_archive SDL_URL, SDL_CHECKSUM, SDL_SOURCE_DIR, "--strip-components=1"
@@ -58,6 +59,7 @@ namespace :sdl do
     cp_r "#{target}/include", SDL_VENDOR_LINK, verbose: false
     mkdir_p "#{SDL_VENDOR_LINK}/lib", verbose: false
     cp "#{target}/lib/libSDL3.a", "#{SDL_VENDOR_LINK}/lib", verbose: false
+    cp "#{MINIAUDIO_SOURCE_DIR}/miniaudio.h", "#{SDL_VENDOR_LINK}/include", verbose: false
     Rake::Task["sdl:check"].invoke
   end
 

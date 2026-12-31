@@ -20,16 +20,9 @@ enum {
 };
 
 #define TEXT_SIZE 256
-#define SAMPLE_RATE 48000
-#define CHANNELS 2
 #define STICK_RANGE 32767.0f
 
 static SDL_Window *window;
-static SDL_Renderer *renderer;
-static SDL_Texture *texture;
-static int texture_width;
-static int texture_height;
-static SDL_AudioStream *stream;
 static SDL_Gamepad *gamepad;
 static float stick_x;
 static float stick_y;
@@ -69,9 +62,6 @@ int32_t gt_open(const uint8_t *title, size_t title_size, const uint8_t *id, size
   window = SDL_CreateWindow(title_text, (int)((float)width * scale), (int)((float)height * scale), flags);
   if (!window) return 0;
   SDL_SetWindowMinimumSize(window, minimum_width, minimum_height);
-  renderer = SDL_CreateRenderer(window, NULL);
-  if (!renderer) return 0;
-  SDL_SetRenderVSync(renderer, 1);
 
   int count = 0;
   SDL_JoystickID *ids = SDL_GetGamepads(&count);
@@ -80,16 +70,14 @@ int32_t gt_open(const uint8_t *title, size_t title_size, const uint8_t *id, size
   return 1;
 }
 
+SDL_Window *gt_window(void) {
+  return window;
+}
+
 void gt_close(void) {
-  if (stream) SDL_DestroyAudioStream(stream);
   if (gamepad) SDL_CloseGamepad(gamepad);
-  if (texture) SDL_DestroyTexture(texture);
-  if (renderer) SDL_DestroyRenderer(renderer);
   if (window) SDL_DestroyWindow(window);
-  stream = NULL;
   gamepad = NULL;
-  texture = NULL;
-  renderer = NULL;
   window = NULL;
   SDL_Quit();
 }
@@ -170,28 +158,6 @@ int32_t gt_is_visible(void) {
   return (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) == 0;
 }
 
-int32_t gt_present(const uint8_t *pixels, size_t size, int32_t width, int32_t height, int32_t source_x, int32_t source_y,
-                   int32_t source_width, int32_t source_height, int32_t output_x, int32_t output_y, int32_t output_width,
-                   int32_t output_height, int32_t red, int32_t green, int32_t blue) {
-  if (width <= 0 || height <= 0 || size < (size_t)width * (size_t)height * 4) return 0;
-  if (!texture || texture_width != width || texture_height != height) {
-    if (texture) SDL_DestroyTexture(texture);
-    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
-    if (!texture) return 0;
-    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
-    texture_width = width;
-    texture_height = height;
-  }
-  if (!SDL_UpdateTexture(texture, NULL, pixels, width * 4)) return 0;
-  SDL_FRect source = {(float)source_x, (float)source_y, (float)source_width, (float)source_height};
-  SDL_FRect output = {(float)output_x, (float)output_y, (float)output_width, (float)output_height};
-  SDL_SetRenderDrawColor(renderer, (Uint8)red, (Uint8)green, (Uint8)blue, 255);
-  SDL_RenderClear(renderer);
-  SDL_RenderTexture(renderer, texture, &source, &output);
-  return SDL_RenderPresent(renderer);
-}
-
 void gt_set_full_screen(int32_t full_screen) {
   SDL_SetWindowFullscreen(window, full_screen != 0);
 }
@@ -217,25 +183,6 @@ uint64_t gt_button_name(int32_t code, uint8_t *target, size_t size) {
     }
   }
   return text_give(name, target, size);
-}
-
-int32_t gt_audio_open(void) {
-  if (stream) return 1;
-  if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
-  SDL_AudioSpec spec = {SDL_AUDIO_F32, CHANNELS, SAMPLE_RATE};
-  stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-  if (!stream) return 0;
-  return SDL_ResumeAudioStreamDevice(stream);
-}
-
-uint64_t gt_audio_queued(void) {
-  if (!stream) return 0;
-  int bytes = SDL_GetAudioStreamQueued(stream);
-  return bytes > 0 ? (uint64_t)bytes / (sizeof(float) * CHANNELS) : 0;
-}
-
-void gt_audio_push(const float *frames, size_t count) {
-  if (stream) SDL_PutAudioStreamData(stream, frames, (int)(count * sizeof(float)));
 }
 
 uint64_t gt_ticks_ns(void) {

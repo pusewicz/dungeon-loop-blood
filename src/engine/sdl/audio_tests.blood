@@ -1,0 +1,221 @@
+namespace engine.sdl
+
+const LEVEL: f32 = 0.25
+const TOLERANCE: f32 = 0.002
+
+priv fn put_u16(mut bytes: Vec<u8>, value: u64) {
+  bytes.push((value & 0xff).to_u8())
+  bytes.push(((value >> 8) & 0xff).to_u8())
+}
+
+priv fn put_u32(mut bytes: Vec<u8>, value: u64) {
+  put_u16(mut bytes, value & 0xffff)
+  put_u16(mut bytes, (value >> 16) & 0xffff)
+}
+
+priv fn tone(frames: u64, level: f32) -> Vec<u8> {
+  let bytes: Vec<u8> = []
+  bytes.append_copy(b"RIFF")
+  put_u32(mut bytes, 36 + frames * 4)
+  bytes.append_copy(b"WAVEfmt ")
+  put_u32(mut bytes, 16)
+  put_u16(mut bytes, 1)
+  put_u16(mut bytes, 2)
+  put_u32(mut bytes, 48000)
+  put_u32(mut bytes, 48000 * 4)
+  put_u16(mut bytes, 4)
+  put_u16(mut bytes, 16)
+  bytes.append_copy(b"data")
+  put_u32(mut bytes, frames * 4)
+  let sample = (level * 32768.0).to_u64()
+  for _ in 0..frames * 2 {
+    put_u16(mut bytes, sample)
+  }
+  bytes
+}
+
+priv fn fixture(frames: u64, level: f32, count: u64) -> u64 needs { engine.audio.Audio } {
+  let audio = engine.audio.Audio.create()
+  assert audio != 0
+  let files: Vec<Vec<u8>> = []
+  for _ in 0..count {
+    files.push(tone(frames, level))
+  }
+  assert engine.audio.Audio.set_sounds(audio, files)
+  audio
+}
+
+priv fn request(sound: u64, group: shared.SoundGroup, gain: f32, pan: f32, pitch: f32) -> shared.SoundRequest {
+  shared.SoundRequest { sound, group, gain, pan, pitch }
+}
+
+priv fn play(audio: u64, wanted: shared.SoundRequest) needs { engine.audio.Audio } {
+  let sounds: Vec<shared.SoundRequest> = [wanted]
+  let loops: Vec<shared.LoopRequest> = []
+  engine.audio.Audio.update(audio, sounds, loops)
+}
+
+priv fn loop_once(audio: u64, wanted: shared.SoundRequest) needs { engine.audio.Audio } {
+  let sounds: Vec<shared.SoundRequest> = []
+  let loops: Vec<shared.LoopRequest> = [shared.LoopRequest { id: 1, request: wanted }]
+  engine.audio.Audio.update(audio, sounds, loops)
+}
+
+priv fn update_nothing(audio: u64) needs { engine.audio.Audio } {
+  let sounds: Vec<shared.SoundRequest> = []
+  let loops: Vec<shared.LoopRequest> = []
+  engine.audio.Audio.update(audio, sounds, loops)
+}
+
+priv fn render(audio: u64, frames: u64) -> Vec<f32> needs { engine.audio.Audio } {
+  let output: Vec<f32> = Vec.filled(frames * engine.audio.CHANNELS, 1.0f32)
+  engine.audio.Audio.render(audio, mut output)
+  output
+}
+
+priv fn is_silent(samples: [f32]) -> bool {
+  for sample in samples {
+    if sample != 0.0 { return false }
+  }
+  true
+}
+
+priv fn near(value: f32, expected: f32) -> bool { (value - expected).abs() <= TOLERANCE }
+
+priv fn peak(samples: [f32]) -> f32 {
+  let highest: f32 = 0.0
+  for sample in samples {
+    highest = std.f32.max(highest, sample.abs())
+  }
+  highest
+}
+
+test "a sound plays one time with its gain and pan" {
+  provide { AudioShim, AudioLive } {
+    let audio = fixture(100, LEVEL, 1)
+    play(audio, request(0, .Effects, 0.5, -1.0, 1.0))
+    let output = render(audio, 300)
+    assert near(output[20], LEVEL * 0.5)
+    assert near(output[21], 0.0)
+    assert near(output[198], LEVEL * 0.5)
+    assert is_silent(output[200..])
+    update_nothing(audio)
+    assert is_silent(render(audio, 100))
+    engine.audio.Audio.destroy(audio)
+  }
+}
+
+test "the pitch changes the length" {
+  provide { AudioShim, AudioLive } {
+    let audio = fixture(400, LEVEL, 1)
+    play(audio, request(0, .Effects, 1.0, 0.0, 2.0))
+    let output = render(audio, 400)
+    assert near(output[200], LEVEL)
+    assert !is_silent(output[380..400])
+    assert is_silent(output[420..])
+    engine.audio.Audio.destroy(audio)
+  }
+}
+
+test "a loop plays until nobody requests it" {
+  provide { AudioShim, AudioLive } {
+    let audio = fixture(100, LEVEL, 1)
+    let wanted = request(0, .Music, 1.0, 0.0, 1.0)
+    loop_once(audio, wanted)
+    let first = render(audio, engine.audio.FADE_FRAMES + 1000)
+    assert first[0].abs() < 0.01
+    assert near(first[first.len() - 1], LEVEL)
+    loop_once(audio, wanted)
+    assert near(render(audio, 1000)[1999], LEVEL)
+    update_nothing(audio)
+    let last = render(audio, engine.audio.FADE_FRAMES + 600)
+    assert last[2 * engine.audio.FADE_FRAMES / 2] < LEVEL - 0.05
+    assert is_silent(last[(engine.audio.FADE_FRAMES + 300) * 2..])
+    update_nothing(audio)
+    loop_once(audio, wanted)
+    assert !is_silent(render(audio, 1000))
+    engine.audio.Audio.destroy(audio)
+  }
+}
+
+test "a group has its volume and pauses alone" {
+  provide { AudioShim, AudioLive } {
+    let audio = fixture(48000, LEVEL, 1)
+    engine.audio.Audio.set_volume(audio, engine.audio.Volumes { master: 0.5, groups: [1.0, 0.5, 1.0] })
+    play(audio, request(0, .Music, 1.0, 0.0, 1.0))
+    let music = render(audio, 2000)
+    assert near(music[3998], LEVEL * 0.25)
+    engine.audio.Audio.set_paused(audio, [false, true, false])
+    let paused = render(audio, 2000)
+    assert is_silent(paused[2000..])
+    play(audio, request(0, .Interface, 1.0, 0.0, 1.0))
+    let interface = render(audio, 2000)
+    assert near(interface[3998], LEVEL * 0.5)
+    engine.audio.Audio.set_paused(audio, [false, false, false])
+    let both = render(audio, 2000)
+    assert near(both[3998], LEVEL * 0.5 + LEVEL * 0.25)
+    engine.audio.Audio.destroy(audio)
+  }
+}
+
+test "many loud voices stay below the ceiling" {
+  provide { AudioShim, AudioLive } {
+    let audio = fixture(4000, 0.9, 1)
+    for _ in 0..engine.audio.VOICE_COUNT + 4 {
+      play(audio, request(0, .Effects, 1.0, 0.0, 1.0))
+    }
+    let output = render(audio, 2000)
+    assert peak(output) <= engine.audio.LIMITER_CEILING + 0.0001
+    assert peak(output) > 0.5
+    engine.audio.Audio.destroy(audio)
+  }
+}
+
+priv fn script() -> Vec<f32> needs { engine.audio.Audio } {
+  let audio = fixture(3000, LEVEL, 2)
+  let output: Vec<f32> = []
+  for step in 0..40u64 {
+    if step % 7 == 0 { play(audio, request(step % 2, .Effects, 0.8, 0.3, 1.5)) }
+    if step < 20 { loop_once(audio, request(1, .Music, 0.5, -0.2, 0.75)) } else { update_nothing(audio) }
+    engine.audio.Audio.set_paused(audio, [step > 30, false, false])
+    output.append_copy(render(audio, 800))
+  }
+  engine.audio.Audio.destroy(audio)
+  output
+}
+
+test "two runs give the same samples" {
+  provide { AudioShim, AudioLive } {
+    let first = script()
+    let second = script()
+    assert !is_silent(first)
+    assert first == second
+  }
+}
+
+test "rendering does not allocate" {
+  provide { AudioShim, AudioLive } {
+    let audio = fixture(3000, LEVEL, 2)
+    assert engine.audio.Audio.allocations(audio) > 0
+    play(audio, request(0, .Effects, 1.0, 0.5, 1.3))
+    loop_once(audio, request(1, .Music, 1.0, 0.0, 0.8))
+    let output: Vec<f32> = Vec.filled(512, 0.0f32)
+    let before = engine.audio.Audio.allocations(audio)
+    for _ in 0..200 {
+      engine.audio.Audio.render(audio, mut output)
+    }
+    assert engine.audio.Audio.allocations(audio) == before
+    engine.audio.Audio.destroy(audio)
+  }
+}
+
+test "a file that is no sound is refused" {
+  provide { AudioShim, AudioLive } {
+    let audio = engine.audio.Audio.create()
+    let files: Vec<Vec<u8>> = [b"not a sound".to_vec()]
+    assert !engine.audio.Audio.set_sounds(audio, files)
+    play(audio, request(0, .Effects, 1.0, 0.0, 1.0))
+    assert is_silent(render(audio, 100))
+    engine.audio.Audio.destroy(audio)
+  }
+}

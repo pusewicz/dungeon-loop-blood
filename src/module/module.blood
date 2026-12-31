@@ -2,7 +2,6 @@ namespace module
 
 pub const TICKS_PER_SECOND: u64 = game.TICKS_PER_SECOND
 pub const SAVE_VERSION: u32 = game.SAVE_VERSION
-pub const ATLAS_FILE: str = "atlas.png"
 
 pub struct Module {
   priv rules: game.State
@@ -43,7 +42,9 @@ pub fn Module.update_view(mut m: Module, input: shared.ViewInput, mut settings: 
   m.look.update(m.rules, input, mut settings, mut frame)
 }
 
-pub fn sound_files() -> Vec<str> { [sound.file() for sound in view.SOUNDS] }
+pub fn atlas() -> Vec<u8> { view.atlas_file() }
+
+pub fn sounds() -> Vec<Vec<u8>> { [view.sound_file(sound.file()) for sound in view.SOUNDS] }
 
 pub fn layout() -> u64 {
   let hash = shared.HASH_SEED

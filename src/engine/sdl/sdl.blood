@@ -9,13 +9,9 @@ extern service Shim {
   fn next_event(mut code: i32, mut x: f32, mut y: f32) -> i32 = "gt_next_event"
   fn scale(mut width: i32, mut height: i32, mut pixel_width: i32, mut pixel_height: i32, mut density: f32, mut display: f32, mut full_screen: i32) = "gt_scale"
   fn is_visible() -> i32 = "gt_is_visible"
-  fn present(pixels: [u8], width: i32, height: i32, source_x: i32, source_y: i32, source_width: i32, source_height: i32, output_x: i32, output_y: i32, output_width: i32, output_height: i32, red: i32, green: i32, blue: i32) -> i32 = "gt_present"
   fn set_full_screen(full_screen: i32) = "gt_set_full_screen"
   fn key_name(code: i32, mut target: [u8]) -> u64 = "gt_key_name"
   fn button_name(code: i32, mut target: [u8]) -> u64 = "gt_button_name"
-  fn audio_open() -> i32 = "gt_audio_open"
-  fn audio_queued() -> u64 = "gt_audio_queued"
-  fn audio_push(frames: [f32]) = "gt_audio_push"
   fn ticks_ns() -> u64 = "gt_ticks_ns"
   fn sleep_ms(duration: u32) = "gt_sleep_ms"
   fn user_folder(id: [u8], mut target: [u8]) -> u64 = "gt_user_folder"
@@ -83,13 +79,6 @@ pub layer Live: engine.platform.Platform needs { Shim } {
 
   fn is_visible() -> bool { Shim.is_visible() != 0 }
 
-  fn present(canvas: shared.Image, fit: shared.Fit, background: shared.Color) -> bool {
-    let red = shared.color_byte(background.r).to_i32()
-    let green = shared.color_byte(background.g).to_i32()
-    let blue = shared.color_byte(background.b).to_i32()
-    Shim.present(canvas.pixels, canvas.size.x, canvas.size.y, fit.source.x, fit.source.y, fit.source_size.x, fit.source_size.y, fit.output.x, fit.output.y, fit.output_size.x, fit.output_size.y, red, green, blue) != 0
-  }
-
   fn set_full_screen(full_screen: bool) {
     let value: i32 = if full_screen { 1 } else { 0 }
     Shim.set_full_screen(value)
@@ -106,12 +95,6 @@ pub layer Live: engine.platform.Platform needs { Shim } {
     let length = Shim.button_name(code - engine.platform.BUTTON_OFFSET, mut buffer)
     prompt_of(text_of(buffer, length), engine.platform.standard_button_name(code))
   }
-
-  fn audio_open() -> bool { Shim.audio_open() != 0 }
-
-  fn audio_queued() -> u64 { Shim.audio_queued() }
-
-  fn audio_push(frames: [f32]) { Shim.audio_push(frames) }
 
   fn ticks_ns() -> u64 { Shim.ticks_ns() }
 
@@ -136,4 +119,175 @@ pub layer Live: engine.platform.Platform needs { Shim } {
     let length = Shim.failure(mut buffer)
     text_of(buffer, length)
   }
+}
+
+extern service AudioShim {
+  fn create() -> u64 = "ga_create"
+  fn destroy(audio: u64) = "ga_destroy"
+  fn open_output(audio: u64) -> i32 = "ga_open_output"
+  fn set_output_active(audio: u64, active: i32) = "ga_set_output_active"
+  fn clear_sounds(audio: u64) = "ga_clear_sounds"
+  fn add_sound(audio: u64, file: [u8]) -> i32 = "ga_add_sound"
+  fn update_begin(audio: u64) = "ga_update_begin"
+  fn play(audio: u64, sound: i32, group: i32, gain: f32, pan: f32, pitch: f32) = "ga_play"
+  fn loop_sound(audio: u64, id: u64, sound: i32, group: i32, gain: f32, pan: f32, pitch: f32) = "ga_loop"
+  fn update_end(audio: u64) = "ga_update_end"
+  fn set_volume(audio: u64, master: f32, effects: f32, music: f32, interface: f32) = "ga_set_volume"
+  fn set_paused(audio: u64, effects: i32, music: i32, interface: i32) = "ga_set_paused"
+  fn render(audio: u64, mut output: [f32]) = "ga_render"
+  fn allocations(audio: u64) -> u64 = "ga_allocations"
+}
+
+priv fn flag(value: bool) -> i32 {
+  if value { 1 } else { 0 }
+}
+
+pub layer AudioLive: engine.audio.Audio needs { AudioShim } {
+  fn create() -> u64 { AudioShim.create() }
+
+  fn destroy(audio: u64) { AudioShim.destroy(audio) }
+
+  fn open_output(audio: u64) -> bool { AudioShim.open_output(audio) != 0 }
+
+  fn set_output_active(audio: u64, active: bool) { AudioShim.set_output_active(audio, flag(active)) }
+
+  fn set_sounds(audio: u64, files: Vec<Vec<u8>>) -> bool {
+    AudioShim.clear_sounds(audio)
+    for file in files {
+      if AudioShim.add_sound(audio, file) == 0 {
+        AudioShim.clear_sounds(audio)
+        return false
+      }
+    }
+    true
+  }
+
+  fn update(audio: u64, sounds: [shared.SoundRequest], loops: [shared.LoopRequest]) {
+    AudioShim.update_begin(audio)
+    for sound in sounds {
+      AudioShim.play(audio, sound.sound.to_i32(), sound.group.index().to_i32(), sound.gain, sound.pan, sound.pitch)
+    }
+    for wanted in loops {
+      let request = wanted.request
+      AudioShim.loop_sound(audio, wanted.id, request.sound.to_i32(), request.group.index().to_i32(), request.gain, request.pan, request.pitch)
+    }
+    AudioShim.update_end(audio)
+  }
+
+  fn set_volume(audio: u64, volumes: engine.audio.Volumes) {
+    AudioShim.set_volume(audio, volumes.master, volumes.groups[0], volumes.groups[1], volumes.groups[2])
+  }
+
+  fn set_paused(audio: u64, paused: [bool; 3]) {
+    AudioShim.set_paused(audio, flag(paused[0]), flag(paused[1]), flag(paused[2]))
+  }
+
+  fn render(audio: u64, mut output: [f32]) { AudioShim.render(audio, mut output) }
+
+  fn allocations(audio: u64) -> u64 { AudioShim.allocations(audio) }
+}
+
+extern service GpuShim {
+  fn init(windowed: i32, debug: i32) -> i32 = "gg_init"
+  fn destroy() = "gg_destroy"
+  fn wait() = "gg_wait"
+  fn name(mut target: [u8]) -> u64 = "gg_name"
+  fn driver(mut target: [u8]) -> u64 = "gg_driver"
+  fn texture_create(width: i32, height: i32, sampled: i32, target: i32) -> u64 = "gg_texture_create"
+  fn texture_upload(texture: u64, width: i32, height: i32, pixels: [u8]) -> i32 = "gg_texture_upload"
+  fn texture_release(texture: u64) = "gg_texture_release"
+  fn sampler_create() -> u64 = "gg_sampler_create"
+  fn sampler_release(sampler: u64) = "gg_sampler_release"
+  fn stream_create(size: u32) -> u64 = "gg_stream_create"
+  fn stream_upload(stream: u64, data: [f32]) -> i32 = "gg_stream_upload"
+  fn stream_release(stream: u64) = "gg_stream_release"
+  fn pipeline_create(vertex: [u8], fragment: [u8], vertex_uniforms: u32, fragment_samplers: u32, fragment_uniforms: u32, floats: [u32], blend: i32) -> u64 = "gg_pipeline_create"
+  fn pipeline_release(pipeline: u64) = "gg_pipeline_release"
+  fn window_begin(mut width: i32, mut height: i32) -> i32 = "gg_window_begin"
+  fn window_end() -> i32 = "gg_window_end"
+  fn capture_begin(width: i32, height: i32) -> i32 = "gg_capture_begin"
+  fn capture_end(mut pixels: [u8]) -> i32 = "gg_capture_end"
+  fn show(picture: u64, source_x: i32, source_y: i32, source_width: i32, source_height: i32, output_x: i32, output_y: i32, output_width: i32, output_height: i32, red: f32, green: f32, blue: f32) = "gg_show"
+  fn pass_begin(texture: u64, red: f32, green: f32, blue: f32, alpha: f32, clear: i32) -> i32 = "gg_pass_begin"
+  fn push_vertex_uniform(slot: u32, data: [f32]) = "gg_push_vertex_uniform"
+  fn push_fragment_uniform(slot: u32, data: [f32]) = "gg_push_fragment_uniform"
+  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) = "gg_draw"
+  fn pass_end() = "gg_pass_end"
+}
+
+pub layer GpuLive: engine.renderer.Gpu needs { GpuShim } {
+  fn init(windowed: bool, debug: bool) -> bool { GpuShim.init(flag(windowed), flag(debug)) != 0 }
+
+  fn destroy() { GpuShim.destroy() }
+
+  fn wait() { GpuShim.wait() }
+
+  fn name() -> str {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = GpuShim.name(mut buffer)
+    text_of(buffer, length)
+  }
+
+  fn driver() -> str {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = GpuShim.driver(mut buffer)
+    text_of(buffer, length)
+  }
+
+  fn texture_create(size: shared.Int2, sampled: bool, target: bool) -> u64 {
+    GpuShim.texture_create(size.x, size.y, flag(sampled), flag(target))
+  }
+
+  fn texture_upload(texture: u64, picture: shared.Image) -> bool {
+    GpuShim.texture_upload(texture, picture.size.x, picture.size.y, picture.pixels) != 0
+  }
+
+  fn texture_release(texture: u64) { GpuShim.texture_release(texture) }
+
+  fn sampler_create() -> u64 { GpuShim.sampler_create() }
+
+  fn sampler_release(sampler: u64) { GpuShim.sampler_release(sampler) }
+
+  fn stream_create(floats: u64) -> u64 { GpuShim.stream_create((floats * 4).to_u32()) }
+
+  fn stream_upload(stream: u64, data: [f32]) -> bool { GpuShim.stream_upload(stream, data) != 0 }
+
+  fn stream_release(stream: u64) { GpuShim.stream_release(stream) }
+
+  fn pipeline_create(desc: engine.renderer.PipelineDesc) -> u64 {
+    GpuShim.pipeline_create(desc.vertex.code, desc.fragment.code, desc.vertex.uniform_buffers, desc.fragment.samplers, desc.fragment.uniform_buffers, desc.attribute_floats, flag(desc.blend))
+  }
+
+  fn pipeline_release(pipeline: u64) { GpuShim.pipeline_release(pipeline) }
+
+  fn window_begin() -> engine.renderer.TargetResult {
+    let size = shared.Int2 {}
+    match GpuShim.window_begin(mut size.x, mut size.y) {
+      0 => .Ready(size)
+      1 => .Skipped
+      _ => .Failed
+    }
+  }
+
+  fn window_end() -> bool { GpuShim.window_end() != 0 }
+
+  fn capture_begin(size: shared.Int2) -> bool { GpuShim.capture_begin(size.x, size.y) != 0 }
+
+  fn capture_end(mut picture: shared.Image) -> bool { GpuShim.capture_end(mut picture.pixels) != 0 }
+
+  fn show(picture: u64, fit: shared.Fit, background: shared.Color) {
+    GpuShim.show(picture, fit.source.x, fit.source.y, fit.source_size.x, fit.source_size.y, fit.output.x, fit.output.y, fit.output_size.x, fit.output_size.y, background.r, background.g, background.b)
+  }
+
+  fn pass_begin(texture: u64, color: shared.Color, clear: bool) -> bool {
+    GpuShim.pass_begin(texture, color.r, color.g, color.b, color.a, flag(clear)) != 0
+  }
+
+  fn push_vertex_uniform(slot: u32, data: [f32]) { GpuShim.push_vertex_uniform(slot, data) }
+
+  fn push_fragment_uniform(slot: u32, data: [f32]) { GpuShim.push_fragment_uniform(slot, data) }
+
+  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) { GpuShim.draw(pipeline, vertices, texture, sampler, count) }
+
+  fn pass_end() { GpuShim.pass_end() }
 }

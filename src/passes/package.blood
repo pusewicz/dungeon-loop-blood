@@ -1,5 +1,5 @@
 Package {
     name: "passes"
     caps: []
-    deps: [Dep { name: "shared" }]
+    deps: [Dep { name: "shared" }, Dep { name: "engine.renderer" }]
 }

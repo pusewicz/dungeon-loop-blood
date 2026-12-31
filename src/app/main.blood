@@ -13,7 +13,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Cloc
       return 2
     }
   }
-  provide { engine.sdl.Shim, engine.sdl.Live } {
+  provide { engine.sdl.Shim, engine.sdl.Live, engine.sdl.AudioShim, engine.sdl.AudioLive, engine.sdl.GpuShim, engine.sdl.GpuLive } {
     host.start(options).to_u8()
   }
 }

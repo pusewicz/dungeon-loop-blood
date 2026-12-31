@@ -5,3 +5,5 @@
 .DS_Store
 /.claude/settings.local.json
 /src/host/commit.blood
+/src/view/embedded.blood
+/src/passes/embedded.blood

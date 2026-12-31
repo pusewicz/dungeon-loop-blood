@@ -1,0 +1,85 @@
+namespace engine.renderer
+
+@derive(Copy, Eq)
+pub enum TargetResult {
+  Ready(shared.Int2)
+  Skipped
+  Failed
+}
+
+pub struct Shader {
+  pub code: Vec<u8>
+  pub samplers: u32 = 0
+  pub uniform_buffers: u32 = 0
+}
+
+pub struct PipelineDesc {
+  pub vertex: Shader
+  pub fragment: Shader
+  pub attribute_floats: Vec<u32>
+  pub blend: bool = false
+}
+
+pub fn PipelineDesc.vertex_floats(desc: PipelineDesc) -> u64 {
+  let count: u64 = 0
+  for floats in desc.attribute_floats {
+    count += floats.to_u64()
+  }
+  count
+}
+
+pub service Gpu {
+  fn init(windowed: bool, debug: bool) -> bool
+  fn destroy()
+  fn wait()
+  fn name() -> str
+  fn driver() -> str
+  fn texture_create(size: shared.Int2, sampled: bool, target: bool) -> u64
+  fn texture_upload(texture: u64, picture: shared.Image) -> bool
+  fn texture_release(texture: u64)
+  fn sampler_create() -> u64
+  fn sampler_release(sampler: u64)
+  fn stream_create(floats: u64) -> u64
+  fn stream_upload(stream: u64, data: [f32]) -> bool
+  fn stream_release(stream: u64)
+  fn pipeline_create(desc: PipelineDesc) -> u64
+  fn pipeline_release(pipeline: u64)
+  fn window_begin() -> TargetResult
+  fn window_end() -> bool
+  fn capture_begin(size: shared.Int2) -> bool
+  fn capture_end(mut picture: shared.Image) -> bool
+  fn show(picture: u64, fit: shared.Fit, background: shared.Color)
+  fn pass_begin(texture: u64, color: shared.Color, clear: bool) -> bool
+  fn push_vertex_uniform(slot: u32, data: [f32])
+  fn push_fragment_uniform(slot: u32, data: [f32])
+  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32)
+  fn pass_end()
+}
+
+pub layer Gpu.Null: Gpu {
+  fn init(windowed: bool, debug: bool) -> bool { true }
+  fn destroy() {}
+  fn wait() {}
+  fn name() -> str { "none" }
+  fn driver() -> str { "none" }
+  fn texture_create(size: shared.Int2, sampled: bool, target: bool) -> u64 { 1 }
+  fn texture_upload(texture: u64, picture: shared.Image) -> bool { true }
+  fn texture_release(texture: u64) {}
+  fn sampler_create() -> u64 { 1 }
+  fn sampler_release(sampler: u64) {}
+  fn stream_create(floats: u64) -> u64 { 1 }
+  fn stream_upload(stream: u64, data: [f32]) -> bool { true }
+  fn stream_release(stream: u64) {}
+  fn pipeline_create(desc: PipelineDesc) -> u64 { 1 }
+  fn pipeline_release(pipeline: u64) {}
+  fn window_begin() -> TargetResult { .Ready(shared.Int2 { x: 1280, y: 720 }) }
+  fn window_end() -> bool { true }
+  fn capture_begin(size: shared.Int2) -> bool { true }
+  fn capture_end(mut picture: shared.Image) -> bool { true }
+  fn show(picture: u64, fit: shared.Fit, background: shared.Color) {}
+  fn pass_begin(texture: u64, color: shared.Color, clear: bool) -> bool { true }
+  fn push_vertex_uniform(slot: u32, data: [f32]) {}
+  fn push_fragment_uniform(slot: u32, data: [f32]) {}
+  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) {}
+  fn pass_end() {}
+}

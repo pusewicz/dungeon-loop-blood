@@ -1,0 +1,5 @@
+Package {
+    name: "engine.renderer"
+    caps: []
+    deps: [Dep { name: "shared" }]
+}

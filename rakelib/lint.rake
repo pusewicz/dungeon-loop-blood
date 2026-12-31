@@ -3,17 +3,21 @@
 TEXT_SOURCES = FileList["*.{rb,md,blood,json}", "Rakefile", "{src,rakelib,assets,.claude,.githooks,.github}/**/*"]
                .exclude("src/engine/sdl/vendor/**/*", ".claude/skills/blood/**/*", "**/*.{png,wav,ttf,dat}")
                .select { |path| File.file?(path) }
-PURE_PACKAGES = %w[src/shared src/game src/view src/module src/passes src/engine/audio src/engine/codec src/engine/platform].freeze
+PURE_PACKAGES = %w[
+  src/shared src/game src/view src/module src/passes src/engine/audio src/engine/codec src/engine/platform
+  src/engine/renderer
+].freeze
 LAYER_DEPS = {
   "src/shared" => [],
   "src/game" => %w[shared],
   "src/view" => %w[shared game],
   "src/module" => %w[shared game view],
-  "src/passes" => %w[shared],
+  "src/passes" => %w[shared engine.renderer],
   "src/engine/audio" => %w[shared],
   "src/engine/codec" => %w[shared image],
   "src/engine/platform" => %w[shared],
-  "src/engine/sdl" => %w[shared engine.platform]
+  "src/engine/renderer" => %w[shared],
+  "src/engine/sdl" => %w[shared engine.platform engine.audio engine.renderer]
 }.freeze
 
 def manifest_deps(directory)
@@ -57,12 +61,12 @@ namespace :lint do
   end
 
   desc "Check types and ownership of all packages with the compiler"
-  task check: :info do
+  task check: :generate do
     blood "check", "--all-errors"
   end
 
   desc "Run the lints of the compiler"
-  task blood: :info do
+  task blood: :generate do
     blood "lint"
   end
 end

@@ -19,7 +19,7 @@ HOST_PLATFORM = ENV.fetch("HOST_PLATFORM", "#{HOST_OS}-#{HOST_CPU}").freeze
 
 BUILD_DIR = "build"
 HOST_BUILD_DIR = "#{BUILD_DIR}/#{HOST_PLATFORM}".freeze
-TOOLS_DIR = ".tools"
+TOOLS_DIR = ENV.fetch("TOOLS_DIR", ".tools")
 
 CLOBBER.include(BUILD_DIR)
 
@@ -27,5 +27,5 @@ verbose(false) unless ENV["V"]
 
 task default: %i[lint test build]
 
-desc "Check the Blood compiler, build the pinned SDL in #{TOOLS_DIR}, and use the commit hook"
-task setup: %w[blood:check sdl:install hooks:install]
+desc "Check the Blood compiler, install the pinned SDL, miniaudio and slangc in #{TOOLS_DIR}, and use the commit hook"
+task setup: %w[blood:check slang:install sdl:install hooks:install]

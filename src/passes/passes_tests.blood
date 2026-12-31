@@ -1,73 +1,32 @@
 namespace passes
 
-priv fn atlas() -> shared.Image {
-  let image = shared.Image.filled(shared.Int2 { x: 2, y: 1 }, shared.WHITE)
-  image.pixels[4] = 0
-  image.pixels[5] = 0
-  image
+test "a sprite has six corners with its place, its texels and its color" {
+  let picture = shared.Picture {}
+  picture.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  let color = shared.Color { r: 0.25, g: 0.5, b: 0.75, a: 1.0 }
+  picture.sprite(shared.Sprite { position: shared.vec2(10.0, 20.0), size: shared.vec2(4.0, 8.0), source: shared.vec2(16.0, 0.0), extent: shared.vec2(-16.0, 16.0), color })
+  let data: Vec<f32> = []
+  sprite_vertices(picture, mut data)
+  assert data.len() == VERTICES_PER_SPRITE * VERTEX_FLOATS
+  assert data[0] == 10.0 && data[1] == 20.0 && data[2] == 16.0 && data[3] == 0.0
+  assert data[4] == 0.25 && data[5] == 0.5 && data[6] == 0.75 && data[7] == 1.0
+  let third = 2 * VERTEX_FLOATS
+  assert data[third] == 14.0 && data[third + 1] == 28.0 && data[third + 2] == 0.0 && data[third + 3] == 16.0
 }
 
-priv fn drawn(sprite: shared.Sprite, scale: i32) -> Passes {
-  let passes = Passes {}
-  assert passes.load(atlas())
-  let size = shared.Int2 { x: 4 * scale, y: 2 * scale }
-  let layout = shared.PictureLayout { pixels: size, canvas: shared.Int2 { x: 4, y: 2 }, scale }
-  let picture = shared.Picture { layout, background: shared.Color {}, sprites: [sprite] }
-  passes.draw(picture)
-  passes
-}
-
-priv fn red_at(passes: Passes, x: u64, y: u64) -> u8 { passes.canvas.pixels[(y * passes.canvas.size.x.to_u64() + x) * 4] }
-
-priv fn pair(extent: f32, source: f32) -> shared.Sprite {
-  shared.Sprite {
-    position: shared.vec2(1.0, 0.0),
-    size: shared.vec2(2.0, 1.0),
-    source: shared.vec2(source, 0.0),
-    extent: shared.vec2(extent, 1.0),
-    color: shared.WHITE,
+test "the corners make two triangles that cover the sprite" {
+  let picture = shared.Picture {}
+  picture.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  picture.sprite(shared.Sprite { position: shared.vec2(0.0, 0.0), size: shared.vec2(2.0, 2.0), source: shared.vec2(0.0, 0.0), extent: shared.vec2(1.0, 1.0), color: shared.WHITE })
+  let data: Vec<f32> = []
+  sprite_vertices(picture, mut data)
+  let area: f32 = 0.0
+  for triangle in 0..2u64 {
+    let at = triangle * 3 * VERTEX_FLOATS
+    let a = shared.vec2(data[at], data[at + 1])
+    let b = shared.vec2(data[at + VERTEX_FLOATS], data[at + VERTEX_FLOATS + 1])
+    let c = shared.vec2(data[at + 2 * VERTEX_FLOATS], data[at + 2 * VERTEX_FLOATS + 1])
+    area += ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2.0
   }
-}
-
-test "a sprite covers its pixels and no other" {
-  let passes = drawn(pair(2.0, 0.0), 1)
-  assert red_at(passes, 0, 0) == 0
-  assert red_at(passes, 1, 0) == 255
-  assert red_at(passes, 2, 0) == 0
-  assert passes.canvas.pixels[2 * 4 + 2] == 255
-  assert red_at(passes, 3, 0) == 0
-  assert red_at(passes, 1, 1) == 0
-}
-
-test "a negative extent mirrors the sprite" {
-  let passes = drawn(pair(-2.0, 2.0), 1)
-  assert red_at(passes, 1, 0) == 0
-  assert red_at(passes, 2, 0) == 255
-}
-
-test "a larger scale repeats each texel" {
-  let passes = drawn(pair(2.0, 0.0), 3)
-  assert red_at(passes, 2, 0) == 0
-  assert red_at(passes, 3, 2) == 255
-  assert red_at(passes, 5, 2) == 255
-  assert red_at(passes, 6, 0) == 0
-  assert passes.canvas.pixels[(8 * 1) * 4 + 2] == 255
-  assert red_at(passes, 3, 3) == 0
-}
-
-test "a sprite outside the canvas is cut" {
-  let sprite = shared.Sprite { position: shared.vec2(-5.0, -5.0), size: shared.vec2(20.0, 20.0), ..pair(2.0, 0.0) }
-  let passes = drawn(sprite, 1)
-  assert passes.canvas.pixels.len() == 4 * 2 * 4
-}
-
-test "half alpha mixes the color with the background" {
-  let sprite = shared.Sprite { color: shared.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.5 }, ..pair(2.0, 0.0) }
-  let passes = drawn(sprite, 1)
-  assert red_at(passes, 1, 0) == 128
-}
-
-test "an atlas with a wrong size is refused" {
-  let passes = Passes {}
-  assert !passes.load(shared.Image { size: shared.Int2 { x: 2, y: 2 }, pixels: [0, 0, 0, 0] })
+  assert area == 4.0
 }

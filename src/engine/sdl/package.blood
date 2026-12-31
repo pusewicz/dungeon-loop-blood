@@ -1,10 +1,20 @@
 Package {
     name: "engine.sdl"
     caps: []
-    deps: [Dep { name: "shared" }, Dep { name: "engine.platform" }]
+    deps: [
+        Dep { name: "shared" }
+        Dep { name: "engine.platform" }
+        Dep { name: "engine.audio" }
+        Dep { name: "engine.renderer" }
+    ]
     ffi: Ffi {
-        symbols: ["gt_*"]
-        common: Link { c_sources: ["shim.c"], include_dirs: ["vendor/include"], lib_dirs: ["vendor/lib"], libs: ["SDL3"] }
+        symbols: ["gt_*", "ga_*", "gg_*"]
+        common: Link {
+            c_sources: ["window.c", "audio.c", "gpu.c", "miniaudio.c"]
+            include_dirs: [".", "vendor/include"]
+            lib_dirs: ["vendor/lib"]
+            libs: ["SDL3"]
+        }
         macos: Link {
             libs: ["iconv"]
             frameworks: [

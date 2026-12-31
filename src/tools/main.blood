@@ -18,34 +18,8 @@ priv fn say(text: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-  std.sys.Stdio.eprintln("usage: tools record <options of the game> | playtest <seeds> | speed | save-sample <file> | save-check <folder>")
+  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | speed | save-sample <file> | save-check <folder>")
   2
-}
-
-priv fn record(arguments: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-  let options = match host.options_parse(arguments) {
-    .Start(options) => options
-    .Help => {
-      say(host.options_help())
-      return 0
-    }
-    .Wrong(message) => {
-      std.sys.Stdio.eprintln(message)
-      return 2
-    }
-  }
-  if options.record.is_empty() {
-    std.sys.Stdio.eprintln("record: give -record:<folder>")
-    return 2
-  }
-  let assets = if options.assets.is_empty() { "assets" } else { options.assets.clone() }
-  match host.app_start(options, options.data, assets, 1) {
-    .Ready(app) => if host.record(move app) { 0 } else { 1 }
-    .Failed(message) => {
-      std.sys.Stdio.eprintln(message)
-      1
-    }
-  }
 }
 
 @derive(Copy)
@@ -87,7 +61,7 @@ priv fn playtest(count: u64) -> u8 needs { std.sys.Stdio } {
   0
 }
 
-priv fn speed() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn speed() -> u8 needs { std.sys.Stdio } {
   let game = module.Module.new(7)
   let start = std.perf.now_ns()
   for _ in 0..SPEED_TICKS {
@@ -96,23 +70,20 @@ priv fn speed() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
   }
   let rules = (std.perf.now_ns() - start) / SPEED_TICKS
 
-  let app = match host.app_start(host.Options { seed: 7, bot: true }, "", "assets", 1) {
-    .Ready(app) => app
-    .Failed(message) => {
-      std.sys.Stdio.eprintln(message)
-      return 1
-    }
-  }
-  let size = shared.Int2 { x: 1280, y: 720 }
-  let prompts: Vec<shared.Prompt> = []
+  let layout = shared.picture_layout(shared.Int2 { x: 1280, y: 720 }, shared.PICTURE_KIND)
+  let settings = shared.Settings {}
+  let frame = shared.Frame {}
+  let view_input = shared.ViewInput { seconds: 1.0 / 60.0, tick_fraction: 1.0 }
   start = std.perf.now_ns()
   for _ in 0..SPEED_FRAMES {
-    app.update(engine.platform.WindowInput {}, prompts, 1.0 / 60.0, size)
-    app.draw()
+    let input = game.bot()
+    game.step(input)
+    frame.clear(layout)
+    game.update_view(view_input, mut settings, mut frame)
   }
-  let frame = (std.perf.now_ns() - start) / SPEED_FRAMES
+  let frame_ns = (std.perf.now_ns() - start) / SPEED_FRAMES
   say("rules_ns $rules")
-  say("frame_ns $frame")
+  say("frame_ns $frame_ns")
   0
 }
 
@@ -156,7 +127,6 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
   let arguments = std.os.args()
   if arguments.is_empty() { return usage() }
   let command = arguments[0].clone()
-  if command == "record" { return record(arguments[1..]) }
   if command == "speed" { return speed() }
   if arguments.len() < 2 { return usage() }
   if command == "playtest" {

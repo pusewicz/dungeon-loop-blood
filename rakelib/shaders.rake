@@ -1,0 +1,46 @@
+# frozen_string_literal: true
+
+SLANG_VERSION = "2026.24.2"
+SLANG_CHECKSUMS = {
+  "linux-aarch64" => "baed51d976d78514d89d1715cc5a6420ac1b4374d909c3f4326558cd5dd3d830",
+  "linux-x86_64" => "3f44ec49175057f46ec4391d632c0ee32088e44c84b621694f744684cf39bafc",
+  "macos-aarch64" => "e32ec16326f23a1fe707d8006c185497f74e85075645ecf87c628d7d7b1f362f"
+}.freeze
+SLANG_DIR = "#{TOOLS_DIR}/slang-#{SLANG_VERSION}-#{HOST_PLATFORM}".freeze
+SLANG_COMPILER = "#{SLANG_DIR}/bin/slangc".freeze
+
+SHADER_SOURCE_DIR = "src/passes/shaders"
+SHADER_SOURCES = FileList["#{SHADER_SOURCE_DIR}/*.{vert,frag}.slang"]
+SHADER_STAGES = {
+  ".vert" => ["vertex", %w[-stage vertex -entry vertex_main]],
+  ".frag" => ["fragment", %w[-stage fragment -entry fragment_main]]
+}.freeze
+SHADER_TARGET = HOST_OS == :macos ? ["msl", %w[-target metal]] : ["spv", %w[-target spirv -profile spirv_1_3]]
+SHADER_FLAGS = %w[-fvk-use-entrypoint-name -matrix-layout-column-major -warnings-as-errors all].freeze
+
+def compile_shader(source)
+  extension, target = SHADER_TARGET
+  output = source.pathmap("#{GENERATED_DIR}/%n.#{extension}")
+  stage = SHADER_STAGES.fetch(source.pathmap("%n").pathmap("%x")).last
+  unless uptodate?(output, [source])
+    abort "The shader compiler is missing. Run `rake setup`" unless File.exist?(SLANG_COMPILER)
+    mkdir_p GENERATED_DIR, verbose: false
+    sh SLANG_COMPILER, source, "-o", output, *stage, *target, *SHADER_FLAGS
+  end
+  output
+end
+
+def shader_procedure(source)
+  name = source.pathmap("%n")
+  "#{name.pathmap("%n")}_#{SHADER_STAGES.fetch(name.pathmap("%x")).first}_shader"
+end
+
+namespace :slang do
+  desc "Install the pinned slangc #{SLANG_VERSION}"
+  task :install do
+    checksum = SLANG_CHECKSUMS.fetch(HOST_PLATFORM) { abort "Slang has no pinned release for #{HOST_PLATFORM}" }
+    name = "slang-#{SLANG_VERSION}-#{HOST_PLATFORM}.tar.gz"
+    install_archive "https://github.com/shader-slang/slang/releases/download/v#{SLANG_VERSION}/#{name}",
+                    checksum, SLANG_DIR
+  end
+end

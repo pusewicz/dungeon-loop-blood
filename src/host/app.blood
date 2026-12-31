@@ -1,7 +1,5 @@
 namespace host
 
-pub const AUDIO_CHANNELS: u64 = 2
-
 pub struct App {
   pub options: Options
   pub game: module.Module
@@ -9,7 +7,7 @@ pub struct App {
   pub frame: shared.Frame = shared.Frame {}
   pub settings: shared.Settings = shared.Settings {}
   pub stored: shared.Settings = shared.Settings {}
-  pub mixer: engine.audio.Mixer
+  pub audio: u64 = 0
   pub passes: passes.Passes = passes.Passes {}
   pub data: UserData = UserData {}
   pub session: Session = Session {}
@@ -35,30 +33,44 @@ pub fn seed_from(stamp: u64) -> u64 {
   if seed == 0 { 1 } else { seed }
 }
 
-priv fn load_assets(mut app: App, folder: str) -> Option<str> needs { std.sys.Fs } {
-  let atlas_path = std.path.join(folder, module.ATLAS_FILE)
-  let atlas_bytes = std.sys.Fs.read(atlas_path) ?? return .Some("The file $atlas_path is missing.")
-  let atlas = engine.codec.png_decode(atlas_bytes) ?? return .Some("The file $atlas_path is not a PNG picture.")
-  if !app.passes.load(move atlas) { return .Some("The file $atlas_path is empty.") }
-  let clips: Vec<shared.Clip> = []
-  for name in module.sound_files() {
-    let path = std.path.join(folder, name)
-    let bytes = std.sys.Fs.read(path) ?? return .Some("The file $path is missing.")
-    let clip = engine.codec.wav_decode(bytes) ?? return .Some("The file $path is not a WAV sound with 16 bits.")
-    clips.push(move clip)
+priv fn load_assets(mut app: App) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu } {
+  let atlas = engine.codec.png_decode(module.atlas()) ?? return .Some("The atlas is not a PNG picture.")
+  if !app.passes.load(atlas) { return .Some("The GPU cannot take the atlas.") }
+  let files = module.sounds()
+  for file in files {
+    if file.is_empty() { return .Some("A sound of the game has no file in assets/sounds.") }
   }
-  app.mixer.set_clips(move clips)
+  if !engine.audio.Audio.set_sounds(app.audio, files) { return .Some("A sound of the game cannot be read.") }
   .None
 }
 
-pub fn app_start(options: Options, data_folder: str, assets_folder: str, stamp: u64) -> Started needs { std.sys.Fs, std.sys.Stdio } {
+priv fn App.start_engine(mut app: App, windowed: bool) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu } {
+  if !engine.renderer.Gpu.init(windowed, app.options.frames != 0) { return .Some("The GPU cannot be used.") }
+  if !app.passes.init() { return .Some("The GPU cannot take the shaders.") }
+  app.audio = engine.audio.Audio.create()
+  if app.audio == 0 { return .Some("The sound engine cannot start.") }
+  load_assets(mut app)
+}
+
+pub fn App.destroy(mut app: App) needs { engine.audio.Audio, engine.renderer.Gpu } {
+  if app.audio != 0 { engine.audio.Audio.destroy(app.audio) }
+  app.audio = 0
+  engine.renderer.Gpu.wait()
+  app.passes.destroy()
+  engine.renderer.Gpu.destroy()
+}
+
+pub fn app_start(options: Options, data_folder: str, stamp: u64, windowed: bool) -> Started needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
   let replay = Replay {}
   if !options.replay.is_empty() {
     replay = replay_load(options.replay) ?? return .Failed("The replay file cannot be read.")
   }
   let seed = if replay.loaded { replay.header.seed } else if options.seed != 0 { options.seed } else { seed_from(stamp) }
-  let app = App { options: options.clone(), game: module.Module.new(seed), mixer: engine.audio.Mixer.new(), replay: move replay }
-  if load_assets(mut app, assets_folder) is .Some(message) { return .Failed(message) }
+  let app = App { options: options.clone(), game: module.Module.new(seed), replay: move replay }
+  if app.start_engine(windowed) is .Some(message) {
+    app.destroy()
+    return .Failed(message)
+  }
 
   app.data = user_data_open(data_folder)
   app.settings = app.data.load_settings()
@@ -67,7 +79,10 @@ pub fn app_start(options: Options, data_folder: str, assets_folder: str, stamp: 
 
   let header = SessionHeader { version: GAME_VERSION, commit: GAME_COMMIT, layout: module.layout(), seed }
   if app.replay.loaded {
-    if !app.replay.begin(mut app.game) { return .Failed("The replay file is from other rules.") }
+    if !app.replay.begin(mut app.game) {
+      app.destroy()
+      return .Failed("The replay file is from other rules.")
+    }
     app.data.log("replay: commit ${app.replay.header.commit}, ${app.replay.last} ticks")
   } else {
     let loaded = app.data.load_game(mut app.game)
@@ -101,17 +116,16 @@ priv fn App.step(mut app: App, input: shared.Input) needs { std.sys.Fs, std.sys.
   }
 }
 
-priv fn App.apply_volumes(mut app: App) {
-  let muted = app.options.mute
-  app.mixer.volumes.master = if muted { 0.0 } else { volume_level(app.settings.volume(.Master)) }
-  app.mixer.volumes.groups[shared.SoundGroup.Effects.index()] = volume_level(app.settings.volume(.Effects))
-  app.mixer.volumes.groups[shared.SoundGroup.Music.index()] = volume_level(app.settings.volume(.Music))
-  app.mixer.volumes.groups[shared.SoundGroup.Interface.index()] = volume_level(app.settings.volume(.Interface))
-  app.mixer.paused[shared.SoundGroup.Effects.index()] = app.frame.paused
-  app.mixer.paused[shared.SoundGroup.Music.index()] = app.frame.paused
+priv fn App.apply_volumes(app: App) needs { engine.audio.Audio } {
+  let volumes = engine.audio.Volumes {
+    master: if app.options.mute { 0.0 } else { volume_level(app.settings.volume(.Master)) },
+    groups: [volume_level(app.settings.volume(.Effects)), volume_level(app.settings.volume(.Music)), volume_level(app.settings.volume(.Interface))],
+  }
+  engine.audio.Audio.set_volume(app.audio, volumes)
+  engine.audio.Audio.set_paused(app.audio, [app.frame.paused, app.frame.paused, false])
 }
 
-pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio } {
   let ticks = app.clock.advance(seconds, window.input.pressed)
   if app.was_paused {
     app.clock.left = 0.0
@@ -141,7 +155,7 @@ pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Ve
   app.frames += 1
 
   app.apply_volumes()
-  app.mixer.update(app.frame.sounds, app.frame.loops)
+  engine.audio.Audio.update(app.audio, app.frame.sounds, app.frame.loops)
 
   let revision = app.game.status().save_revision
   if revision != app.save_revision {
@@ -156,14 +170,32 @@ pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Ve
   }
 }
 
-pub fn App.draw(mut app: App) { app.passes.draw(app.frame.picture) }
+pub fn App.present(mut app: App) -> bool needs { engine.renderer.Gpu } {
+  match engine.renderer.Gpu.window_begin() {
+    .Ready(size) => {
+      let drawn = app.passes.draw(size, app.frame.picture)
+      engine.renderer.Gpu.window_end() && drawn
+    }
+    .Skipped => true
+    .Failed => false
+  }
+}
+
+pub fn App.capture(mut app: App, size: shared.Int2) -> Option<shared.Image> needs { engine.renderer.Gpu } {
+  if !engine.renderer.Gpu.capture_begin(size) { return .None }
+  let drawn = app.passes.draw(size, app.frame.picture)
+  let picture = shared.Image.filled(size, app.frame.picture.background)
+  if !engine.renderer.Gpu.capture_end(mut picture) || !drawn { return .None }
+  .Some(picture)
+}
 
 pub fn App.is_finished(app: App) -> bool {
   app.frame.quit || (app.replay.loaded && app.replay.is_finished())
 }
 
-pub fn App.finish(mut app: App) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn App.finish(mut app: App) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu } {
   app.session.close()
+  app.destroy()
   let status = app.game.status()
   app.data.log("end: tick ${status.tick}, state ${shared.hex(status.hash)}")
 }

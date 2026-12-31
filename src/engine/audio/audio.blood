@@ -1,0 +1,42 @@
+namespace engine.audio
+
+pub const VOICE_COUNT: u64 = 32
+pub const FADE_FRAMES: u64 = 2400
+pub const LIMITER_CEILING: f32 = 0.9
+pub const CHANNELS: u64 = 2
+
+@derive(Copy, Eq)
+pub struct Volumes {
+  pub master: f32 = 1.0
+  pub groups: [f32; 3] = [1.0, 1.0, 1.0]
+}
+
+pub service Audio {
+  fn create() -> u64
+  fn destroy(audio: u64)
+  fn open_output(audio: u64) -> bool
+  fn set_output_active(audio: u64, active: bool)
+  fn set_sounds(audio: u64, files: Vec<Vec<u8>>) -> bool
+  fn update(audio: u64, sounds: [shared.SoundRequest], loops: [shared.LoopRequest])
+  fn set_volume(audio: u64, volumes: Volumes)
+  fn set_paused(audio: u64, paused: [bool; 3])
+  fn render(audio: u64, mut output: [f32])
+  fn allocations(audio: u64) -> u64
+}
+
+pub layer Audio.Silent: Audio {
+  fn create() -> u64 { 1 }
+  fn destroy(audio: u64) {}
+  fn open_output(audio: u64) -> bool { false }
+  fn set_output_active(audio: u64, active: bool) {}
+  fn set_sounds(audio: u64, files: Vec<Vec<u8>>) -> bool { true }
+  fn update(audio: u64, sounds: [shared.SoundRequest], loops: [shared.LoopRequest]) {}
+  fn set_volume(audio: u64, volumes: Volumes) {}
+  fn set_paused(audio: u64, paused: [bool; 3]) {}
+  fn render(audio: u64, mut output: [f32]) {
+    for index in 0..output.len() {
+      output[index] = 0.0
+    }
+  }
+  fn allocations(audio: u64) -> u64 { 0 }
+}

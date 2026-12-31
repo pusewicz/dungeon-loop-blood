@@ -1,7 +1,5 @@
 namespace host
 
-const AUDIO_AHEAD: u64 = shared.SAMPLE_RATE.to_u64() / 20
-const AUDIO_BLOCK: u64 = 256
 const HIDDEN_SLEEP_MS: u32 = 50
 const WINDOW_STEPS: i32 = 3
 
@@ -9,15 +7,6 @@ pub fn stop_with(title: str, message: str) -> i32 needs { engine.platform.Platfo
   std.sys.Stdio.eprintln("$title: $message")
   engine.platform.Platform.show_failure(title, message)
   1
-}
-
-priv fn pump_audio(mut app: App, mut block: Vec<f32>) needs { engine.platform.Platform } {
-  let rounds: u64 = 0
-  while engine.platform.Platform.audio_queued() < AUDIO_AHEAD && rounds < 64 {
-    app.mixer.render(mut block)
-    engine.platform.Platform.audio_push(block)
-    rounds += 1
-  }
 }
 
 priv fn prompts_for(settings: shared.Settings, device: shared.Device) -> Vec<shared.Prompt> needs { engine.platform.Platform } {
@@ -41,7 +30,7 @@ priv fn log_display(app: App) needs { engine.platform.Platform, std.sys.Fs, std.
   app.data.log("display: canvas ${layout.canvas.x} x ${layout.canvas.y}, steps ${shared.canvas_scale(layout, scale.pixels)}")
 }
 
-pub fn run(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn run(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
   let window = engine.platform.WindowDesc {
     title: GAME_WINDOW_TITLE,
     id: GAME_ID,
@@ -53,12 +42,7 @@ pub fn run(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs
   defer engine.platform.Platform.close()
 
   let data_folder = if options.data.is_empty() { engine.platform.Platform.user_folder(GAME_ID) } else { options.data.clone() }
-  let assets_folder = if options.assets.is_empty() {
-    std.path.join(engine.platform.Platform.base_folder(), "assets")
-  } else {
-    options.assets.clone()
-  }
-  let app = match app_start(options, data_folder, assets_folder, std.time.wall_ns().to_u64()) {
+  let app = match app_start(options, data_folder, std.time.wall_ns().to_u64(), true) {
     .Ready(app) => app
     .Failed(message) => return stop_with(GAME_NAME, message)
   }
@@ -69,13 +53,13 @@ pub fn run(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs
   }
 
   if app.settings.full_screen { engine.platform.Platform.set_full_screen(true) }
-  let sound = !options.mute && engine.platform.Platform.audio_open()
+  app.data.log("gpu: ${engine.renderer.Gpu.name()}, ${engine.renderer.Gpu.driver()}")
+  let sound = !options.mute && engine.audio.Audio.open_output(app.audio)
   if !sound && !options.mute { app.data.log("sound: no device") }
 
   let controls = engine.platform.Controls {}
   controls.set_bindings(app.settings)
   let events: Vec<engine.platform.Event> = []
-  let block: Vec<f32> = Vec.filled(AUDIO_BLOCK * AUDIO_CHANNELS, 0.0f32)
   let previous = engine.platform.Platform.ticks_ns()
   let presented: u64 = 0
   let quit = false
@@ -102,12 +86,15 @@ pub fn run(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs
     if app.settings.full_screen != full_screen { engine.platform.Platform.set_full_screen(app.settings.full_screen) }
     if (app.settings.keys, app.settings.buttons) != bindings { controls.set_bindings(app.settings) }
     controls.capturing = if app.frame.capturing { .Some(app.frame.capture) } else { .None }
-    if sound { pump_audio(mut app, mut block) }
 
-    if engine.platform.Platform.is_visible() {
-      app.draw()
-      let fit = shared.fit_whole_steps(app.passes.canvas.size, scale.pixels)
-      if engine.platform.Platform.present(app.passes.canvas, fit, app.frame.picture.background) { presented += 1 }
+    let visible = engine.platform.Platform.is_visible()
+    if sound { engine.audio.Audio.set_output_active(app.audio, visible) }
+    if visible {
+      if !app.present() {
+        app.finish()
+        return stop_with(GAME_NAME, "The GPU cannot draw the picture.")
+      }
+      presented += 1
     } else {
       engine.platform.Platform.sleep_ms(HIDDEN_SLEEP_MS)
     }
@@ -132,11 +119,10 @@ priv fn crash(kind: Crash) -> i32 {
   }
 }
 
-pub fn start(options: Options) -> i32 needs { engine.platform.Platform, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn start(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
   if options.crash != .None { return crash(options.crash) }
   if options.record.is_empty() { return run(options) }
-  let assets = if options.assets.is_empty() { "assets" } else { options.assets.clone() }
-  match app_start(options, options.data, assets, 1) {
+  match app_start(options, options.data, 1, false) {
     .Ready(app) => if record(move app) { 0 } else { 1 }
     .Failed(message) => {
       std.sys.Stdio.eprintln(message)
