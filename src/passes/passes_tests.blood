@@ -63,3 +63,14 @@ test "standing sprites are drawn from the far ones to the near ones" {
   assert data[6] == 16.0 && data[7] > data[data.len() - 1]
   assert tilt_uniforms(picture, 4).len() == 24 + 12
 }
+
+test "a quad has six corners that go from its top to its foot" {
+  let picture = shared.Picture {}
+  picture.quad(shared.Quad { place: shared.vec2(8.0, 4.0), height: 24.0, across: shared.vec2(16.0, 0.0), down: shared.Vec2 {}, fall: 12.0, source: shared.Vec2 {}, extent: shared.vec2(16.0, 16.0), color: shared.WHITE })
+  let data: Vec<f32> = []
+  scenery_vertices(picture, mut data)
+  assert data.len() == VERTICES_PER_SPRITE * QUAD_FLOATS
+  assert data[0] == 8.0 && data[8] == 24.0
+  let third = 2 * QUAD_FLOATS
+  assert data[third] == 24.0 && data[third + 3] == 16.0 && data[third + 8] == 12.0
+}

@@ -56,7 +56,7 @@ All rooms are ready before the first one is shown.
 - The rooms are generated, not drawn by hand, and the world has three halls with fights and three roads.
 - There are eight kinds of enemies, mixed in each hall. A hall has a budget that grows with the loop, and `Kind.cost` is the price of each kind.
 - Enemies grow by `GROWTH_PERCENT` in each loop.
-- The menu item "Light and glow" turns off all shader effects. "2.5D camera" is an experiment: a tilted camera with walls, standing figures and a focus on the knight. It is off at the start.
+- The menu item "Light and glow" turns off all shader effects. "2.5D camera" is an experiment: a tilted camera with walls, standing figures, a focus on the knight, and castles behind each room that come from the seed. It is off at the start.
 - A run starts with at least 80 health. A test lets the bot play 200 runs: the middle one must end in loop 4 to 8.
 - After a death, a new run can start. The best loop is saved.
 - It has the menu, settings, German, replays and the bot of the template.

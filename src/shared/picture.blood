@@ -36,6 +36,20 @@ pub struct Sprite {
   pub color: Color
 }
 
+pub const MAX_QUADS: u64 = 2048
+
+@derive(Copy, Eq)
+pub struct Quad {
+  pub place: Vec2
+  pub height: f32
+  pub across: Vec2
+  pub down: Vec2
+  pub fall: f32
+  pub source: Vec2
+  pub extent: Vec2
+  pub color: Color
+}
+
 pub const MAX_LIGHTS: u64 = 24
 pub const MAX_WAVES: u64 = 6
 pub const EFFECT_ROWS: u64 = 11
@@ -94,6 +108,7 @@ pub struct Picture {
   pub layout: PictureLayout = PictureLayout {}
   pub background: Color = Color {}
   pub sprites: Vec<Sprite> = []
+  pub quads: Vec<Quad> = []
   pub effects: Effects = Effects {}
 }
 
@@ -112,12 +127,18 @@ pub fn Picture.clear(mut picture: Picture, layout: PictureLayout) {
   picture.layout = layout
   picture.background = Color {}
   picture.sprites.clear()
+  picture.quads.clear()
   picture.effects = Effects {}
 }
 
 pub fn Picture.sprite(mut picture: Picture, sprite: Sprite) {
   assert picture.sprites.len() < MAX_SPRITES
   picture.sprites.push(sprite)
+}
+
+pub fn Picture.quad(mut picture: Picture, quad: Quad) {
+  assert picture.quads.len() < MAX_QUADS
+  picture.quads.push(quad)
 }
 
 pub fn Picture.lay_ground(mut picture: Picture) { picture.effects.ground_sprites = picture.sprites.len() }

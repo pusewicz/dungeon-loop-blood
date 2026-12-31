@@ -391,7 +391,10 @@ pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput
     }
     .Play => {
       let moved = corner.add(shake(rules))
-      if settings.effects && settings.tilted { frame.picture.effects.camera = room_camera(rules, corner) }
+      if settings.effects && settings.tilted {
+        frame.picture.effects.camera = room_camera(rules, corner)
+        draw_scenery(rules, corner, scenery_light(rules), mut frame.picture)
+      }
       draw_room(rules, corner, moved, mut frame)
       draw_fighter(rules, rules.player, if is_edge(rules.player.cell) { corner } else { moved }, mut frame)
       frame.picture.stand(cell_place(corner, rules.player.position).y + TILE_EXTENT.y)

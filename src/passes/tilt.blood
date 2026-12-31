@@ -3,6 +3,7 @@ namespace passes
 const FOCUS_CLEAR: f32 = 16.0
 const FOCUS_RANGE: f32 = 52.0
 const FOCUS_BLUR: f32 = 2.6
+pub const QUAD_FLOATS: u64 = 9
 
 pub struct TiltPass {
   pub vertices: u64 = 0
@@ -10,6 +11,9 @@ pub struct TiltPass {
   pub stand: u64 = 0
   pub focus: u64 = 0
   pub data: Vec<f32> = []
+  pub scenery: u64 = 0
+  pub scenery_vertices: u64 = 0
+  pub scenery_data: Vec<f32> = []
 }
 
 pub fn TiltPass.init(mut pass: TiltPass) -> bool needs { engine.renderer.Gpu } {
@@ -23,14 +27,24 @@ pub fn TiltPass.init(mut pass: TiltPass) -> bool needs { engine.renderer.Gpu } {
     fragment: engine.renderer.Shader { code: stand_fragment_shader(), samplers: 3, uniform_buffers: 1 },
     attribute_floats: [2, 2, 4],
   })
+  let quad_floats = shared.MAX_QUADS * VERTICES_PER_SPRITE * QUAD_FLOATS
+  pass.scenery_data = Vec.with_capacity(quad_floats)
+  pass.scenery_vertices = engine.renderer.Gpu.stream_create(quad_floats)
+  pass.scenery = engine.renderer.Gpu.pipeline_create(engine.renderer.PipelineDesc {
+    vertex: engine.renderer.Shader { code: scenery_vertex_shader(), uniform_buffers: 1 },
+    fragment: engine.renderer.Shader { code: scenery_fragment_shader(), samplers: 1, uniform_buffers: 1 },
+    attribute_floats: [2, 2, 4, 1],
+  })
+  if pass.scenery == 0 || pass.scenery_vertices == 0 { return false }
   pass.vertices != 0 && pass.ground != 0 && pass.stand != 0 && pass.focus != 0
 }
 
 pub fn TiltPass.destroy(mut pass: TiltPass) needs { engine.renderer.Gpu } {
-  for pipeline in [pass.ground, pass.stand, pass.focus] {
+  for pipeline in [pass.ground, pass.stand, pass.focus, pass.scenery] {
     engine.renderer.Gpu.pipeline_release(pipeline)
   }
   engine.renderer.Gpu.stream_release(pass.vertices)
+  engine.renderer.Gpu.stream_release(pass.scenery_vertices)
   pass = TiltPass {}
 }
 
@@ -86,7 +100,32 @@ pub fn standing_vertices(picture: shared.Picture, mut data: Vec<f32>) {
   }
 }
 
+pub fn scenery_vertices(picture: shared.Picture, mut data: Vec<f32>) {
+  data.clear()
+  for quad in picture.quads {
+    for corner in CORNERS {
+      let place = quad.place.add(quad.across.scale(corner.x)).add(quad.down.scale(corner.y))
+      let texel = quad.source.add(quad.extent.multiply(corner))
+      for value in [place.x, place.y, texel.x, texel.y, quad.color.r, quad.color.g, quad.color.b, quad.color.a, quad.height - quad.fall * corner.y] {
+        data.push(value)
+      }
+    }
+  }
+}
+
+pub fn scenery_uniforms(picture: shared.Picture) -> [f32; 12] {
+  let canvas = picture.canvas()
+  let camera = picture.effects.camera
+  [
+    canvas.x, canvas.y, 0.0, 0.0,
+    camera.target.x, camera.target.y, camera.center.x, camera.center.y,
+    shared.CAMERA_LENS, shared.CAMERA_DISTANCE, shared.CAMERA_SIN, shared.CAMERA_COS,
+  ]
+}
+
 pub fn TiltPass.upload(mut pass: TiltPass, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
+  scenery_vertices(picture, mut pass.scenery_data)
+  if !pass.scenery_data.is_empty() && !engine.renderer.Gpu.stream_upload(pass.scenery_vertices, pass.scenery_data) { return false }
   standing_vertices(picture, mut pass.data)
   pass.data.is_empty() || engine.renderer.Gpu.stream_upload(pass.vertices, pass.data)
 }
@@ -101,10 +140,13 @@ pub struct TiltInput {
 
 pub fn TiltPass.draw(pass: TiltPass, screen: ScreenPass, output: u64, input: TiltInput, picture: shared.Picture, steps: i32) -> bool needs { engine.renderer.Gpu } {
   let canvas = picture.canvas()
-  engine.renderer.Gpu.push_vertex_uniform(0, [canvas.x, canvas.y])
   engine.renderer.Gpu.push_fragment_uniform(0, tilt_uniforms(picture, steps))
   if !engine.renderer.Gpu.pass_begin(output, picture.background, true) { return false }
   engine.renderer.Gpu.draw(pass.ground, screen.vertices, [input.ground, input.glow], screen.sampler, 0, SCREEN_VERTICES)
+  let quads = (picture.quads.len() * VERTICES_PER_SPRITE).to_u32()
+  engine.renderer.Gpu.push_vertex_uniform(0, scenery_uniforms(picture))
+  engine.renderer.Gpu.draw(pass.scenery, pass.scenery_vertices, [input.atlas], screen.sampler, 0, quads)
+  engine.renderer.Gpu.push_vertex_uniform(0, [canvas.x, canvas.y])
   let count = (picture.effects.feet.len() * VERTICES_PER_SPRITE).to_u32()
   engine.renderer.Gpu.draw(pass.stand, pass.vertices, [input.atlas, input.lit, input.glow], screen.sampler, 0, count)
   engine.renderer.Gpu.pass_end()

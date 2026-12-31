@@ -134,6 +134,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - The 2.5D camera (`Settings.tilted`) is `src/shared/camera.blood`, `src/passes/tilt.blood` and `tilt.slang`. The rules and the light stay flat. `ground.frag` traces the floor and the walls,
   `stand.frag` draws the sprites that stand, from far to near, and `focus.frag` blurs what is far from the knight in depth.
   The view draws the ground first, calls `Picture.lay_ground`, and then `Picture.stand` with the foot of each sprite. `Tilt` in `tilt.slang` and `tilt_uniforms` have the same order.
+- `src/view/scenery.blood` builds the castles and the land around a room as `Picture.quads`, from far to near. They are only pictures: the rules do not know them. Keep the road in the middle free.
 - `src/engine/renderer` is the service `Gpu`: textures, samplers, buffers, pipelines, passes and capture. `gpu.c` does it with SDL_GPU: Metal on macOS, Vulkan on Linux and Windows.
 - A shader is a Slang file in `src/passes/shaders`, `<name>.vert.slang` or `<name>.frag.slang`, with the entry `vertex_main` or `fragment_main`.
   Rake compiles it to MSL on macOS and to SPIR-V on the others, and `passes.<name>_vertex_shader()` gives the bytes.

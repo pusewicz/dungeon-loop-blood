@@ -17,7 +17,7 @@ float4 fragment_main(float4 position : SV_Position) : SV_Target0 {
   float2 canvas = position.xy / tilt.frame.z;
   if (!is_in_view(canvas)) return float4(tilt.back.rgb, 0.5);
   Hit hit = trace(canvas);
-  if (!is_on_ground(hit.place)) return float4(tilt.back.rgb * 0.5, focus_of(hit.depth));
+  if (!is_on_ground(hit.place)) return float4(tilt.back.rgb * lerp(1.0, 0.5, saturate((hit.depth - tilt.focus.x) / 140.0)), focus_of(hit.depth));
   float2 cell = tilt.world.xy + floor((hit.place - tilt.world.xy) / CELL) * CELL;
   float2 local = hit.place - cell;
   float3 color;

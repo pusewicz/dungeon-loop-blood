@@ -113,6 +113,9 @@ pub fn is_upright(piece: game.Piece) -> bool {
 
 pub fn used_tiles() -> Vec<u32> {
   let tiles = [SPARK_TILE, BONES_TILE]
+  for tile in scenery_tiles() {
+    tiles.push(tile)
+  }
   for tile in SMOKE_TILES {
     tiles.push(tile)
   }

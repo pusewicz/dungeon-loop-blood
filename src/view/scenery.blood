@@ -1,0 +1,262 @@
+namespace view
+
+const LEVEL_HEIGHT: f32 = 12.0
+const SCENERY_LEFT: i32 = -6
+const SCENERY_RIGHT: i32 = 17
+const SCENERY_TOP: i32 = -7
+const ROAD_FIRST: i32 = 4
+const ROAD_LAST: i32 = 6
+const CUT_OUT: f32 = 0.0
+const BLOCK: f32 = 1.0
+const GLOWING: f32 = 2.0
+const BRICK_TILE: u32 = 253
+const STONE_TILE: u32 = 251
+const WINDOW_TILE: u32 = 206
+const GATE_TILE: u32 = 250
+const ROOF_TILE: u32 = 288
+const FLAG_TILE: u32 = 970
+const ROAD_TILE: u32 = 289
+const SCENERY_TREES: [u32; 6] = [54, 102, 198, 54, 102, 246]
+const MARSH_TREES: [u32; 6] = [343, 53, 343, 198, 53, 295]
+const GRAVE_TREES: [u32; 6] = [295, 720, 295, 721, 343, 295]
+const GROUND_TILES: [u32; 4] = [245, 293, 289, 288]
+const WINDOW_LIGHT: shared.Color = shared.Color { r: 1.3, g: 0.85, b: 0.4 }
+
+@derive(Copy)
+priv struct Castle {
+  left: i32
+  right: i32
+  back: i32
+  wall: i32
+  tower: i32
+  keep: i32
+  is_ruin: bool
+  seed: u64
+}
+
+@derive(Copy)
+priv struct Site {
+  corner: shared.Vec2
+  light: shared.Color
+  time: u64
+}
+
+pub fn scenery_tiles() -> Vec<u32> {
+  let tiles = [BRICK_TILE, STONE_TILE, WINDOW_TILE, GATE_TILE, ROOF_TILE, FLAG_TILE]
+  for list in [SCENERY_TREES, MARSH_TREES, GRAVE_TREES] {
+    for tile in list {
+      tiles.push(tile)
+    }
+  }
+  for tile in GROUND_TILES {
+    tiles.push(tile)
+  }
+  tiles
+}
+
+priv fn castle_of(seed: u64, is_left: bool, biome: game.Biome) -> Castle {
+  let number = mix_number(seed, if is_left { 1 } else { 2 }, 71)
+  let width = 3 + (number % 3).to_i32()
+  let shift = ((number >> 8) % 2).to_i32()
+  let left = if is_left { ROAD_FIRST - 1 - shift - width } else { ROAD_LAST + 2 + shift }
+  let tower = 2 + ((number >> 12) % 2).to_i32()
+  Castle {
+    left,
+    right: left + width - 1,
+    back: -3 - ((number >> 16) % 2).to_i32(),
+    wall: tower - 1,
+    tower,
+    keep: tower + 1,
+    is_ruin: biome != .Forest && (number >> 24) % 2 == 0,
+    seed: number,
+  }
+}
+
+priv fn Castle.height(castle: Castle, x: i32, y: i32) -> i32 {
+  if x < castle.left || x > castle.right || y < castle.back || y > -1 { return 0 }
+  let across = x == castle.left || x == castle.right
+  let along = y == castle.back || y == -1
+  let height = if across && along { castle.tower } else if across || along { castle.wall } else { castle.keep }
+  if !castle.is_ruin { return height }
+  let lost = (mix_number(castle.seed, (x - SCENERY_LEFT).to_u64(), (y - SCENERY_TOP).to_u64()) % 3).to_i32()
+  shared.max_i32(height - lost, 0)
+}
+
+priv fn height_at(castles: [Castle; 2], x: i32, y: i32) -> i32 {
+  shared.max_i32(castles[0].height(x, y), castles[1].height(x, y))
+}
+
+priv fn shade(color: shared.Color, amount: f32, solid: f32) -> shared.Color {
+  shared.Color { r: color.r * amount, g: color.g * amount, b: color.b * amount, a: solid }
+}
+
+priv fn distance_light(y: i32) -> f32 { shared.clamp_f32(1.0 + (y + 1).to_f32() * 0.1, 0.35, 1.0) }
+
+priv fn draw_front(site: Site, x: i32, y: i32, level: i32, tile: u32, color: shared.Color, mut picture: shared.Picture) {
+  let foot = site.corner.add(shared.vec2(x.to_f32(), y.to_f32() + 1.0).multiply(TILE_EXTENT))
+  picture.quad(shared.Quad {
+    place: foot,
+    height: (level + 1).to_f32() * LEVEL_HEIGHT,
+    across: shared.vec2(TILE_EXTENT.x, 0.0),
+    down: shared.Vec2 {},
+    fall: LEVEL_HEIGHT,
+    source: tile_source(tile),
+    extent: TILE_EXTENT,
+    color,
+  })
+}
+
+priv fn draw_facing(site: Site, x: i32, y: i32, base: f32, tile: u32, color: shared.Color, mut picture: shared.Picture) {
+  let foot = site.corner.add(shared.vec2(x.to_f32(), y.to_f32() + 1.0).multiply(TILE_EXTENT))
+  let rise = TILE_EXTENT.y * shared.CAMERA_COS
+  let lean = shared.vec2(0.0, TILE_EXTENT.y * shared.CAMERA_SIN)
+  picture.quad(shared.Quad {
+    place: foot.subtract(lean),
+    height: base + rise,
+    across: shared.vec2(TILE_EXTENT.x, 0.0),
+    down: lean,
+    fall: rise,
+    source: tile_source(tile),
+    extent: TILE_EXTENT,
+    color,
+  })
+}
+
+priv fn draw_side(site: Site, x: i32, y: i32, level: i32, color: shared.Color, mut picture: shared.Picture) {
+  let is_left = x < ROAD_FIRST
+  let edge = if is_left { x + 1 } else { x }
+  let start = if is_left { y + 1 } else { y }
+  let way = if is_left { 0.0 - TILE_EXTENT.y } else { TILE_EXTENT.y }
+  picture.quad(shared.Quad {
+    place: site.corner.add(shared.vec2(edge.to_f32(), start.to_f32()).multiply(TILE_EXTENT)),
+    height: (level + 1).to_f32() * LEVEL_HEIGHT,
+    across: shared.vec2(0.0, way),
+    down: shared.Vec2 {},
+    fall: LEVEL_HEIGHT,
+    source: tile_source(BRICK_TILE),
+    extent: TILE_EXTENT,
+    color,
+  })
+}
+
+priv fn draw_flat(site: Site, x: i32, y: i32, height: f32, tile: u32, color: shared.Color, mut picture: shared.Picture) {
+  picture.quad(shared.Quad {
+    place: site.corner.add(shared.vec2(x.to_f32(), y.to_f32()).multiply(TILE_EXTENT)),
+    height,
+    across: shared.vec2(TILE_EXTENT.x, 0.0),
+    down: shared.vec2(0.0, TILE_EXTENT.y),
+    fall: 0.0,
+    source: tile_source(tile),
+    extent: TILE_EXTENT,
+    color,
+  })
+}
+
+priv fn draw_merlons(site: Site, x: i32, edge: i32, height: f32, color: shared.Color, mut picture: shared.Picture) {
+  for index in 0..2u64 {
+    let place = site.corner.add(shared.vec2(x.to_f32(), edge.to_f32()).multiply(TILE_EXTENT)).add(shared.vec2(1.0 + index.to_f32() * 8.0, 0.0))
+    picture.quad(shared.Quad {
+      place,
+      height: height + 5.0,
+      across: shared.vec2(5.0, 0.0),
+      down: shared.Vec2 {},
+      fall: 5.0,
+      source: tile_source(BRICK_TILE).add(shared.vec2(1.0, 1.0)),
+      extent: shared.vec2(5.0, 5.0),
+      color,
+    })
+  }
+}
+
+priv fn draw_window(site: Site, x: i32, y: i32, level: i32, flicker: f32, mut picture: shared.Picture) {
+  let foot = site.corner.add(shared.vec2(x.to_f32(), y.to_f32() + 1.0).multiply(TILE_EXTENT))
+  picture.quad(shared.Quad {
+    place: foot.add(shared.vec2(5.0, 0.1)),
+    height: level.to_f32() * LEVEL_HEIGHT + 9.0,
+    across: shared.vec2(6.0, 0.0),
+    down: shared.Vec2 {},
+    fall: 6.0,
+    source: SOLID_SOURCE,
+    extent: shared.vec2(0.5, 0.5),
+    color: shade(WINDOW_LIGHT, flicker * site.light.a, GLOWING),
+  })
+}
+
+priv fn front_tile(castle_seed: u64, x: i32, y: i32, level: i32, height: i32) -> u32 {
+  let number = mix_number(castle_seed, (x - SCENERY_LEFT).to_u64() * 32 + (y - SCENERY_TOP).to_u64(), level.to_u64())
+  if level == 0 && height < 3 && number % 4 == 0 { return GATE_TILE }
+  if level > 0 && number % 5 < 2 { return WINDOW_TILE }
+  if number % 5 == 4 { STONE_TILE } else { BRICK_TILE }
+}
+
+priv fn draw_block(site: Site, castles: [Castle; 2], seed: u64, x: i32, y: i32, mut picture: shared.Picture) {
+  let height = height_at(castles, x, y)
+  let far = distance_light(y)
+  let top = height.to_f32() * LEVEL_HEIGHT
+  if height_at(castles, x, y - 1) < height { draw_merlons(site, x, y, top, shade(site.light, 0.55 * far, BLOCK), mut picture) }
+  let inner = height_at(castles, if x < ROAD_FIRST { x + 1 } else { x - 1 }, y)
+  for level in inner..shared.max_i32(height, inner) {
+    draw_side(site, x, y, level, shade(site.light, 0.5 * far, BLOCK), mut picture)
+  }
+  draw_flat(site, x, y, top, ROOF_TILE, shade(site.light, 0.7 * far, BLOCK), mut picture)
+  let front = height_at(castles, x, y + 1)
+  if front < height { draw_merlons(site, x, y + 1, top, shade(site.light, 1.05 * far, BLOCK), mut picture) }
+  for level in front..shared.max_i32(height, front) {
+    let tile = front_tile(seed, x, y, level, height)
+    let rise = 0.75 + 0.1 * level.to_f32()
+    draw_front(site, x, y, level, tile, shade(site.light, rise * far, BLOCK), mut picture)
+    let number = mix_number(seed, (x + 40).to_u64(), level.to_u64())
+    if tile == WINDOW_TILE && number % 4 != 0 {
+      draw_window(site, x, y, level, 0.85 + 0.15 * shared.real_sin((site.time % 6283).to_f32() * 0.1 + (number % 7).to_f32()), mut picture)
+    }
+  }
+  if height >= 3 && mix_number(seed, (x + 40).to_u64(), 99) % 2 == 0 {
+    draw_facing(site, x, y, top, FLAG_TILE, shade(site.light, 1.2 * far, CUT_OUT), mut picture)
+  }
+}
+
+priv fn draw_wild(site: Site, biome: game.Biome, seed: u64, x: i32, y: i32, mut picture: shared.Picture) {
+  let number = mix_number(seed, (x - SCENERY_LEFT).to_u64(), (y - SCENERY_TOP).to_u64())
+  let color = shade(site.light, 0.6 * distance_light(shared.min_i32(y, -1)), CUT_OUT)
+  let is_road = x >= ROAD_FIRST && x <= ROAD_LAST && y < 0
+  if is_road {
+    if x == ROAD_FIRST + 1 { draw_flat(site, x, y, 0.0, ROAD_TILE, color, mut picture) }
+    return
+  }
+  let kind = (number >> 8) % 6
+  if number % 10 < 6 {
+    let tile = match biome {
+      .Forest => SCENERY_TREES[kind]
+      .Marsh => MARSH_TREES[kind]
+      .Graveyard => GRAVE_TREES[kind]
+    }
+    draw_facing(site, x, y, 0.0, tile, color, mut picture)
+  } else if number % 10 < 9 {
+    draw_flat(site, x, y, 0.0, GROUND_TILES[kind % 4], color, mut picture)
+  }
+}
+
+priv fn scenery_columns() -> Vec<i32> {
+  let columns: Vec<i32> = []
+  for x in SCENERY_LEFT..ROAD_FIRST + 1 {
+    columns.push(x)
+  }
+  for step in 0..SCENERY_RIGHT - ROAD_FIRST {
+    columns.push(SCENERY_RIGHT - step)
+  }
+  columns
+}
+
+pub fn draw_scenery(rules: game.State, corner: shared.Vec2, light: shared.Color, mut picture: shared.Picture) {
+  let level = rules.rooms[rules.room].level
+  let seed = mix_number(rules.seed, rules.room, 5)
+  let castles = [castle_of(seed, true, level.biome), castle_of(seed, false, level.biome)]
+  let site = Site { corner, light, time: rules.tick }
+  let columns = scenery_columns()
+  for y in SCENERY_TOP..game.ROOM_CELLS {
+    for x in columns {
+      if y >= 0 && x >= 0 && x < game.ROOM_CELLS { continue }
+      if height_at(castles, x, y) > 0 { draw_block(site, castles, seed, x, y, mut picture) } else { draw_wild(site, level.biome, seed, x, y, mut picture) }
+    }
+  }
+}

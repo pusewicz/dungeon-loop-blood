@@ -12,6 +12,7 @@ const HURT_TICKS: u64 = 7
 const BURST_TICKS: u64 = 20
 const BOLT_TICKS: u64 = 12
 const CAMERA_FOLLOW: f32 = 0.6
+const CAMERA_LOWER: f32 = 12.0
 const IRIS_TICKS: f32 = 26.0
 const IRIS_RADIUS: f32 = 210.0
 const SHARDS: i32 = 4
@@ -114,10 +115,17 @@ priv fn death_part(rules: game.State) -> f32 {
   part
 }
 
+pub fn scenery_light(rules: game.State) -> shared.Color {
+  let mood = MOODS[(rules.loop_number() - 1).to_u64() % MOODS.len()]
+  let opened = shared.clamp_f32((rules.tick - rules.entered).to_f32() / IRIS_TICKS, 0.0, 1.0)
+  let left = opened * opened * (1.0 - 0.7 * death_part(rules))
+  shared.Color { r: mood.shadow.r * left, g: mood.shadow.g * left, b: mood.shadow.b * left, a: left }
+}
+
 pub fn room_camera(rules: game.State, corner: shared.Vec2) -> shared.Camera {
   let center = corner.add(shared.vec2(PANEL_LEFT, PANEL_LEFT).divide(2.0))
   let player = cell_middle(corner, rules.player.position)
-  let camera = shared.Camera { enabled: true, target: center.mix(player, CAMERA_FOLLOW), center }
+  let camera = shared.Camera { enabled: true, target: center.mix(player, CAMERA_FOLLOW), center: center.add(shared.vec2(0.0, CAMERA_LOWER)) }
   camera.focus = camera.depth(player)
   camera
 }
