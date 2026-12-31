@@ -17,19 +17,25 @@ SHADER_STAGES = {
   ".vert" => ["vertex", %w[-stage vertex -entry vertex_main]],
   ".frag" => ["fragment", %w[-stage fragment -entry fragment_main]]
 }.freeze
-SHADER_TARGET = HOST_OS == :macos ? ["msl", %w[-target metal]] : ["spv", %w[-target spirv -profile spirv_1_3]]
+SHADER_TARGETS = {
+  "msl" => %w[-target metal],
+  "spv" => %w[-target spirv -profile spirv_1_3]
+}.freeze
+SHADER_EXTENSION = HOST_OS == :macos ? "msl" : "spv"
 SHADER_FLAGS = %w[-fvk-use-entrypoint-name -matrix-layout-column-major -warnings-as-errors all].freeze
 
 def compile_shader(source)
-  extension, target = SHADER_TARGET
-  output = source.pathmap("#{GENERATED_DIR}/%n.#{extension}")
   stage = SHADER_STAGES.fetch(source.pathmap("%n").pathmap("%x")).last
-  unless uptodate?(output, [source])
+  needed = [*SHADER_SOURCES, *FileList["#{SHADER_SOURCE_DIR}/*.slang"], SLANG_COMPILER, "rakelib/shaders.rake"].uniq
+  SHADER_TARGETS.each do |extension, target|
+    output = source.pathmap("#{GENERATED_DIR}/%n.#{extension}")
+    next if uptodate?(output, needed)
+
     abort "The shader compiler is missing. Run `rake setup`" unless File.exist?(SLANG_COMPILER)
     mkdir_p GENERATED_DIR, verbose: false
     sh SLANG_COMPILER, source, "-o", output, *stage, *target, *SHADER_FLAGS
   end
-  output
+  source.pathmap("#{GENERATED_DIR}/%n.#{SHADER_EXTENSION}")
 end
 
 def shader_procedure(source)

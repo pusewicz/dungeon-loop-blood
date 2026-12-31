@@ -17,8 +17,7 @@ end
 
 LIBRARY_EXTENSIONS = { macos: "dylib", linux: "so", windows: "dll" }.freeze
 MODULE_LIBRARY = "#{HOST_BUILD_DIR}/dev/module.#{LIBRARY_EXTENSIONS.fetch(HOST_OS)}".freeze
-MODULE_SOURCES = FileList["src/{shared,game,view,module}/**/*.blood", "assets/atlas.png", "assets/sounds/*.wav"]
-                 .exclude("src/view/embedded.blood")
+SYSTEM_LIBRARY_PATHS = ["/usr/lib/", "/System/Library/"].freeze
 WATCH_INTERVAL_SECONDS = 0.3
 
 def require_setup
@@ -32,6 +31,7 @@ def build_release
   blood "build", "app.main", "--release", "--symbols", "-o", symbols_binary(:release)
   strip_binary symbols_binary(:release), binary
   embed_windows_manifest binary if HOST_OS == :windows
+  check_linked_libraries binary if HOST_OS == :macos
 end
 
 def build_dev_host
@@ -48,8 +48,21 @@ def build_module
   File.rename following, MODULE_LIBRARY
 end
 
+def check_linked_libraries(binary)
+  output, status = Open3.capture2("otool", "-L", binary)
+  abort "otool failed for #{binary}" unless status.success?
+  libraries = output.scan(/^\t(.+) \(compatibility/).flatten
+  abort "otool shows no libraries of #{binary}" if libraries.empty?
+  outside = libraries.reject { |path| path.start_with?(*SYSTEM_LIBRARY_PATHS) }
+  abort "#{binary} uses libraries that other computers do not have:\n  #{outside.join("\n  ")}" if outside.any?
+end
+
 def module_stamp
-  MODULE_SOURCES.resolve.map { |path| [path, File.mtime(path)] }
+  Dir["src/{shared,game,view,module}/**/*.blood", "assets/**/*"].reject { |path| path == EMBEDDED_ASSETS }.sort.filter_map do |path|
+    [path, File.mtime(path)] if File.file?(path)
+  rescue Errno::ENOENT
+    nil
+  end
 end
 
 def run_with_hot_reload(*command)

@@ -18,8 +18,22 @@ LAYER_DEPS = {
   "src/engine/codec" => %w[shared image],
   "src/engine/platform" => %w[shared],
   "src/engine/renderer" => %w[shared],
-  "src/engine/sdl" => %w[shared engine.platform engine.audio engine.renderer]
+  "src/engine/sdl" => %w[shared engine.platform engine.audio engine.renderer],
+  "src/tools" => %w[shared module engine.platform host],
+  "src/app" => %w[shared module host engine.platform engine.audio engine.renderer engine.sdl]
 }.freeze
+
+def layer_faults(root = ".")
+  faults = LAYER_DEPS.filter_map do |directory, permitted|
+    extra = manifest_deps("#{root}/#{directory}") - permitted
+    "#{directory}/package.blood must not use #{extra.join(", ")}" if extra.any?
+  end
+  faults += PURE_PACKAGES.reject { |directory| File.read("#{root}/#{directory}/package.blood").match?(/^\s*caps: \[\]$/) }
+                         .map { |directory| "#{directory}/package.blood must have `caps: []`" }
+  faults + FileList["#{root}/src/host/*.blood"].exclude("#{root}/src/host/*_tests.blood")
+                                               .select { |path| File.read(path).match?(/\bmodule\./) }
+                                               .map { |path| "#{path.delete_prefix("#{root}/")} must use `shared.Api`, not the module" }
+end
 
 def manifest_deps(directory)
   File.read("#{directory}/package.blood").scan(/Dep \{ name: "([^"]+)"/).flatten
@@ -52,14 +66,7 @@ namespace :lint do
 
   desc "Fail if a package may use more packages or more of the system than its layer permits"
   task :layers do
-    faults = LAYER_DEPS.filter_map do |directory, permitted|
-      extra = manifest_deps(directory) - permitted
-      "#{directory}/package.blood must not use #{extra.join(", ")}" if extra.any?
-    end
-    faults += PURE_PACKAGES.reject { |directory| File.read("#{directory}/package.blood").match?(/^\s*caps: \[\]$/) }
-                           .map { |directory| "#{directory}/package.blood must have `caps: []`" }
-    faults += FileList["src/host/*.blood"].exclude("src/host/*_tests.blood").select { |path| File.read(path).match?(/\bmodule\./) }
-                                          .map { |path| "#{path} must use `shared.Api`, not the module" }
+    faults = layer_faults
     abort faults.join("\n") if faults.any?
   end
 

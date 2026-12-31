@@ -6,7 +6,7 @@ MINIAUDIO_URL = "https://github.com/mackron/miniaudio/archive/refs/tags/#{MINIAU
 MINIAUDIO_SOURCE_DIR = "#{TOOLS_DIR}/miniaudio-#{MINIAUDIO_VERSION}-source".freeze
 
 namespace :miniaudio do
-  desc "Download the pinned miniaudio #{MINIAUDIO_VERSION}; Ninja compiles it with the game"
+  desc "Download the pinned miniaudio #{MINIAUDIO_VERSION}; Blood compiles it with src/engine/sdl"
   task :install do
     install_archive MINIAUDIO_URL, MINIAUDIO_CHECKSUM, MINIAUDIO_SOURCE_DIR, "--strip-components=1"
   end

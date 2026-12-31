@@ -1,8 +1,9 @@
 namespace tools
 
-const BOT_LIMIT_TICKS: u64 = module.TICKS_PER_SECOND * 600
-const SPEED_TICKS: u64 = 100000
-const SPEED_FRAMES: u64 = 2000
+const BOT_LIMIT_TICKS: u64 = module.TICKS_PER_SECOND * 300
+const SPEED_SAMPLES: u64 = 5000
+const SPEED_TICKS_PER_SAMPLE: u64 = 10
+const SAMPLE_SEED: u64 = 7
 
 priv fn written(text: str) -> bool needs { std.sys.Stdio } {
   try {
@@ -43,52 +44,73 @@ pub fn play(seed: u64) -> Played {
 
 priv fn playtest(count: u64) -> u8 needs { std.sys.Stdio } {
   let hash = shared.HASH_SEED
-  let ticks: u64 = 0
+  let finished: u64 = 0
+  let longest: u64 = 0
   for seed in 1..count + 1 {
     let played = play(seed)
-    if !played.valid {
-      std.sys.Stdio.eprintln("playtest: seed $seed has a wrong state at tick ${played.ticks}")
-      return 1
-    }
-    if !played.finished {
-      std.sys.Stdio.eprintln("playtest: the bot does not finish seed $seed")
-      return 1
-    }
     hash = shared.hash_number(hash, played.hash)
-    ticks += played.ticks
+    if !played.valid {
+      say("Seed $seed has a wrong state at tick ${played.ticks}")
+    } else if !played.finished {
+      say("Seed $seed: the bot did not finish")
+    } else {
+      finished += 1
+      if played.ticks > longest { longest = played.ticks }
+    }
   }
-  say("playtest: $count seeds, $ticks ticks, states ${shared.hex(hash)}")
-  0
+  let seconds = longest / module.TICKS_PER_SECOND
+  let tenths = longest % module.TICKS_PER_SECOND * 10 / module.TICKS_PER_SECOND
+  say("The bot finished $finished of $count games. The longest game took $seconds.$tenths s. states ${shared.hex(hash)}")
+  if finished == count { 0 } else { 1 }
+}
+
+priv fn report(name: str, mut times: Vec<u64>) needs { std.sys.Stdio } {
+  times.sort()
+  let middle = times[SPEED_SAMPLES / 2]
+  let slow = times[SPEED_SAMPLES - SPEED_SAMPLES / 100]
+  say("$name $middle $slow")
 }
 
 priv fn speed() -> u8 needs { std.sys.Stdio } {
-  let game = module.Module.new(7)
-  let start = std.perf.now_ns()
-  for _ in 0..SPEED_TICKS {
-    let input = game.bot()
-    game.step(input)
-  }
-  let rules = (std.perf.now_ns() - start) / SPEED_TICKS
-
-  let layout = shared.picture_layout(shared.Int2 { x: 1280, y: 720 }, shared.PICTURE_KIND)
+  let seed: u64 = 1
+  let game = module.Module.new(seed)
+  let layout = shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND)
   let settings = shared.Settings {}
   let frame = shared.Frame {}
   let view_input = shared.ViewInput { seconds: 1.0 / 60.0, tick_fraction: 1.0 }
-  start = std.perf.now_ns()
-  for _ in 0..SPEED_FRAMES {
-    let input = game.bot()
-    game.step(input)
+  let rules_times: Vec<u64> = Vec.with_capacity(SPEED_SAMPLES)
+  let frame_times: Vec<u64> = Vec.with_capacity(SPEED_SAMPLES)
+  for _ in 0..SPEED_SAMPLES {
+    if game.status().bot_finished {
+      seed += 1
+      game = module.Module.new(seed)
+    }
+    let start = std.perf.now_ns()
+    for _ in 0..SPEED_TICKS_PER_SAMPLE {
+      let input = game.bot()
+      game.step(input)
+    }
+    let middle = std.perf.now_ns()
     frame.clear(layout)
     game.update_view(view_input, mut settings, mut frame)
+    rules_times.push((middle - start) / SPEED_TICKS_PER_SAMPLE)
+    frame_times.push(std.perf.now_ns() - middle)
   }
-  let frame_ns = (std.perf.now_ns() - start) / SPEED_FRAMES
-  say("rules_ns $rules")
-  say("frame_ns $frame_ns")
+  report("rules", mut rules_times)
+  report("frame", mut frame_times)
   0
 }
 
-priv fn save_sample(path: str) -> u8 needs { std.sys.Fs } {
-  let game = module.Module.new(7)
+priv fn save_sample(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+  if std.sys.Fs.exists(path) ?? false {
+    say("$path exists already. A released sample must not change")
+    return 0
+  }
+  let game = module.Module.new(SAMPLE_SEED)
+  while game.status().save_revision == 0 && game.status().tick < BOT_LIMIT_TICKS {
+    let input = game.bot()
+    game.step(input)
+  }
   let bytes = host.save_file_encode(module.SAVE_VERSION, game.save())
   let written = try {
     std.sys.Fs.write(path, bytes)?
@@ -96,7 +118,9 @@ priv fn save_sample(path: str) -> u8 needs { std.sys.Fs } {
   } catch {
     std.sys.IoError { .. } => false
   }
-  if written { 0 } else { 1 }
+  if !written { return 1 }
+  say(path)
+  0
 }
 
 pub fn save_check(folder: str) -> Vec<str> needs { std.sys.Fs } {
@@ -111,7 +135,7 @@ pub fn save_check(folder: str) -> Vec<str> needs { std.sys.Fs } {
       problems.push("$name is damaged")
       continue
     }
-    let game = module.Module.new(7)
+    let game = module.Module.new(SAMPLE_SEED)
     if save.version != version || !game.load(save.version, save.data) {
       problems.push("$name does not load: `Save` changed after this sample")
       continue

@@ -16,10 +16,10 @@ desc "Measure the rules and the building of a frame, and warn above the limits i
 task speed: "build:tools" do
   output, status = Open3.capture2(TOOLS_BINARY, "speed")
   abort "The measurement failed" unless status.success?
-  SPEED_LIMITS.each do |name, limit|
-    milliseconds = output[/^#{name}_ns (\d+)/, 1].to_i / 1_000_000.0
-    note = milliseconds > limit ? "  WARNING: above #{limit} ms" : ""
-    puts "#{name.to_s.ljust(6)} #{format("%.6f", milliseconds).rjust(10)} ms#{note}"
+  output.scan(/^(\w+) (\d+) (\d+)$/).each do |name, middle, slow|
+    limit = SPEED_LIMITS.fetch(name)
+    puts "#{name}: #{middle.to_i / 1000.0} us, slowest 1 % above #{slow.to_i / 1000.0} us, limit #{limit} us"
+    warn "WARNING: #{name} is slower than its limit" if middle.to_i / 1000.0 > limit
   end
 end
 

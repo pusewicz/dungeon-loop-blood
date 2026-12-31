@@ -19,6 +19,10 @@ HOST_MACHINE = "#{HOST_OS}-#{HOST_CPU}".freeze
 HOST_PLATFORM = ENV.fetch("HOST_PLATFORM", HOST_MACHINE).freeze
 EXECUTABLE_SUFFIX = HOST_OS == :windows ? ".exe" : ""
 
+%w[CPATH C_INCLUDE_PATH LIBRARY_PATH].each { |name| ENV.delete(name) }
+ENV["ASAN_OPTIONS"]  ||= "detect_stack_use_after_return=1:strict_string_checks=1"
+ENV["UBSAN_OPTIONS"] ||= "print_stacktrace=1"
+
 BUILD_DIR = "build"
 HOST_BUILD_DIR = "#{BUILD_DIR}/#{HOST_PLATFORM}".freeze
 TOOLS_DIR = ENV.fetch("TOOLS_DIR", ".tools")

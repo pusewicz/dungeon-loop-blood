@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-MARKED_SOURCES = FileList["game.rb", "{src,assets}/**/*.{blood,rb,c}"].exclude("src/engine/sdl/vendor/**/*")
+MARKED_SOURCES = FileList["game.rb", "{src,assets}/**/*.{blood,rb,c,slang}"].exclude("src/engine/sdl/vendor/**/*")
 GAME_MARK = %r{\A\s*(?://|#)\s*GAME:\s*(.*)}
 
 EXAMPLE_NAMES = { id: "game", name: "Game", window_title: "Game", bundle_id: "com.example.game" }.freeze
@@ -12,7 +12,7 @@ end
 
 def tool_gaps
   gaps = [blood_gap].compact
-  gaps << "Run `rake setup`: the static SDL is missing" unless sdl_installed?
+  gaps << "Run `rake setup`: SDL, miniaudio or slangc is missing" unless sdl_installed?
   gaps << "Run `rake hooks:install`: the commit hook is not active" if git_output("config", "--get", "core.hooksPath") != HOOKS_PATH
   gaps
 end

@@ -4,6 +4,9 @@
 /src/engine/sdl/vendor/
 .DS_Store
 /.claude/settings.local.json
+/.bundle/
+/.cache/
+/.ruby-lsp/
 /src/host/commit.blood
 /src/view/embedded.blood
 /src/passes/embedded.blood
