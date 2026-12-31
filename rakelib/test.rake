@@ -210,7 +210,8 @@ end
 
 desc "Run all checks before a release: doctor, lint, tests with sanitizers, references"
 task :check do
-  %w[doctor lint lint:ruby test test:layouts test:layers test:asan test:ubsan test:tsan test:release test:private playtest reference:check].each do |name|
+  %w[doctor lint lint:ruby test test:layouts test:layers test:asan test:ubsan test:tsan test:release test:private playtest
+     reference:check].each do |name|
     puts "== #{name}"
     Rake::Task[name].invoke
   end
