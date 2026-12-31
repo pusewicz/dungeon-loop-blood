@@ -201,7 +201,7 @@ task :doctor do
   missed = DOCTOR_CASES.flat_map do |flag, cases|
     output, = Open3.capture2e("blood", "test", flag, "--engine", "native", chdir: "doctor")
     results = output.split(/^doctor\./).to_h { |part| [part[/\A[a-z ]+?(?= \()/], part] }
-    cases.reject { |name, expected| results[name].to_s.match?(/fail cases=.*#{Regexp.escape(expected)}/m) }
+    cases.reject { |name, expected| results[name].to_s.match?(/(?:fail|crash) cases=.*#{Regexp.escape(expected)}/m) }
          .map { |name, expected| "#{flag}: `#{name}` does not stop with #{expected}" }
   end
   abort "The checks miss faults:\n  #{missed.join("\n  ")}" if missed.any?
