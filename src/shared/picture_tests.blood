@@ -1,0 +1,65 @@
+namespace shared
+
+priv fn enlarged(factor: i32, extra: i32) -> Int2 { Int2 { x: CANVAS_SMALLEST.x * factor + extra, y: CANVAS_SMALLEST.y * factor + extra } }
+
+test "both kinds of picture have room for the smallest canvas" {
+  for kind in [PictureKind.Fixed, .Window] {
+    assert picture_layout(CANVAS_SMALLEST, kind) == PictureLayout { pixels: CANVAS_SMALLEST, canvas: CANVAS_SMALLEST, scale: 1 }
+    for output in [Int2 {}, Int2 { x: 1, y: 5000 }, enlarged(3, 7), Int2 { x: 1000, y: 900 }, Int2 { x: 3840, y: 2160 }] {
+      let layout = picture_layout(output, kind)
+      assert layout.canvas.x >= CANVAS_SMALLEST.x && layout.canvas.y >= CANVAS_SMALLEST.y
+      assert layout.canvas.x == layout.pixels.x / layout.scale
+      assert layout.canvas.y == layout.pixels.y / layout.scale
+    }
+  }
+  assert picture_layout(enlarged(4, 0), .Fixed).pixels == CANVAS_SMALLEST
+  assert picture_layout(enlarged(4, 0), .Window).pixels == enlarged(4, 0)
+  assert picture_layout(enlarged(4, 0), .Window).scale == 4
+}
+
+priv fn int2(x: i32, y: i32) -> Int2 { Int2 { x, y } }
+
+test "the picture grows in whole steps" {
+  let size = int2(320, 180)
+  assert fit_whole_steps(size, int2(1280, 720)) == Fit { source: int2(0, 0), source_size: size, output: int2(0, 0), output_size: int2(1280, 720) }
+  assert fit_whole_steps(size, int2(1280, 800)) == Fit { source: int2(0, 0), source_size: size, output: int2(0, 40), output_size: int2(1280, 720) }
+  assert fit_whole_steps(size, int2(1000, 900)) == Fit { source: int2(0, 0), source_size: size, output: int2(20, 180), output_size: int2(960, 540) }
+  assert fit_whole_steps(size, int2(300, 170)) == Fit { source: int2(10, 5), source_size: int2(300, 170), output: int2(0, 0), output_size: int2(300, 170) }
+}
+
+priv fn lands(point: Vec2, density: f32, output: Int2, layout: PictureLayout, canvas: Vec2, inside: bool) -> bool {
+  let result = window_to_canvas(point, density, output, layout)
+  (result.position.x - canvas.x).abs() < 0.001 && (result.position.y - canvas.y).abs() < 0.001 && result.inside == inside
+}
+
+test "a window position becomes a canvas position" {
+  let fixed = PictureLayout { pixels: int2(320, 180), canvas: int2(320, 180), scale: 1 }
+  let window = PictureLayout { pixels: int2(1000, 700), canvas: int2(333, 233), scale: 3 }
+  assert lands(vec2(640.0, 360.0), 1.0, int2(1280, 720), fixed, vec2(160.0, 90.0), true)
+  assert lands(vec2(640.0, 360.0), 2.0, int2(2560, 1440), fixed, vec2(160.0, 90.0), true)
+  assert lands(vec2(427.0, 240.0), 1.5, int2(1281, 720), fixed, vec2(160.125, 90.0), true)
+  assert lands(vec2(0.0, 0.0), 1.0, int2(1280, 800), fixed, vec2(0.0, -10.0), false)
+  assert lands(vec2(0.0, 40.0), 1.0, int2(1280, 800), fixed, vec2(0.0, 0.0), true)
+  assert lands(vec2(0.0, 20.0), 2.0, int2(2560, 1600), fixed, vec2(0.0, -5.0), false)
+  assert lands(vec2(1279.0, 759.0), 1.0, int2(1280, 800), fixed, vec2(319.75, 179.75), true)
+  assert lands(vec2(1280.0, 760.0), 1.0, int2(1280, 800), fixed, vec2(320.0, 180.0), false)
+  assert lands(vec2(0.0, 0.0), 1.0, int2(300, 170), fixed, vec2(10.0, 5.0), true)
+  assert lands(vec2(500.0, 350.0), 2.0, int2(1000, 700), window, vec2(1000.0 / 3.0, 700.0 / 3.0), false)
+  assert lands(vec2(250.0, 175.0), 2.0, int2(1000, 700), window, vec2(500.0 / 3.0, 350.0 / 3.0), true)
+}
+
+test "frame requests are kept until the next clear" {
+  let frame = Frame {}
+  frame.picture.sprite(Sprite { position: Vec2 {}, size: vec2(1.0, 1.0), source: Vec2 {}, extent: Vec2 {}, color: WHITE })
+  frame.sound(SoundRequest { sound: 3, group: .Effects })
+  frame.loop_sound(7, SoundRequest { sound: 2, group: .Music, gain: 0.5 })
+  frame.paused = true
+  frame.quit = true
+  frame.capturing = true
+  assert frame.picture.sprites.len() == 1 && frame.sounds.len() == 1 && frame.loops.len() == 1
+  assert frame.sounds[0] == SoundRequest { sound: 3, group: .Effects, gain: 1.0, pan: 0.0, pitch: 1.0 }
+  assert frame.loops[0] == LoopRequest { id: 7, request: SoundRequest { sound: 2, group: .Music, gain: 0.5, pan: 0.0, pitch: 1.0 } }
+  frame.clear(PictureLayout { scale: 1 })
+  assert frame.picture.sprites.len() == 0 && frame.sounds.len() == 0 && frame.loops.len() == 0
+  assert !frame.paused && !frame.quit && !frame.capturing
+}

@@ -219,3 +219,74 @@ test "a file that is no sound is refused" {
     engine.audio.Audio.destroy(audio)
   }
 }
+
+extern service AudioTestShim {
+  fn stop_voices(audio: u64) = "ga_test_stop_voices"
+  fn decode(file: [u8], mut output: [f32]) -> u64 = "ga_test_decode"
+  fn played_frames(audio: u64) -> u64 = "ga_test_played_frames"
+  fn dummy_driver() -> i32 = "ga_test_dummy_driver"
+}
+
+test "a used voice leaves nothing" {
+  provide { AudioShim, AudioLive, AudioTestShim } {
+    let fresh = fixture(900, 0.1, 1)
+    let used = fixture(900, 0.1, 1)
+    let full = request(0, .Effects, 1.0, 0.0, 1.0)
+    for _ in 0..1000 {
+      play(used, request(0, .Effects, 4.0, 1.0, 1.7))
+      let _ = render(used, 37)
+    }
+    AudioTestShim.stop_voices(used)
+    play(used, full)
+    play(fresh, full)
+    let first = render(used, 1000)
+    let second = render(fresh, 1000)
+    assert !is_silent(first)
+    assert first == second
+    engine.audio.Audio.destroy(fresh)
+    engine.audio.Audio.destroy(used)
+  }
+}
+
+test "the decoder makes stereo samples" {
+  provide { AudioTestShim } {
+    let wave: Vec<u8> = []
+    wave.append_copy(b"RIFF")
+    put_u32(mut wave, 0x28)
+    wave.append_copy(b"WAVEfmt ")
+    put_u32(mut wave, 16)
+    put_u16(mut wave, 1)
+    put_u16(mut wave, 1)
+    put_u32(mut wave, 48000)
+    put_u32(mut wave, 96000)
+    put_u16(mut wave, 2)
+    put_u16(mut wave, 16)
+    wave.append_copy(b"data")
+    put_u32(mut wave, 4)
+    put_u16(mut wave, 0x4000)
+    put_u16(mut wave, 0xc000)
+    let output: Vec<f32> = Vec.filled(8, 9.0f32)
+    assert AudioTestShim.decode(wave, mut output) == 2
+    assert output[0..4] == [0.5f32, 0.5, -0.5, -0.5]
+    assert output[4] == 9.0
+  }
+}
+
+test "the game and the sound thread run together" {
+  provide { AudioShim, AudioLive, AudioTestShim } {
+    assert AudioTestShim.dummy_driver() != 0
+    let audio = fixture(500, LEVEL, 1)
+    assert engine.audio.Audio.open_output(audio)
+    for step in 0..20_000u64 {
+      let wanted = request(0, .Effects, 1.0, 0.0, 1.0 + (step % 13).to_f32() / 10.0)
+      let sounds: Vec<shared.SoundRequest> = [wanted]
+      let loops: Vec<shared.LoopRequest> = if step % 3 == 0 { [shared.LoopRequest { id: 1, request: wanted }] } else { [] }
+      engine.audio.Audio.update(audio, sounds, loops)
+      engine.audio.Audio.set_paused(audio, [false, step % 50 < 5, false])
+      engine.audio.Audio.set_output_active(audio, step % 200 != 0)
+    }
+    engine.audio.Audio.set_output_active(audio, true)
+    assert AudioTestShim.played_frames(audio) > 0
+    engine.audio.Audio.destroy(audio)
+  }
+}

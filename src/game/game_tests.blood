@@ -60,3 +60,30 @@ test "a save with a wrong version or size is refused" {
 test "each save version has a size" {
   assert SAVE_SIZES.len() == SAVE_VERSION.to_u64()
 }
+
+test "another seed starts at another place and the same seed ends in the same state" {
+  let first = play(7, 3600)
+  let second = play(7, 3600)
+  assert State.new(7).square.position != State.new(8).square.position
+  assert bot_finished(first)
+  assert first.tick == second.tick && first.random == second.random
+}
+
+test "the square stays in the room in each direction" {
+  for motion in [shared.vec2(-1.0, -0.3), shared.vec2(1.0, 0.3), shared.vec2(0.2, -1.0), shared.vec2(-0.2, 1.0)] {
+    let state = State.new(3)
+    for _ in 0..10 * shared.TICKS_PER_SECOND {
+      state.step(shared.Input { motion })
+      assert state.is_valid()
+    }
+  }
+}
+
+test "one press counts one time and changes the save" {
+  let state = State.new(1)
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  state.step(shared.Input { held: shared.Action.Primary.bit() })
+  assert state.beeps == 1
+  assert state.save.count == 1
+  assert state.save_revision == 1
+}

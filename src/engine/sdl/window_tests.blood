@@ -96,3 +96,28 @@ test "events in the SDL queue pause, continue, play and remove a gamepad" {
     TestShim.stop()
   }
 }
+
+extern service CrashTestShim {
+  fn fact_count() -> i32 = "gc_test_fact_count"
+  fn fact(index: i32, mut target: [u8]) -> u64 = "gc_test_fact"
+  fn exits_after_report() -> i32 = "gc_test_exits_after_report"
+}
+
+priv fn fact_at(index: i32) -> str needs { CrashTestShim } {
+  let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+  text_of(buffer, CrashTestShim.fact(index, mut buffer))
+}
+
+test "a fact replaces the one with the same name, and a test crash that is none does nothing" {
+  provide { Shim, Live, CrashTestShim } {
+    let before = CrashTestShim.fact_count()
+    engine.platform.Platform.crash_fact("One", "first")
+    engine.platform.Platform.crash_fact("Two", "second")
+    engine.platform.Platform.crash_fact("One", "third")
+    assert CrashTestShim.fact_count() == before + 2
+    assert fact_at(before) == "One: third"
+    assert fact_at(before + 1) == "Two: second"
+    assert engine.platform.Platform.crash_test(0) == -1
+    assert CrashTestShim.exits_after_report() == 0
+  }
+}

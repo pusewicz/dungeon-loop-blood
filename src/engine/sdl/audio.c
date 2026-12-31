@@ -359,3 +359,32 @@ uint64_t ga_allocations(uint64_t handle) {
   Audio *audio = (Audio *)(uintptr_t)handle;
   return (uint64_t)SDL_GetAtomicInt(&audio->allocations);
 }
+
+void ga_test_stop_voices(uint64_t handle) {
+  Audio *audio = (Audio *)(uintptr_t)handle;
+  for (int index = 0; index < VOICE_COUNT; index++) {
+    if (audio->voices[index].active) ma_sound_stop(&audio->voices[index].sound);
+  }
+  audio->limiter_gain = 1;
+}
+
+uint64_t ga_test_decode(const uint8_t *file, size_t size, float *output, size_t count) {
+  ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, SAMPLE_RATE);
+  ma_uint64 frames = 0;
+  void *samples = NULL;
+  if (ma_decode_memory(file, size, &config, &frames, &samples) != MA_SUCCESS) return 0;
+  size_t copied = SDL_min((size_t)frames * 2, count);
+  SDL_memcpy(output, samples, copied * sizeof(float));
+  ma_free(samples, NULL);
+  return frames;
+}
+
+uint64_t ga_test_played_frames(uint64_t handle) {
+  Audio *audio = (Audio *)(uintptr_t)handle;
+  for (int wait = 0; wait < 500 && ma_engine_get_time_in_pcm_frames(&audio->engine) == 0; wait++) SDL_Delay(10);
+  return ma_engine_get_time_in_pcm_frames(&audio->engine);
+}
+
+int32_t ga_test_dummy_driver(void) {
+  return SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
+}

@@ -433,3 +433,21 @@ int32_t gc_test(int32_t kind) {
   if (kind == TEST_STACK) limit = use_stack(0, limit);
   return limit;
 }
+
+int32_t gc_test_fact_count(void) {
+  return fact_count;
+}
+
+uint64_t gc_test_fact(int32_t index, uint8_t *target, size_t size) {
+  if (index < 0 || index >= fact_count) return 0;
+  char line[FACT_NAME_SIZE + sizeof facts[0].value + 4];
+  SDL_snprintf(line, sizeof line, "%s: %s", facts[index].name, facts[index].value);
+  size_t length = SDL_strlen(line);
+  if (length > size) length = size;
+  SDL_memcpy(target, line, length);
+  return length;
+}
+
+int32_t gc_test_exits_after_report(void) {
+  return exit_after_report;
+}

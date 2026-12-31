@@ -1,8 +1,88 @@
 namespace tools
 
-test "the bot finishes a seed with valid states" {
-  let played = play(3)
-  assert played.finished && played.valid
-  assert played.ticks > 0
-  assert play(3).hash == played.hash
+priv fn atlas() -> shared.Image {
+  engine.codec.png_decode(view.atlas_file()) ?? shared.Image {}
+}
+
+priv fn is_visible(image: shared.Image, left: i32, top: i32, size: shared.Int2) -> bool {
+  if left + size.x > image.size.x || top + size.y > image.size.y { return false }
+  for row in top..top + size.y {
+    for column in left..left + size.x {
+      if image.pixels[((row * image.size.x + column) * 4 + 3).to_u64()] > 0 { return true }
+    }
+  }
+  false
+}
+
+priv fn glyph_is_visible(image: shared.Image, glyph: u64) -> bool {
+  let size = shared.Int2 { x: view.GLYPH_EXTENT.x.to_i32(), y: view.GLYPH_EXTENT.y.to_i32() }
+  let left = (glyph % view.GLYPH_COLUMNS).to_i32() * size.x
+  let top = view.GLYPH_ORIGIN.y.to_i32() + (glyph / view.GLYPH_COLUMNS).to_i32() * size.y
+  is_visible(image, left, top, size)
+}
+
+test "the atlas and the font have the same letters" {
+  let image = atlas()
+  assert image.size.x > 0
+  let space = view.font_glyph(' ') ?? 1000
+  let fixed_space = view.font_glyph(0xa0) ?? 1000
+  for glyph in 0..view.font_glyph_count() {
+    let blank = glyph == space || glyph == fixed_space
+    assert glyph_is_visible(image, glyph) != blank
+  }
+  assert !glyph_is_visible(image, view.font_glyph_count())
+  assert view.font_has("Łódź, Čeština, Français, Ñandú, Þór, “…” – € ← ↑ → ↓")
+  assert !view.font_has("Ж")
+}
+
+test "each tile and the solid pixel are in the atlas" {
+  let image = atlas()
+  let size = shared.Int2 { x: view.TILE_EXTENT.x.to_i32(), y: view.TILE_EXTENT.y.to_i32() }
+  for tile in view.TILES {
+    assert is_visible(image, tile.index().to_i32() * size.x, 0, size)
+  }
+  let solid = ((view.SOLID_SOURCE.y.to_i32() * image.size.x + view.SOLID_SOURCE.x.to_i32()) * 4).to_u64()
+  assert image.pixels[solid..solid + 4] == [255u8, 255, 255, 255]
+}
+
+test "two pictures are equal up to the tolerance" {
+  let first = shared.Image.filled(shared.Int2 { x: 4, y: 2 }, shared.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 })
+  let second = first.clone()
+  second.pixels[0] += 2
+  second.pixels[5] -= 2
+  assert pictures_compare(first, second).different == 0
+  second.pixels[9] += 3
+  second.pixels[30] -= 3
+  let compared = pictures_compare(first, second)
+  assert compared.different == 2
+  assert compared.picture.pixels[8..12] == [255u8, 0, 255, 255]
+  assert compared.picture.pixels[0..4] == [(second.pixels[0] / 4), second.pixels[1] / 4, second.pixels[2] / 4, 255]
+  assert !pictures_compare(first, shared.Image.filled(shared.Int2 { x: 2, y: 4 }, shared.WHITE)).is_same_size
+}
+
+priv fn sample_data(count: u64) -> Vec<u8> {
+  let m = module.Module.new(SAMPLE_SEED)
+  for _ in 0..count {
+    m.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  }
+  m.save()
+}
+
+priv fn sample(count: u64) -> Vec<u8> { host.save_file_encode(module.SAVE_VERSION, sample_data(count)) }
+
+test "the check of the save samples finds each fault" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("saves")?
+    let name = "save_${module.SAVE_VERSION}.dat"
+    let path = std.path.join("saves", name)
+    assert save_check("saves") == ["$name is missing: run `rake save:sample`"]
+    std.sys.Fs.write(path, sample(3))?
+    assert save_check("saves").is_empty()
+    std.sys.Fs.write(path, b"broken".to_vec())?
+    assert save_check("saves") == ["$name is damaged"]
+    std.sys.Fs.write(path, host.save_file_encode(module.SAVE_VERSION, b"x"))?
+    assert save_check("saves")[0].contains("does not load")
+    std.sys.Fs.write(path, host.save_file_encode(module.SAVE_VERSION + 1, sample_data(3)))?
+    assert save_check("saves")[0].contains("does not load")
+  }
 }

@@ -1,51 +1,343 @@
 namespace view
 
-const ATLAS_SIZE: shared.Vec2 = shared.Vec2 { x: 256.0, y: 148.0 }
+const SMALLEST_TEXT_POINTS: f32 = 8.0
+const SPRITE_FIELDS: u64 = 12
+const BOT_LIMIT_TICKS: u64 = 300 * shared.TICKS_PER_SECOND
+const OUTPUTS: [shared.Int2; 7] = [
+  shared.CANVAS_SMALLEST,
+  shared.Int2 { x: 1000, y: 700 },
+  shared.Int2 { x: 1280, y: 720 },
+  shared.Int2 { x: 1280, y: 800 },
+  shared.Int2 { x: 2560, y: 1440 },
+  shared.Int2 { x: 3840, y: 2160 },
+  shared.Int2 { x: 7680, y: 3240 },
+]
+const KINDS: [shared.PictureKind; 2] = [.Fixed, .Window]
 
-priv fn long_prompts() -> Vec<shared.Prompt> {
-  [shared.Prompt { name: "Backspace", position_name: "Backspace" } for _ in shared.ACTIONS]
+// GAME: add a scene for each screen and each full display of your game.
+@derive(Copy, Eq)
+enum Scene {
+  Start
+  LargeCounter
 }
 
-priv fn outside(frame: shared.Frame) -> u64 {
-  let canvas = frame.picture.canvas()
-  let count: u64 = 0
-  for sprite in frame.picture.sprites {
-    let right = sprite.position.x + sprite.size.x
-    let bottom = sprite.position.y + sprite.size.y
-    let low = shared.vec2(std.f32.min(sprite.source.x, sprite.source.x + sprite.extent.x), std.f32.min(sprite.source.y, sprite.source.y + sprite.extent.y))
-    let high = shared.vec2(std.f32.max(sprite.source.x, sprite.source.x + sprite.extent.x), std.f32.max(sprite.source.y, sprite.source.y + sprite.extent.y))
-    let in_picture = sprite.position.x >= 0.0 && sprite.position.y >= 0.0 && right <= canvas.x && bottom <= canvas.y
-    let in_atlas = low.x >= 0.0 && low.y >= 0.0 && high.x <= ATLAS_SIZE.x && high.y <= ATLAS_SIZE.y
-    if !in_picture || !in_atlas { count += 1 }
+const SCENES: [Scene; 2] = [.Start, .LargeCounter]
+
+priv fn scene_rules(scene: Scene) -> game.State {
+  let rules = game.State.new(7)
+  match scene {
+    .Start => {}
+    .LargeCounter => rules.save.count = 0xffffffff
   }
-  count
+  rules
 }
 
-test "each page in each language stays in the picture and in the atlas" {
-  for language in shared.LANGUAGES {
-    for page in [Page.Closed, Page.Main, Page.Settings, Page.Controls] {
-      let rules = game.State.new(7)
-      let state = State.new(rules)
-      state.menu.page = page
-      let settings = shared.Settings { language, ..shared.Settings {} }
-      let frame = shared.Frame {}
-      frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
-      state.update(rules, shared.ViewInput { prompts: long_prompts() }, mut settings, mut frame)
-      assert frame.picture.sprites.len() > 0
-      assert outside(frame) == 0
+@derive(Copy, Eq)
+struct Box {
+  position: shared.Vec2 = shared.Vec2 {}
+  size: shared.Vec2 = shared.Vec2 {}
+}
+
+struct Check {
+  rules: game.State
+  state: State
+  settings: shared.Settings = shared.Settings {}
+  layout: shared.PictureLayout
+  atlas: shared.Vec2
+  frame: shared.Frame = shared.Frame {}
+}
+
+priv fn boxes_overlap(a: Box, b: Box) -> bool {
+  a.position.x < b.position.x + b.size.x && b.position.x < a.position.x + a.size.x && a.position.y < b.position.y + b.size.y && b.position.y < a.position.y + a.size.y
+}
+
+priv fn box_contains(outer: Box, inner: Box) -> bool {
+  let low = inner.position.subtract(outer.position)
+  let high = outer.position.add(outer.size).subtract(inner.position.add(inner.size))
+  low.x >= 0.0 && low.y >= 0.0 && high.x >= 0.0 && high.y >= 0.0
+}
+
+priv fn is_glyph(sprite: shared.Sprite) -> bool { sprite.extent == GLYPH_EXTENT && sprite.source.y >= GLYPH_ORIGIN.y }
+
+priv fn is_shadow(picture: shared.Picture, index: u64, length: u64) -> bool {
+  let next = index + length
+  if next >= picture.sprites.len() { return false }
+  let first = picture.sprites[index]
+  let above = picture.sprites[next]
+  is_glyph(above) && above.source == first.source && above.position == first.position.subtract(shared.vec2(1.0, 1.0))
+}
+
+priv fn text_length(picture: shared.Picture, index: u64) -> u64 {
+  let first = picture.sprites[index]
+  let length: u64 = 1
+  while index + length < picture.sprites.len() {
+    let next = picture.sprites[index + length]
+    let offset = shared.vec2(length.to_f32() * GLYPH_ADVANCE, 0.0)
+    if !is_glyph(next) || next.color != first.color || next.position != first.position.add(offset) { break }
+    length += 1
+  }
+  length
+}
+
+priv fn sprite_values(sprite: shared.Sprite) -> [f32; 12] {
+  [
+    sprite.position.x, sprite.position.y, sprite.size.x, sprite.size.y, sprite.source.x, sprite.source.y,
+    sprite.extent.x, sprite.extent.y, sprite.color.r, sprite.color.g, sprite.color.b, sprite.color.a,
+  ]
+}
+
+priv fn sprite_of(values: [f32; 12]) -> shared.Sprite {
+  shared.Sprite {
+    position: shared.vec2(values[0], values[1]),
+    size: shared.vec2(values[2], values[3]),
+    source: shared.vec2(values[4], values[5]),
+    extent: shared.vec2(values[6], values[7]),
+    color: shared.Color { r: values[8], g: values[9], b: values[10], a: values[11] },
+  }
+}
+
+priv fn sprite_is_finite(sprite: shared.Sprite) -> bool {
+  for value in sprite_values(sprite) {
+    if !value.is_finite() { return false }
+  }
+  true
+}
+
+priv fn sprite_is_in_atlas(sprite: shared.Sprite, atlas: shared.Vec2) -> bool {
+  let start = sprite.source
+  let end = start.add(sprite.extent)
+  let low = shared.vec2(std.f32.min(start.x, end.x), std.f32.min(start.y, end.y))
+  let high = shared.vec2(std.f32.max(start.x, end.x), std.f32.max(start.y, end.y))
+  box_contains(Box { size: atlas }, Box { position: low, size: high.subtract(low) })
+}
+
+priv fn sprite_fault(picture: shared.Picture, atlas: shared.Vec2) -> str {
+  let canvas = Box { size: picture.canvas() }
+  for index in 0..picture.sprites.len() {
+    let sprite = picture.sprites[index]
+    let problem = if !sprite_is_finite(sprite) {
+      "has a value that is not a number"
+    } else if !box_contains(canvas, Box { position: sprite.position, size: sprite.size }) {
+      "is outside the picture"
+    } else if !sprite_is_in_atlas(sprite, atlas) {
+      "is outside the atlas"
+    } else {
+      ""
+    }
+    if !problem.is_empty() { return "Sprite $index at ${sprite.position.x}, ${sprite.position.y} $problem" }
+  }
+  ""
+}
+
+priv fn text_fault(picture: shared.Picture) -> str {
+  let texts: Vec<Box> = []
+  let index: u64 = 0
+  while index < picture.sprites.len() {
+    let first = picture.sprites[index]
+    if !is_glyph(first) {
+      if first.color.a == 1.0 && first.source == SOLID_SOURCE {
+        let cover = Box { position: first.position, size: first.size }
+        let kept: Vec<Box> = []
+        for text in texts {
+          if !boxes_overlap(cover, text) {
+            kept.push(text)
+          } else if !box_contains(cover, text) {
+            return "A box hides a part of the text at ${text.position.x}, ${text.position.y}"
+          }
+        }
+        texts = kept
+      }
+      index += 1
+      continue
+    }
+    let length = text_length(picture, index)
+    if !is_shadow(picture, index, length) {
+      texts.push(Box { position: shared.vec2(first.position.x + GLYPH_OVERHANG, first.position.y), size: shared.vec2(length.to_f32() * GLYPH_ADVANCE, GLYPH_EXTENT.y) })
+    }
+    index += length
+  }
+  for first in 0..texts.len() {
+    for second in first + 1..texts.len() {
+      let a = texts[first]
+      let b = texts[second]
+      if boxes_overlap(a, b) { return "Two texts overlap, at ${a.position.x}, ${a.position.y} and at ${b.position.x}, ${b.position.y}" }
+    }
+  }
+  ""
+}
+
+priv fn find_fault(picture: shared.Picture, atlas: shared.Vec2) -> str {
+  let fault = sprite_fault(picture, atlas)
+  if !fault.is_empty() { return fault }
+  text_fault(picture)
+}
+
+priv fn atlas_size() -> shared.Vec2 {
+  let file = atlas_file()
+  let reader = std.bytes.Reader.new(file[16..24])
+  let width = reader.u32_be() ?? 0
+  let height = reader.u32_be() ?? 0
+  shared.vec2(width.to_f32(), height.to_f32())
+}
+
+priv fn widest_prompts() -> Vec<shared.Prompt> {
+  let name = "W".repeat(shared.PROMPT_LIMIT - 1)
+  [shared.Prompt { name: name.clone(), position_name: name.clone() } for _ in shared.ACTIONS]
+}
+
+priv fn check_frame(mut check: Check, pressed: u32, fraction: f32) -> str {
+  let input = shared.ViewInput { seconds: 1.0 / shared.TICKS_PER_SECOND.to_f32(), tick_fraction: fraction, pressed, prompts: widest_prompts() }
+  check.frame.clear(check.layout)
+  check.state.update(check.rules, input, mut check.settings, mut check.frame)
+  let fault = find_fault(check.frame.picture, check.atlas)
+  if fault.is_empty() { return "" }
+  "language ${check.settings.language.code()}, menu item ${check.state.menu.item}, canvas ${check.layout.canvas.x}x${check.layout.canvas.y}: $fault"
+}
+
+priv fn check_page(mut check: Check, page: Page) -> str {
+  check.state.menu = Menu { page }
+  loop {
+    let fault = check_frame(mut check, 0, 0.0)
+    if !fault.is_empty() { return fault }
+    if page == .Controls && check.state.menu.item < shared.ACTIONS.len() {
+      check.state.menu.waiting = true
+      let waiting = check_frame(mut check, 0, 0.0)
+      check.state.menu.waiting = false
+      if !waiting.is_empty() { return waiting }
+    }
+    let moved = check_frame(mut check, shared.Action.Down.bit(), 0.0)
+    if !moved.is_empty() { return moved }
+    if check.state.menu.item == 0 { break }
+  }
+  ""
+}
+
+priv fn all_layouts() -> Vec<shared.PictureLayout> {
+  let result: Vec<shared.PictureLayout> = []
+  for kind in KINDS {
+    for output in OUTPUTS {
+      let layout = shared.picture_layout(output, kind)
+      if !result.contains(layout) { result.push(layout) }
+    }
+  }
+  result
+}
+
+priv fn check_new(scene: Scene, language: shared.Language, layout: shared.PictureLayout) -> Check {
+  let rules = scene_rules(scene)
+  Check { rules, state: State.new(rules), settings: shared.Settings { language, ..shared.Settings {} }, layout, atlas: atlas_size() }
+}
+
+test "each scene and menu page fits the picture" {
+  let layouts = all_layouts()
+  assert layouts.len() >= OUTPUTS.len()
+  for scene in SCENES {
+    for language in shared.LANGUAGES {
+      for layout in layouts {
+        let check = check_new(scene, language, layout)
+        assert check_frame(mut check, 0, 0.0) == ""
+        for page in PAGES {
+          assert check_page(mut check, page) == ""
+        }
+      }
     }
   }
 }
 
-test "a bot game stays in the picture" {
-  let rules = game.State.new(7)
-  let state = State.new(rules)
-  let settings = shared.Settings {}
-  for _ in 0..600u64 {
-    rules.step(game.bot_input(rules))
-    let frame = shared.Frame {}
-    frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
-    state.update(rules, shared.ViewInput { tick_fraction: 1.0, prompts: long_prompts() }, mut settings, mut frame)
-    assert outside(frame) == 0
+test "each tick of a bot game fits the picture" {
+  for language in shared.LANGUAGES {
+    for layout in all_layouts() {
+      let check = check_new(.Start, language, layout)
+      while !game.bot_finished(check.rules) && check.rules.tick < BOT_LIMIT_TICKS {
+        check.rules.step(game.bot_input(check.rules))
+        assert check_frame(mut check, 0, (check.rules.tick % 4).to_f32() / 4.0) == ""
+      }
+      assert game.bot_finished(check.rules)
+    }
   }
+}
+
+priv fn readable(output: shared.Int2, display: f32, text: i32) -> bool {
+  let result = true
+  for kind in KINDS {
+    let scale = shared.canvas_scale(shared.picture_layout(output, kind), output)
+    result = result && scale == text && scale.to_f32() * GLYPH_EXTENT.y / display >= SMALLEST_TEXT_POINTS
+  }
+  result
+}
+
+test "the text is readable at each display scale" {
+  assert readable(shared.Int2 { x: 320, y: 180 }, 1.0, 1)
+  assert readable(shared.Int2 { x: 640, y: 360 }, 1.5, 2)
+  assert readable(shared.Int2 { x: 1280, y: 720 }, 1.0, 4)
+  assert readable(shared.Int2 { x: 1280, y: 800 }, 1.0, 4)
+  assert readable(shared.Int2 { x: 2560, y: 1440 }, 1.0, 8)
+  assert readable(shared.Int2 { x: 2560, y: 1440 }, 1.5, 8)
+  assert readable(shared.Int2 { x: 3840, y: 2160 }, 2.0, 12)
+  assert readable(shared.Int2 { x: 7680, y: 3240 }, 2.0, 18)
+}
+
+priv fn started() -> shared.Frame {
+  let frame = shared.Frame {}
+  frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, .Fixed))
+  frame
+}
+
+test "the check finds texts that overlap" {
+  let atlas = atlas_size()
+  let frame = started()
+  draw_text(mut frame, "First", shared.vec2(10.0, 10.0), LIGHT)
+  draw_text(mut frame, "Second", shared.vec2(40.0, 10.0), LIGHT)
+  draw_text(mut frame, "Third", shared.vec2(10.0, 22.0), LIGHT)
+  assert find_fault(frame.picture, atlas) == ""
+  draw_text(mut frame, "Fourth", shared.vec2(60.0, 21.0), LIGHT)
+  assert find_fault(frame.picture, atlas).contains("Two texts overlap")
+  frame = started()
+  draw_text(mut frame, "Below", shared.vec2(10.0, 10.0), LIGHT)
+  draw_box(mut frame, shared.vec2(5.0, 5.0), shared.vec2(50.0, 20.0), DARK)
+  draw_text(mut frame, "Above", shared.vec2(12.0, 12.0), LIGHT)
+  assert find_fault(frame.picture, atlas) == ""
+  frame = started()
+  draw_text(mut frame, "Below", shared.vec2(10.0, 10.0), LIGHT)
+  draw_box(mut frame, shared.vec2(15.0, 5.0), shared.vec2(50.0, 20.0), DARK)
+  assert find_fault(frame.picture, atlas).contains("A box hides a part")
+  frame = started()
+  draw_text(mut frame, "Below", shared.vec2(10.0, 10.0), LIGHT)
+  draw_box(mut frame, shared.vec2(5.0, 5.0), shared.vec2(50.0, 20.0), shared.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.5 })
+  draw_text(mut frame, "Above", shared.vec2(12.0, 12.0), LIGHT)
+  assert find_fault(frame.picture, atlas).contains("Two texts overlap")
+}
+
+test "the check finds wrong sprites" {
+  let atlas = atlas_size()
+  assert atlas.x >= 256.0 && atlas.y >= 100.0
+  let edge = shared.CANVAS_SMALLEST.to_vec2()
+  for place in [shared.vec2(-1.0, 5.0), shared.vec2(5.0, -1.0), shared.vec2(edge.x - 9.0, 5.0), shared.vec2(5.0, edge.y - 9.0)] {
+    let frame = started()
+    draw_box(mut frame, place, shared.vec2(10.0, 10.0), LIGHT)
+    assert find_fault(frame.picture, atlas).contains("is outside the picture")
+  }
+  for value in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+    for field in 0..SPRITE_FIELDS {
+      let frame = started()
+      draw_box(mut frame, shared.vec2(5.0, 5.0), shared.vec2(10.0, 10.0), LIGHT)
+      let values = sprite_values(frame.picture.sprites[0])
+      values[field] = value
+      frame.picture.sprites[0] = sprite_of(values)
+      assert find_fault(frame.picture, atlas).contains("has a value that is not a number")
+    }
+  }
+  for source in [shared.vec2(-1.0, 0.0), shared.vec2(0.0, -1.0), shared.vec2(atlas.x - 15.0, 0.0), shared.vec2(0.0, atlas.y - 15.0)] {
+    for mirror in [1.0f32, -1.0] {
+      let frame = started()
+      let extent = shared.vec2(16.0 * mirror, 16.0)
+      let start = if mirror < 0.0 { shared.vec2(source.x + 16.0, source.y) } else { source }
+      frame.picture.sprite(shared.Sprite { position: shared.vec2(5.0, 5.0), size: shared.vec2(16.0, 16.0), source: start, extent, color: LIGHT })
+      assert find_fault(frame.picture, atlas).contains("is outside the atlas")
+    }
+  }
+  let frame = started()
+  draw_box(mut frame, shared.vec2(0.0, 0.0), edge, LIGHT)
+  draw_tile_mirrored(mut frame, .Square, shared.vec2(edge.x - 16.0, edge.y - 16.0), LIGHT)
+  assert find_fault(frame.picture, atlas) == ""
 }

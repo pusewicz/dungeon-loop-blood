@@ -201,3 +201,76 @@ test "the next start tells about a crash report and keeps it" {
     assert std.sys.Fs.read_text("player/log.txt")?.contains("The last run crashed")
   }
 }
+
+const STEPS: u64 = 900
+const TICK_SECONDS: f64 = 1.0 / 60.0
+const OUTPUT: shared.Int2 = shared.Int2 { x: 1280, y: 720 }
+
+priv fn input_at(step: u64) -> engine.platform.WindowInput {
+  let directions = [shared.vec2(1.0, 0.0), shared.vec2(0.3, -0.7), shared.Vec2 {}, shared.vec2(-1.0, 0.0), shared.vec2(0.0, 1.0)]
+  let input = shared.Input { motion: directions[step / 40 % directions.len()] }
+  if step % 45 == 0 {
+    input.held = shared.Action.Primary.bit()
+    input.pressed = shared.Action.Primary.bit()
+  }
+  if step % 300 == 170 { input.pressed |= shared.Action.Menu.bit() }
+  engine.platform.WindowInput { input, interrupted: step % 300 == 150 }
+}
+
+test "a session with an old save, the bot, the menu, interruptions and uneven frames plays again" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+    let first = started(Options { seed: 7 }, "player")
+    for _ in 0..3 {
+      shared.Api.step(first.states, shared.Input { pressed: shared.Action.Primary.bit() })
+    }
+    assert first.data.store_game(first.states)
+    first.finish()
+
+    let app = started(Options { seed: 7 }, "player")
+    assert app.session.is_open()
+    let fresh = shared.Api.start(7)
+    assert shared.Api.status(app.states).hash != shared.Api.status(fresh).hash
+    shared.Api.stop(fresh)
+    let path = app.session.path.clone()
+    let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
+    let paused: u64 = 0
+    for step in 0..STEPS {
+      app.options.bot = step % 200 < 100
+      app.update(input_at(step), prompts, TICK_SECONDS * (1 + step % 3).to_f64() / 2.0, OUTPUT)
+      if app.frame.paused { paused += 1 }
+    }
+    let recorded = shared.Api.status(app.states)
+    assert recorded.tick > STEPS / 2 && recorded.tick < STEPS
+    assert paused > 10 && paused < STEPS / 2
+    app.finish()
+
+    let again = started(Options { replay: path }, "")
+    let step: u64 = 0
+    while step < 4 * STEPS && again.replay.end == .Running {
+      again.update(input_at(step / 7), prompts, TICK_SECONDS * (1 + step % 4).to_f64(), OUTPUT)
+      step += 1
+    }
+    let played = shared.Api.status(again.states)
+    assert again.replay.end == .Complete
+    assert played.tick == recorded.tick && played.hash == recorded.hash
+    assert again.replay.checks == recorded.tick / shared.TICKS_PER_SECOND
+    assert !again.session.is_open()
+    again.destroy()
+  }
+}
+
+test "the save survives a restart with another seed" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+    let first = started(Options { seed: 7, bot: true }, "player")
+    play(mut first, 1200)
+    assert shared.Api.status(first.states).bot_finished
+    let saved = shared.Api.save(first.states)
+    first.finish()
+    let fresh = shared.Api.start(8)
+    assert shared.Api.save(fresh) != saved
+    shared.Api.stop(fresh)
+    let second = started(Options { seed: 8 }, "player")
+    assert shared.Api.save(second.states) == saved
+    second.destroy()
+  }
+}

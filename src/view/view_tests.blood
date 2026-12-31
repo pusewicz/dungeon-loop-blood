@@ -109,3 +109,92 @@ test "each text has the same marks in each language" {
     }
   }
 }
+
+priv fn last_source(frame: shared.Frame) -> shared.Vec2 { frame.picture.sprites[frame.picture.sprites.len() - 1].source }
+
+test "the whole font draws inside the atlas" {
+  let frame = shared.Frame {}
+  frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  draw_text(mut frame, " ~", shared.Vec2 {}, shared.WHITE)
+  assert last_source(frame) == shared.vec2(240.0, 40.0)
+  draw_text(mut frame, "△", shared.Vec2 {}, shared.WHITE)
+  assert last_source(frame) == shared.vec2(120.0, 136.0)
+  assert text_width("aßc") == 18.0
+}
+
+test "each text is not empty and fits in the smallest picture" {
+  for language in shared.LANGUAGES {
+    for text in TEXTS {
+      let words = text_get(language, text)
+      assert !words.is_empty()
+      assert text_width(words) <= 180.0
+    }
+  }
+}
+
+test "the menu asks for a new key and resets all keys" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  for action in [shared.Action.Menu, .Down, .Down, .Primary, .Down] {
+    let _ = press(mut state, rules, mut settings, action)
+  }
+  assert press(mut state, rules, mut settings, .Primary).capture == .Down
+  let waiting = shared.Frame {}
+  waiting.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  state.update(rules, shared.ViewInput { captured: true, prompts: prompts() }, mut settings, mut waiting)
+  settings.keys[shared.Action.Up.index()] = 5
+  settings.buttons[shared.Action.Up.index()] = 5
+  for action in [shared.Action.Up, .Up, .Up, .Primary] {
+    let _ = press(mut state, rules, mut settings, action)
+  }
+  assert settings.keys == [0, 0, 0, 0, 0, 0]
+  assert settings.buttons == [0, 0, 0, 0, 0, 0]
+}
+
+test "the menu closes and opens again, and quits from the first page" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  let first = shared.Frame {}
+  first.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  state.update(rules, shared.ViewInput { prompts: prompts() }, mut settings, mut first)
+  assert !first.paused
+  for action in [shared.Action.Menu, .Down, .Primary] {
+    assert press(mut state, rules, mut settings, action).paused
+  }
+  assert press(mut state, rules, mut settings, .Menu).paused
+  assert !press(mut state, rules, mut settings, .Menu).paused
+  let _ = press(mut state, rules, mut settings, .Menu)
+  let _ = press(mut state, rules, mut settings, .Up)
+  assert press(mut state, rules, mut settings, .Primary).quit
+}
+
+test "an interruption opens the menu without a sound" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  let frame = shared.Frame {}
+  frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  state.update(rules, shared.ViewInput { interrupted: true, prompts: prompts() }, mut settings, mut frame)
+  assert frame.paused
+  assert frame.sounds.len() == 0
+}
+
+test "a missing letter in a key name selects the position name" {
+  assert prompt_text(shared.Prompt { name: "Щ", position_name: "O" }) == "O"
+  assert prompt_text(shared.Prompt { name: "Ö", position_name: "O" }) == "Ö"
+  assert prompt_text(shared.Prompt { name: "", position_name: "O" }) == "O"
+}
+
+test "a mirrored tile reads the same place from the right" {
+  let frame = shared.Frame {}
+  frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  draw_tile(mut frame, .Square, shared.vec2(3.0, 4.0), shared.WHITE)
+  draw_tile_mirrored(mut frame, .Square, shared.vec2(3.0, 4.0), shared.WHITE)
+  let plain = frame.picture.sprites[0]
+  let mirrored = frame.picture.sprites[1]
+  assert mirrored.position == plain.position && mirrored.size == plain.size
+  assert mirrored.source == plain.source.add(shared.vec2(TILE_EXTENT.x, 0.0))
+  assert mirrored.extent == plain.extent.multiply(shared.vec2(-1.0, 1.0))
+}
