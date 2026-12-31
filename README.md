@@ -44,7 +44,9 @@ Walk into an enemy to attack it. The faster fighter strikes first, and only that
 
 `rake` checks, tests and builds. `rake playtest`, `rake shot SEED=3 AT=5` and `rake record SEED=3 SECONDS=20` use the bot. `rake template:update` merges the newest template.
 
-It was built and tested on Linux x86-64 with a software graphics driver. Nobody ran it on macOS or Windows yet, or with a real graphics card, sound device or gamepad.
+It was built and tested on Linux x86-64 with a software graphics driver, and on macOS ARM with a real graphics card. There the pictures and states are equal, but the sound of the scene `play` differs from its reference.
+
+Not tested: Windows, the sound by ear, a gamepad, and a person at the keyboard on macOS.
 
 ## License
 

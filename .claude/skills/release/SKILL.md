@@ -44,5 +44,5 @@ There is no Rake task for the upload. The owner needs an app id, one depot for e
 
 ## Nobody has tested
 
-`README.md` has the list under "Not tested": macOS, Windows, Docker, a real graphics card, sound device and gamepad, the CI, and equal
-pictures, sounds and states on another system. An upload to Steam was never made.
+`README.md` has the list under "Not tested": Windows, the sound by ear, a gamepad, and a person at the keyboard on macOS.
+Docker and the CI are also not tested. An upload to Steam was never made.
