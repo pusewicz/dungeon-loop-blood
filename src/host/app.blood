@@ -47,18 +47,24 @@ pub fn seed_from(stamp: u64) -> u64 {
   if seed == 0 { 1 } else { seed }
 }
 
-pub fn load_assets(mut app: App) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+priv fn sound_read(name: str) -> Vec<u8> needs { std.sys.Fs, engine.platform.Platform } {
+  std.sys.Fs.read("${engine.platform.Platform.base_folder()}$name") ?? []
+}
+
+pub fn load_assets(mut app: App) -> Option<str> needs { std.sys.Fs, engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   let atlas = engine.codec.png_decode(shared.Api.atlas()) ?? return .Some("The atlas is not a PNG picture.")
   if !app.passes.load(atlas) { return .Some("The GPU cannot take the atlas.") }
-  let files = shared.Api.sounds()
-  for file in files {
-    if file.is_empty() { return .Some("A sound of the game has no file in assets/sounds.") }
+  let files: Vec<Vec<u8>> = []
+  for sound in shared.Api.sounds() {
+    let data = if sound.data.is_empty() { sound_read(sound.name) } else { sound.data.clone() }
+    if data.is_empty() { return .Some("The file ${sound.name} is missing. It must be in the folder of the game.") }
+    files.push(move data)
   }
   if !engine.audio.Audio.set_sounds(app.audio, files) { return .Some("A sound of the game cannot be read.") }
   .None
 }
 
-priv fn App.start_engine(mut app: App, windowed: bool) -> Option<str> needs { engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+priv fn App.start_engine(mut app: App, windowed: bool) -> Option<str> needs { std.sys.Fs, engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   if !engine.renderer.Gpu.init(windowed, app.options.gpu_debug) { return .Some("The GPU cannot be used.") }
   if !app.passes.init() { return .Some("The GPU cannot take the shaders.") }
   app.audio = engine.audio.Audio.create()
@@ -192,7 +198,7 @@ priv fn App.apply_volumes(app: App) needs { engine.audio.Audio } {
   engine.audio.Audio.set_paused(app.audio, [app.frame.paused, app.frame.paused, false])
 }
 
-priv fn App.reload(mut app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+priv fn App.reload(mut app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   let before = shared.Api.status(app.states).tick
   let change = shared.Api.poll(mut app.states, app.seed)
   if !change.reloaded { return true }
@@ -221,7 +227,7 @@ pub fn App.opens_menu(mut app: App) -> bool {
   open
 }
 
-pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   if !app.reload() {
     app.has_failed = true
     return

@@ -37,8 +37,17 @@ priv layer TestWindow: engine.platform.Platform needs { std.sys.Fs } {
   fn video_finish() -> bool { true }
 }
 
+priv fn write_music() -> bool needs { std.sys.Fs } {
+  if (try std.sys.Fs.make_dir_all("sounds")).is_err() { return false }
+  for sound in module.sounds() {
+    if sound.data.is_empty() && (try std.sys.Fs.write(sound.name, b"ID3".to_vec())).is_err() { return false }
+  }
+  true
+}
+
 priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   let folder = data_start(data, 1)
+  assert write_music()
   match app_start(options, move folder, 1, .Hidden) {
     .Ready(app) => app
     .Failed(message) => {
@@ -48,7 +57,7 @@ priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.
   }
 }
 
-priv fn play(mut app: App, frames: u64) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+priv fn play(mut app: App, frames: u64) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
   for _ in 0..frames {
     app.update(engine.platform.WindowInput {}, prompts, 1.0 / 60.0, shared.Int2 { x: 1280, y: 720 })
@@ -117,11 +126,24 @@ test "a missing GPU stops the start with a message" {
   }
 }
 
-test "the embedded atlas and sounds are files of the right kind" {
+test "the embedded files are of the right kind, and only the music is not embedded" {
   assert engine.codec.png_decode(module.atlas()).is_some()
-  for file in module.sounds() {
-    let is_mp3 = file[0..3] == b"ID3" || (file[0] == 0xff && file[1] >= 0xe0)
-    assert is_mp3 || engine.codec.wav_decode(file).is_some()
+  for sound in module.sounds() {
+    if sound.data.is_empty() {
+      assert sound.name.ends_with(".mp3")
+    } else {
+      assert engine.codec.wav_decode(sound.data).is_some()
+    }
+  }
+}
+
+test "a missing music file stops the start and names the file" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+    let message = match app_start(Options { seed: 7 }, UserData {}, 1, .Hidden) {
+      .Ready(_) => ""
+      .Failed(message) => message
+    }
+    assert message.contains("sounds/") && message.contains(".mp3")
   }
 }
 
@@ -186,6 +208,7 @@ test "a video has one picture for each frame" {
 
 test "the window loop ends at a quit event" {
   provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+    assert write_music()
     assert run(Options { seed: 7 }) == 0
     assert std.sys.Fs.exists("player/log.txt")?
   }

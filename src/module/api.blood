@@ -127,5 +127,5 @@ pub layer Direct: shared.Api {
 
   fn atlas() -> Vec<u8> { module.atlas() }
 
-  fn sounds() -> Vec<Vec<u8>> { module.sounds() }
+  fn sounds() -> Vec<shared.SoundFile> { module.sounds() }
 }

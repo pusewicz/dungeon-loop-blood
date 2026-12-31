@@ -57,10 +57,13 @@ def write_tar(archive, directory)
   Zlib::GzipWriter.open(archive) do |compressed|
     Gem::Package::TarWriter.new(compressed) do |tar|
       tar.mkdir File.basename(directory), 0o755
-      FileList["#{directory}/*"].each do |path|
+      Dir["#{directory}/**/*"].sort.each do |path|
+        name = path.delete_prefix("#{File.dirname(directory)}/")
+        next tar.mkdir(name, 0o755) if File.directory?(path)
+
         contents = File.binread(path)
         mode = File.executable?(path) ? 0o755 : 0o644
-        tar.add_file_simple(path.delete_prefix("#{File.dirname(directory)}/"), mode, contents.bytesize) { |file| file.write(contents) }
+        tar.add_file_simple(name, mode, contents.bytesize) { |file| file.write(contents) }
       end
     end
   end
@@ -90,6 +93,7 @@ if HOST_OS == :macos
     rm_rf APP_BUNDLE, verbose: false
     mkdir_p ["#{contents}/MacOS", "#{contents}/Resources"], verbose: false
     cp host_binary(:release), "#{contents}/MacOS/#{GAME.fetch(:id)}", verbose: false
+    copy_sound_files "#{contents}/Resources"
     make_macos_icon "#{contents}/Resources/icon.icns"
     render_template "packaging/macos/Info.plist.erb", "#{contents}/Info.plist"
     sh "codesign", "--force", "--sign", "-", APP_BUNDLE
@@ -163,6 +167,7 @@ namespace :package do
     id = GAME.fetch(:id)
     directory = package_directory(:linux)
     cp linux_release_binary, directory, verbose: false
+    copy_sound_files directory
     cp "assets/icon.png", "#{directory}/#{id}.png", verbose: false
     render_template "packaging/linux/game.desktop.erb", "#{directory}/#{id}.desktop"
     pack("linux.tar.gz", directory) { |archive| write_tar(archive, directory) }

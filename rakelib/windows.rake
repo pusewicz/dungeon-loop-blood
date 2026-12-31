@@ -14,6 +14,7 @@ if HOST_OS == :windows
     task windows: "build:release" do
       directory = package_directory(:windows)
       cp host_binary(:release), directory, verbose: false
+      copy_sound_files directory
       pack("windows.zip", directory) do |archive|
         cd(File.dirname(directory), verbose: false) { sh TAR, "-a", "-c", "-f", archive, GAME.fetch(:id) }
       end

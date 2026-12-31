@@ -112,5 +112,5 @@ pub layer HotApi: shared.Api needs { HotShim, Shim } {
 
   fn atlas() -> Vec<u8> { std.hot.try_box_into_inner<Vec<u8>>(call(.Atlas, 0, 0, 0, 0)) ?? [] }
 
-  fn sounds() -> Vec<Vec<u8>> { std.hot.try_box_into_inner<Vec<Vec<u8>>>(call(.Sounds, 0, 0, 0, 0)) ?? [] }
+  fn sounds() -> Vec<shared.SoundFile> { std.hot.try_box_into_inner<Vec<shared.SoundFile>>(call(.Sounds, 0, 0, 0, 0)) ?? [] }
 }

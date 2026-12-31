@@ -23,7 +23,7 @@ def blood_file(procedure, path)
 end
 
 def embedded_assets_text
-  sounds = Dir["assets/sounds/*.{wav,mp3}"].sort.to_h { |path| [path.delete_prefix("assets/"), path] }
+  sounds = Dir["assets/sounds/*.wav"].sort.to_h { |path| [path.delete_prefix("assets/"), path] }
   procedures = sounds.keys.to_h { |name| [name, "sound_#{File.basename(name, ".*")}"] }
   files = sounds.map { |name, path| blood_file(procedures.fetch(name), path) }
   cases = procedures.map { |name, procedure| "    #{name.dump} => #{procedure}()\n" }

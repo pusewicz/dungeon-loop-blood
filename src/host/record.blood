@@ -14,7 +14,7 @@ priv struct Recording {
   block: Vec<f32> = []
 }
 
-priv fn Recording.step(mut recording: Recording, mut app: App, heard: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+priv fn Recording.step(mut recording: Recording, mut app: App, heard: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   app.update(engine.platform.WindowInput {}, recording.prompts, 1.0 / RECORD_FRAMES_PER_SECOND.to_f64(), recording.size)
   engine.audio.Audio.render(app.audio, mut recording.block)
   if heard { recording.sound.append_copy(recording.block) }
@@ -52,7 +52,7 @@ priv fn Recording.video(mut recording: Recording, mut app: App, count: u64) -> b
   heard && drawn && finished
 }
 
-priv fn Recording.shot(mut recording: Recording, mut app: App, last: u64, whole: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+priv fn Recording.shot(mut recording: Recording, mut app: App, last: u64, whole: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   let folder = app.options.record.clone()
   let stepped = true
   let step: u64 = 0

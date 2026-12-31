@@ -37,6 +37,7 @@ Walk into an enemy to attack it. The faster fighter strikes first, and only that
 ## Rooms and pictures
 
 - `assets/rooms/*.tmj` are the Tiled maps. A map with `empty` in its name has no enemies. `rake generate` writes them to `src/game/embedded.blood`.
+- `assets/sounds/*.mp3` stay files: keep the folder `sounds` next to the program. `*.wav` are part of the program.
 - `rake assets:draw` puts `assets/sprites` and the fonts into `assets/atlas.png`.
 
 ## Checks

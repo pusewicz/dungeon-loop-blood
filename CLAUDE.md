@@ -9,6 +9,8 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `State.motions` is a queue: only the first motion moves, and the player can act only when it is empty. `Motion.after` tells what happens at its end.
 - `src/view/small.blood` has the small font of the panel, only ASCII. The menu uses the font of the template.
 - `src/game/embedded.blood` is generated from `assets/rooms`.
+- The music is not embedded. `App` reads each `.mp3` of `assets/sounds` from `sounds/` in the folder of the program, on macOS from `Contents/Resources/sounds`.
+  `copy_sound_files` puts them there for each build and package. A missing file stops the start with its name.
 - Blood needs a time that grows with the square of the size of a literal in a release build. So `blood_file` in `rakelib/generated.rake` cuts each file into parts of `EMBEDDED_PART_BYTES`.
 
 ## Rules
@@ -69,7 +71,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `workspace.blood` lists the packages and pins the Blood release. Each folder with a `package.blood` is a package.
 - `blood` keeps its results in a store outside the repository, so a second build is fast. `build/` has only the programs.
 - `src/app` is the game. `src/tools` is the program for bot games and save samples.
-- Blood cannot put a file into a program. `rake generate` writes the atlas and the sounds to `src/view/embedded.blood`, and the compiled shaders to
+- Blood cannot put a file into a program. `rake generate` writes the atlas and the `.wav` sounds to `src/view/embedded.blood`, and the compiled shaders to
   `src/passes/embedded.blood`. Each build task runs it first.
 - The release program is built with `--symbols` to `<program>.symbols`, and a copy without names is the program. `rake crash` reads the names from the first.
 - To use a newer Blood: change `toolchain`, run `blood rewrite --to <version>`, then `rake` and `rake skills:update`. Read the release notes first.

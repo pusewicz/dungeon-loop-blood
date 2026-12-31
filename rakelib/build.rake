@@ -24,12 +24,20 @@ def require_setup
   abort "SDL, miniaudio or slangc is missing. Run `rake setup`" unless sdl_installed?
 end
 
+def copy_sound_files(directory)
+  sounds = "#{directory}/sounds"
+  rm_rf sounds, verbose: false
+  mkdir_p sounds, verbose: false
+  cp Dir["assets/sounds/*.mp3"], sounds, verbose: false
+end
+
 def build_release
   require_setup
   binary = host_binary(:release)
   mkdir_p File.dirname(binary), verbose: false
   blood "build", "app.main", "--release", "--symbols", "-o", symbols_binary(:release)
   strip_binary symbols_binary(:release), binary
+  copy_sound_files File.dirname(binary)
   embed_windows_manifest binary if HOST_OS == :windows
   check_linked_libraries binary if HOST_OS == :macos
 end
@@ -45,6 +53,7 @@ def build_module
   mkdir_p File.dirname(MODULE_LIBRARY), verbose: false
   following = "#{MODULE_LIBRARY}.next"
   blood "build", "module.module_call", "--dev", "--emit", "dylib", "-o", following
+  copy_sound_files File.dirname(MODULE_LIBRARY)
   File.rename following, MODULE_LIBRARY
 end
 

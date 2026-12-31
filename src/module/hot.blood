@@ -66,6 +66,6 @@ pub fn module_call(op: u32, a: u64, b: u64, c: u64, d: u64) -> u64 {
     .Layout => layout()
     .SaveVersion => SAVE_VERSION.to_u64()
     .Atlas => shared.hot_box<Vec<u8>>(atlas())
-    .Sounds => shared.hot_box<Vec<Vec<u8>>>(sounds())
+    .Sounds => shared.hot_box<Vec<shared.SoundFile>>(sounds())
   }
 }

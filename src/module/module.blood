@@ -48,7 +48,9 @@ pub fn Module.update_view(mut m: Module, input: shared.ViewInput, mut settings: 
 
 pub fn atlas() -> Vec<u8> { view.atlas_file() }
 
-pub fn sounds() -> Vec<Vec<u8>> { [view.sound_file(sound.file()) for sound in view.SOUNDS] }
+pub fn sounds() -> Vec<shared.SoundFile> {
+  [shared.SoundFile { name: sound.file(), data: view.sound_file(sound.file()) } for sound in view.SOUNDS]
+}
 
 pub fn layout() -> u64 {
   let hash = shared.HASH_SEED

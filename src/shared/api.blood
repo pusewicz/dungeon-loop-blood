@@ -43,6 +43,11 @@ pub struct ViewOutput {
   pub frame: Frame
 }
 
+pub struct SoundFile {
+  pub name: str = ""
+  pub data: Vec<u8> = []
+}
+
 pub service Api {
   fn start(seed: u64) -> States
   fn stop(states: States)
@@ -57,5 +62,5 @@ pub service Api {
   fn layout() -> u64
   fn save_version() -> u32
   fn atlas() -> Vec<u8>
-  fn sounds() -> Vec<Vec<u8>>
+  fn sounds() -> Vec<SoundFile>
 }
