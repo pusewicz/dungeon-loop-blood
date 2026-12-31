@@ -56,9 +56,9 @@ def embedded_rooms_text
   end
   doors = JSON.parse(File.read(ROOM_TILESET)).fetch("tiles").select { |tile| tile["type"] == "Door" }.map { |tile| tile.fetch("id") }
   "namespace game\n\n" \
-    "pub const ROOM_CELLS: i32 = #{ROOM_CELLS}\n" \
-    "pub const ROOM_NAMES: [str; #{paths.size}] = [#{paths.map { |path| File.basename(path, ".tmj").dump }.join(", ")}]\n" \
-    "pub const DOOR_TILES: [u32; #{doors.size}] = [#{doors.join(", ")}]\n" +
+  "pub const ROOM_CELLS: i32 = #{ROOM_CELLS}\n" \
+  "pub const ROOM_NAMES: [str; #{paths.size}] = [#{paths.map { |path| File.basename(path, ".tmj").dump }.join(", ")}]\n" \
+  "pub const DOOR_TILES: [u32; #{doors.size}] = [#{doors.join(", ")}]\n" +
     blood_numbers("ROOM_FLOORS", rooms.flat_map { |room| room_layer(room, "Floor") }) +
     blood_numbers("ROOM_WALLS", rooms.flat_map { |room| room_layer(room, "Walls") })
 end

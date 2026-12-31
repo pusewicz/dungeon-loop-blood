@@ -17,7 +17,7 @@ class Picture
     raise "#{path} must have a palette and no interlace" unless kind == PALETTE && interlace.zero?
 
     alphas = chunks.fetch("tRNS", "").bytes
-    @colors = chunks.fetch("PLTE").bytes.each_slice(3).each_with_index.map { |color, index| [*color, alphas.fetch(index, 255)] }
+    @colors = chunks.fetch("PLTE").bytes.each_slice(3).with_index.map { |color, index| [*color, alphas.fetch(index, 255)] }
     @pixels = rows(Zlib.inflate(chunks.fetch("IDAT"))).flat_map { |row| colors_of(row) }
   end
 
