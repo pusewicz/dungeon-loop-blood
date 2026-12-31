@@ -8,7 +8,11 @@ pub struct Save {
   pub count: u32 = 0
 }
 
-pub const SAVE_SIZES: [u64; 1] = [4]
+// GAME: after a release, keep the old layout as a step here: its size, and a procedure that
+// changes its bytes to the next version. The last step is the newest `Save`.
+pub fn save_steps() -> Vec<shared.SaveStep> {
+  [shared.SaveStep { size: 4, upgrade: shared.save_newest }]
+}
 
 pub fn Save.write(save: Save) -> Vec<u8> {
   let data: Vec<u8> = []
@@ -23,10 +27,6 @@ priv fn read_newest(data: [u8]) -> Option<Save> {
 }
 
 pub fn save_read(version: u32, data: [u8]) -> Option<Save> {
-  if version < 1 || version > SAVE_VERSION { return .None }
-  if data.len() != SAVE_SIZES[(version - 1).to_u64()] { return .None }
-  match version {
-    1 => read_newest(data)
-    _ => .None
-  }
+  let newest = shared.save_upgrade(save_steps(), version, data)?
+  read_newest(newest)
 }

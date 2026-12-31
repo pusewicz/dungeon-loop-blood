@@ -1,0 +1,44 @@
+namespace shared
+
+priv fn first_bytes(count: u32) -> Vec<u8> {
+  let data: Vec<u8> = []
+  data.push_u32_le(count)
+  data
+}
+
+priv fn second_bytes(best: u32, count: u32) -> Vec<u8> {
+  let data: Vec<u8> = []
+  data.push_u32_le(best)
+  data.push_u32_le(count)
+  data
+}
+
+priv fn third_bytes(count: u64, best: u32, extra: u32) -> Vec<u8> {
+  let data: Vec<u8> = []
+  data.push_u64_le(count)
+  data.push_u32_le(best)
+  data.push_u32_le(extra)
+  data
+}
+
+priv fn upgrade_first(data: [u8]) -> Vec<u8> {
+  let reader = std.bytes.Reader.new(data)
+  second_bytes(100, reader.u32_le() ?? 0)
+}
+
+priv fn upgrade_second(data: [u8]) -> Vec<u8> {
+  let reader = std.bytes.Reader.new(data)
+  let best = reader.u32_le() ?? 0
+  let count = reader.u32_le() ?? 0
+  third_bytes(count.to_u64(), best, 5)
+}
+
+test "a save goes through each upgrade after its version" {
+  let steps = [SaveStep { size: 4, upgrade: upgrade_first }, SaveStep { size: 8, upgrade: upgrade_second }, SaveStep { size: 16, upgrade: save_newest }]
+  assert save_upgrade(steps, 1, first_bytes(7)) == .Some(third_bytes(7, 100, 5))
+  assert save_upgrade(steps, 2, second_bytes(30, 8)) == .Some(third_bytes(8, 30, 5))
+  assert save_upgrade(steps, 3, third_bytes(9, 40, 1)) == .Some(third_bytes(9, 40, 1))
+  assert save_upgrade(steps, 0, first_bytes(7)).is_none()
+  assert save_upgrade(steps, 4, third_bytes(9, 40, 1)).is_none()
+  assert save_upgrade(steps, 3, first_bytes(7)).is_none()
+}

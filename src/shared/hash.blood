@@ -4,8 +4,7 @@ pub const HASH_SEED: u64 = 0xcbf29ce484222325
 
 @overflow(wrap)
 pub fn hash_number(hash: u64, number: u64) -> u64 {
-  let mixed = (hash ^ number) * 0x100000001b3
-  mixed ^ (mixed >> 29)
+  (hash ^ number) * 0x100000001b3
 }
 
 pub fn hash_float(hash: u64, number: f32) -> u64 { hash_number(hash, number.to_bits().to_u64()) }

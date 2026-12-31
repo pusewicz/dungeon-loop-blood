@@ -1,0 +1,46 @@
+namespace shared
+
+const MATH_HASH: u64 = 0x258ba9b159bdb2a8
+
+priv fn near(value: f32, expected: f64) -> bool {
+  (value.to_f64() - expected).abs() <= 0.000001 * std.f64.max(1.0, expected.abs())
+}
+
+test "math is correct" {
+  let step: i32 = -4000
+  while step <= 4000 {
+    let x = step.to_f32() * 0.037
+    let value = x.to_f64()
+    assert near(real_sin(x), value.sin())
+    assert near(real_cos(x), value.cos())
+    assert near(real_exp(x * 0.1), (x * 0.1).to_f64().exp())
+    if value.cos().abs() > 0.01 { assert near(real_tan(x), value.tan()) }
+    if step > 0 {
+      assert near(real_log(x), value.ln())
+      assert near(real_pow(x, 1.3), value.pow(1.3f32.to_f64()))
+    }
+    step += 1
+  }
+}
+
+test "math gives the same bits on each system" {
+  let hash = HASH_SEED
+  for step in 1..2001i32 {
+    let x = step.to_f32() * 0.37
+    for value in [real_sin(x), real_cos(x), real_tan(x), real_log(x), real_pow(x, 1.3), real_exp(x * 0.01)] {
+      hash = hash_float(hash, value)
+    }
+  }
+  assert hash == MATH_HASH
+}
+
+test "math has the special values" {
+  assert real_sin(std.f32.INFINITY).is_nan() && real_cos(std.f32.NAN).is_nan() && real_tan(-std.f32.INFINITY).is_nan()
+  assert real_sin(0.0) == 0.0 && real_cos(0.0) == 1.0
+  assert real_exp(1000.0) == std.f32.INFINITY && real_exp(-1000.0) == 0.0 && real_exp(std.f32.NAN).is_nan()
+  assert real_log(0.0) == -std.f32.INFINITY && real_log(-1.0).is_nan() && real_log(std.f32.INFINITY) == std.f32.INFINITY
+  assert real_pow(5.0, 0.0) == 1.0 && real_pow(1.0, std.f32.NAN) == 1.0 && real_pow(-8.0, 3.0) == -512.0
+  assert real_pow(-8.0, 0.5).is_nan() && real_pow(0.0, -1.0) == std.f32.INFINITY && real_pow(0.0, 2.0) == 0.0
+  assert real_pow(2.0, std.f32.INFINITY) == std.f32.INFINITY && real_pow(0.5, std.f32.INFINITY) == 0.0
+  assert real_pow(std.f32.INFINITY, -1.0) == 0.0 && real_pow(1.5, std.f32.NAN).is_nan()
+}

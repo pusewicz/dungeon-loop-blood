@@ -46,7 +46,7 @@ test "a diagonal move is as fast as a straight one" {
 test "a save comes back equal" {
   let save = Save { count: 77 }
   let data = save.write()
-  assert data.len() == SAVE_SIZES[(SAVE_VERSION - 1).to_u64()]
+  assert data.len() == save_steps()[(SAVE_VERSION - 1).to_u64()].size
   assert save_read(SAVE_VERSION, data) == .Some(save)
 }
 
@@ -57,8 +57,8 @@ test "a save with a wrong version or size is refused" {
   assert save_read(SAVE_VERSION, data[1..]).is_none()
 }
 
-test "each save version has a size" {
-  assert SAVE_SIZES.len() == SAVE_VERSION.to_u64()
+test "each save version has a step" {
+  assert save_steps().len() == SAVE_VERSION.to_u64()
 }
 
 test "another seed starts at another place and the same seed ends in the same state" {

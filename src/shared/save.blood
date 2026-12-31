@@ -1,0 +1,24 @@
+namespace shared
+
+@derive(Copy)
+pub struct SaveStep {
+  pub size: u64
+  pub upgrade: fn([u8]) -> Vec<u8>
+}
+
+pub fn save_newest(data: [u8]) -> Vec<u8> { data.to_vec() }
+
+priv fn upgraded(steps: [SaveStep], index: u64, move data: Vec<u8>) -> Vec<u8> {
+  if index + 1 >= steps.len() { return data }
+  let upgrade = steps[index].upgrade
+  let next = upgrade(data).clone()
+  assert next.len() == steps[index + 1].size
+  upgraded(steps, index + 1, move next)
+}
+
+pub fn save_upgrade(steps: [SaveStep], version: u32, data: [u8]) -> Option<Vec<u8>> {
+  if version < 1 || version.to_u64() > steps.len() { return .None }
+  let index = version.to_u64() - 1
+  if data.len() != steps[index].size { return .None }
+  .Some(upgraded(steps, index, data.to_vec()))
+}
