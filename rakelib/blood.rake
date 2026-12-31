@@ -6,6 +6,7 @@ BLOOD_INSTALL = "curl -fsSL https://blood-lang.org/install.sh | sh"
 BLOOD_SOURCES = FileList["src/**/*.blood", WORKSPACE_FILE]
 INFO_FILE = "src/host/info.blood"
 COMMIT_FILE = "src/host/commit.blood"
+LAYOUTS_FILE = "src/module/layouts.blood"
 
 def blood_gap
   _, status = Open3.capture2e("blood", "--version")
@@ -44,10 +45,11 @@ def write_changed(path, text)
   File.write(path, text) unless File.exist?(path) && File.read(path) == text
 end
 
-desc "Write the names of game.rb and the commit for the Blood sources"
+desc "Write the names of game.rb, the commit and the hashes of the types for the Blood sources"
 task :info do
   write_changed INFO_FILE, info_text
   write_changed COMMIT_FILE, commit_text
+  write_changed LAYOUTS_FILE, layouts_text
 end
 
 namespace :blood do

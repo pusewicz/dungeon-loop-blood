@@ -19,7 +19,7 @@ priv fn say(text: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | speed | save-sample <file> | save-check <folder> | compare <expected> <actual> <difference>")
+  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | speed | save-sample <folder> | save-check <folder> | compare <expected> <actual> <difference>")
   2
 }
 
@@ -101,7 +101,10 @@ priv fn speed() -> u8 needs { std.sys.Stdio } {
   0
 }
 
-priv fn save_sample(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+pub fn sample_name(version: u32, layout: u64) -> str { "$version-${shared.hex(layout)}.save" }
+
+priv fn save_sample(folder: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+  let path = std.path.join(folder, sample_name(module.SAVE_VERSION, module.save_layout()))
   if std.sys.Fs.exists(path) ?? false {
     say("$path exists already. A released sample must not change")
     return 0
@@ -183,29 +186,39 @@ priv fn compare(expected_path: str, actual_path: str, difference_path: str) -> u
   1
 }
 
-pub fn save_check(folder: str) -> Vec<str> needs { std.sys.Fs } {
-  let problems: Vec<str> = []
-  for version in 1..module.SAVE_VERSION + 1 {
-    let name = "save_$version.dat"
-    let bytes = std.sys.Fs.read(std.path.join(folder, name)) ?? {
-      problems.push("$name is missing: run `rake save:sample`")
-      continue
+priv fn sample_loads(path: str, version: u32, loads: fn(u32, [u8]) -> bool) -> bool needs { std.sys.Fs } {
+  let bytes = std.sys.Fs.read(path) ?? return false
+  let save = host.save_file_decode(bytes) ?? return false
+  save.version == version && loads(version, save.data)
+}
+
+pub fn samples_fault(folder: str, newest: u32, layout: u64, loads: fn(u32, [u8]) -> bool) -> str needs { std.sys.Fs } {
+  let entries = std.sys.Fs.list(folder) ?? return "Cannot read the folder $folder"
+  let names = [entry.name.clone() for entry in entries]
+  names.sort()
+  for version in 1..newest + 1 {
+    let count: u64 = 0
+    for name in names {
+      if !name.starts_with("$version-") { continue }
+      count += 1
+      if version == newest && name != sample_name(newest, layout) {
+        return "The type Save changed after its sample $name. Increase SAVE_VERSION and add an upgrade step"
+      }
+      if !sample_loads(std.path.join(folder, name), version, loads) { return "The sample $name does not load" }
     }
-    let .Some(save) = host.save_file_decode(bytes) else {
-      problems.push("$name is damaged")
-      continue
-    }
-    let game = module.Module.new(SAMPLE_SEED)
-    if save.version != version || !game.load(save.version, save.data) {
-      problems.push("$name does not load: `Save` changed after this sample")
-      continue
-    }
-    if version == module.SAVE_VERSION && game.save() != save.data {
-      problems.push("$name is not the current `Save`: increase SAVE_VERSION, or run `rake save:sample` before the first release")
+    if count > 1 || (count == 0 && version != newest) {
+      return "Save version $version has $count samples, not 1. Make it with `rake save:sample` in a commit that has this version"
     }
   }
-  problems
+  ""
 }
+
+priv fn game_loads(version: u32, data: [u8]) -> bool {
+  let game = module.Module.new(SAMPLE_SEED)
+  game.load(version, data)
+}
+
+pub fn save_check(folder: str) -> str needs { std.sys.Fs } { samples_fault(folder, module.SAVE_VERSION, module.save_layout(), game_loads) }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
   let arguments = std.os.args()
@@ -223,11 +236,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     return compare(arguments[1], arguments[2], arguments[3])
   }
   if command == "save-check" {
-    let problems = save_check(arguments[1])
-    for problem in problems {
-      std.sys.Stdio.eprintln("save: $problem")
-    }
-    return if problems.is_empty() { 0 } else { 1 }
+    let fault = save_check(arguments[1])
+    if fault.is_empty() { return 0 }
+    std.sys.Stdio.eprintln(fault)
+    return 1
   }
   usage()
 }

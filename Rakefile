@@ -5,6 +5,7 @@ require "open3"
 require "rake/clean"
 require "rbconfig"
 require_relative "game"
+require_relative "rakelib/layouts"
 
 Encoding.default_external = Encoding::UTF_8
 

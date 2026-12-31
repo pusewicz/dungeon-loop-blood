@@ -60,29 +60,30 @@ test "two pictures are equal up to the tolerance" {
   assert !pictures_compare(first, shared.Image.filled(shared.Int2 { x: 2, y: 4 }, shared.WHITE)).is_same_size
 }
 
-priv fn sample_data(count: u64) -> Vec<u8> {
-  let m = module.Module.new(SAMPLE_SEED)
-  for _ in 0..count {
-    m.step(shared.Input { pressed: shared.Action.Primary.bit() })
-  }
-  m.save()
-}
+priv fn fake_loads(version: u32, data: [u8]) -> bool { data.len() == version.to_u64() }
 
-priv fn sample(count: u64) -> Vec<u8> { host.save_file_encode(module.SAVE_VERSION, sample_data(count)) }
+priv fn store_sample(name: str, version: u32, size: u64) needs { std.sys.Fs } {
+  let data: Vec<u8> = Vec.filled(size, 1u8)
+  assert (try std.sys.Fs.write(std.path.join("saves", name), host.save_file_encode(version, data))).is_ok()
+}
 
 test "the check of the save samples finds each fault" {
   provide { std.sys.MemFs } {
     std.sys.Fs.make_dir_all("saves")?
-    let name = "save_${module.SAVE_VERSION}.dat"
-    let path = std.path.join("saves", name)
-    assert save_check("saves") == ["$name is missing: run `rake save:sample`"]
-    std.sys.Fs.write(path, sample(3))?
-    assert save_check("saves").is_empty()
-    std.sys.Fs.write(path, b"broken".to_vec())?
-    assert save_check("saves") == ["$name is damaged"]
-    std.sys.Fs.write(path, host.save_file_encode(module.SAVE_VERSION, b"x"))?
-    assert save_check("saves")[0].contains("does not load")
-    std.sys.Fs.write(path, host.save_file_encode(module.SAVE_VERSION + 1, sample_data(3)))?
-    assert save_check("saves")[0].contains("does not load")
+    assert samples_fault("saves", 2, 0xab, fake_loads).contains("Save version 1 has 0 samples")
+    store_sample("1-01.save", 1, 1)
+    assert samples_fault("saves", 2, 0xab, fake_loads) == ""
+    store_sample("2-00000000000000ab.save", 2, 2)
+    assert samples_fault("saves", 2, 0xab, fake_loads) == ""
+    assert samples_fault("saves", 2, 0xcd, fake_loads).contains("The type Save changed after its sample")
+    store_sample("1-02.save", 1, 1)
+    assert samples_fault("saves", 2, 0xab, fake_loads).contains("Save version 1 has 2 samples")
+    std.sys.Fs.remove("saves/1-02.save")?
+    std.sys.Fs.remove("saves/2-00000000000000ab.save")?
+    store_sample("1-01.save", 1, 3)
+    assert samples_fault("saves", 2, 0xab, fake_loads).contains("does not load")
+    std.sys.Fs.write("saves/1-01.save", b"broken".to_vec())?
+    assert samples_fault("saves", 2, 0xab, fake_loads).contains("does not load")
+    assert sample_name(3, 0xab) == "3-00000000000000ab.save"
   }
 }

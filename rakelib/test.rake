@@ -27,13 +27,71 @@ namespace :save do
   desc "Keep a sample of the current save version in #{SAVE_SAMPLES_DIR}"
   task sample: "build:tools" do
     mkdir_p SAVE_SAMPLES_DIR, verbose: false
-    version = File.read("src/game/save.blood")[/SAVE_VERSION: u32 = (\d+)/, 1]
-    sh TOOLS_BINARY, "save-sample", "#{SAVE_SAMPLES_DIR}/save_#{version}.dat"
+    sh TOOLS_BINARY, "save-sample", SAVE_SAMPLES_DIR
   end
 
   desc "Fail if a save version has no sample, or a sample does not load"
   task check: "build:tools" do
     sh TOOLS_BINARY, "save-check", SAVE_SAMPLES_DIR
+  end
+end
+
+LAYOUT_BASE = <<~BLOOD
+  namespace demo
+
+  @derive(Copy, Eq)
+  pub enum Kind {
+    A
+    B
+  }
+
+  pub struct Inner {
+    pub health: f32 = 0.0
+    pub speed: f32 = 0.0
+  }
+
+  struct Other {
+    other: i32
+  }
+
+  pub struct Outer {
+    pub inner: Inner
+    pub list: [Inner; 3]
+    pub kind: Kind = .A
+    pub update: fn(Inner) -> bool
+  }
+BLOOD
+LAYOUT_CHANGES = {
+  "swapped fields" => ["pub health: f32 = 0.0\n  pub speed: f32 = 0.0", "pub speed: f32 = 0.0\n  pub health: f32 = 0.0"],
+  "another type" => ["health: f32", "health: i32"],
+  "another name" => ["health: f32", "life: f32"],
+  "another array size" => ["[Inner; 3]", "[Inner; 4]"],
+  "another enum order" => ["A\n  B", "B\n  A"],
+  "a new enum value" => ["  B\n", "  B\n  C\n"],
+  "a new field" => ["pub kind: Kind = .A", "pub kind: Kind = .A\n  pub extra: u8"],
+  "another parameter" => ["fn(Inner)", "fn(Other)"]
+}.freeze
+LAYOUT_SAME = {
+  "a comment" => ["pub struct Inner {", "// moved\n\npub struct Inner {\n  // the life"],
+  "a change of a type that is not used" => ["other: i32", "other: i64"],
+  "another default value" => ["pub speed: f32 = 0.0", "pub speed: f32 = 2.5"],
+  "another visibility" => ["pub health", "health"]
+}.freeze
+
+namespace :test do
+  desc "Prove that the hash of a type changes with its fields and with the types that it uses"
+  task :layouts do
+    hash = ->(text) { Layouts.new([text]).hash("demo.Outer") }
+    changed = lambda do |from, to|
+      abort "The test of the hashes does not find #{from.inspect}" unless LAYOUT_BASE.include?(from)
+      hash.call(LAYOUT_BASE.sub(from) { to }) != hash.call(LAYOUT_BASE)
+    end
+    missed = LAYOUT_CHANGES.reject { |_, (from, to)| changed.call(from, to) }.keys
+    wrong = LAYOUT_SAME.select { |_, (from, to)| changed.call(from, to) }.keys
+    abort "The hash misses: #{missed.join(", ")}" if missed.any?
+    abort "The hash changes after: #{wrong.join(", ")}" if wrong.any?
+    LAYOUT_TYPES.each_value { |type| Layouts.new(layout_sources.map { |path| File.read(path, encoding: "UTF-8") }).hash(type) }
+    puts "The hash of a type finds #{LAYOUT_CHANGES.size} changes"
   end
 end
 
@@ -146,7 +204,7 @@ end
 
 desc "Run all checks before a release: doctor, lint, tests with sanitizers, references"
 task :check do
-  %w[doctor lint lint:ruby test test:layers test:asan test:tsan test:release test:private playtest reference:check].each do |name|
+  %w[doctor lint lint:ruby test test:layouts test:layers test:asan test:tsan test:release test:private playtest reference:check].each do |name|
     puts "== #{name}"
     Rake::Task[name].invoke
   end

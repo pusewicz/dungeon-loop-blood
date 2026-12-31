@@ -52,9 +52,12 @@ pub fn sounds() -> Vec<Vec<u8>> { [view.sound_file(sound.file()) for sound in vi
 
 pub fn layout() -> u64 {
   let hash = shared.HASH_SEED
-  hash = shared.hash_number(hash, std.mem.size_of<game.State>())
-  hash = shared.hash_number(hash, std.mem.size_of<shared.Input>())
+  hash = shared.hash_number(hash, LAYOUT_GAME)
+  hash = shared.hash_number(hash, LAYOUT_INPUT)
+  hash = shared.hash_number(hash, LAYOUT_SAVE)
   hash = shared.hash_number(hash, SAVE_VERSION.to_u64())
   hash = shared.hash_number(hash, TICKS_PER_SECOND)
   hash
 }
+
+pub fn save_layout() -> u64 { LAYOUT_SAVE }

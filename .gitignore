@@ -8,5 +8,6 @@
 /.cache/
 /.ruby-lsp/
 /src/host/commit.blood
+/src/module/layouts.blood
 /src/view/embedded.blood
 /src/passes/embedded.blood
