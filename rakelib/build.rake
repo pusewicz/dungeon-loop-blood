@@ -10,9 +10,11 @@ def symbols_binary(config)
   "#{host_binary(config)}.symbols"
 end
 
+STRIP_FLAGS = { macos: %w[-S -x], linux: %w[--strip-all] }.freeze
+
 def strip_binary(source, target)
   cp source, target, verbose: false
-  sh "strip", "--strip-all", target, verbose: false if HOST_OS == :linux
+  sh "strip", *STRIP_FLAGS.fetch(HOST_OS), target, verbose: false if STRIP_FLAGS.key?(HOST_OS)
 end
 
 LIBRARY_EXTENSIONS = { macos: "dylib", linux: "so", windows: "dll" }.freeze
