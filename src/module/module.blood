@@ -1,0 +1,55 @@
+namespace module
+
+pub const TICKS_PER_SECOND: u64 = game.TICKS_PER_SECOND
+pub const SAVE_VERSION: u32 = game.SAVE_VERSION
+pub const ATLAS_FILE: str = "atlas.png"
+
+pub struct Module {
+  priv rules: game.State
+  priv look: view.State
+}
+
+pub fn Module.new(seed: u64) -> Module {
+  let rules = game.State.new(seed)
+  Module { rules, look: view.State.new(rules) }
+}
+
+pub fn Module.step(mut m: Module, input: shared.Input) { m.rules.step(input) }
+
+pub fn Module.bot(m: Module) -> shared.Input { game.bot_input(m.rules) }
+
+pub fn Module.status(m: Module) -> shared.Status {
+  shared.Status {
+    seed: m.rules.seed,
+    tick: m.rules.tick,
+    hash: m.rules.hash(),
+    valid: m.rules.is_valid(),
+    bot_finished: game.bot_finished(m.rules),
+    save_revision: m.rules.save_revision,
+  }
+}
+
+pub fn Module.save(m: Module) -> Vec<u8> { m.rules.save.write() }
+
+pub fn Module.load(mut m: Module, version: u32, data: [u8]) -> bool {
+  let .Some(save) = game.save_read(version, data) else { return false }
+  m.rules.save = save
+  true
+}
+
+pub fn Module.restart_view(mut m: Module) { m.look = view.State.new(m.rules) }
+
+pub fn Module.update_view(mut m: Module, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) {
+  m.look.update(m.rules, input, mut settings, mut frame)
+}
+
+pub fn sound_files() -> Vec<str> { [sound.file() for sound in view.SOUNDS] }
+
+pub fn layout() -> u64 {
+  let hash = shared.HASH_SEED
+  hash = shared.hash_number(hash, std.mem.size_of<game.State>())
+  hash = shared.hash_number(hash, std.mem.size_of<shared.Input>())
+  hash = shared.hash_number(hash, SAVE_VERSION.to_u64())
+  hash = shared.hash_number(hash, TICKS_PER_SECOND)
+  hash
+}

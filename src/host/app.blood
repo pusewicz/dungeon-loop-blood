@@ -1,0 +1,169 @@
+namespace host
+
+pub const AUDIO_CHANNELS: u64 = 2
+
+pub struct App {
+  pub options: Options
+  pub game: module.Module
+  pub clock: Clock = Clock {}
+  pub frame: shared.Frame = shared.Frame {}
+  pub settings: shared.Settings = shared.Settings {}
+  pub stored: shared.Settings = shared.Settings {}
+  pub mixer: engine.audio.Mixer
+  pub passes: passes.Passes = passes.Passes {}
+  pub data: UserData = UserData {}
+  pub session: Session = Session {}
+  pub replay: Replay = Replay {}
+  pub save_revision: u32 = 0
+  pub was_paused: bool = false
+  pub different_logged: bool = false
+  pub frames: u64 = 0
+}
+
+pub enum Started {
+  Ready(App)
+  Failed(str)
+}
+
+pub fn volume_level(steps: i32) -> f32 {
+  let part = shared.clamp_i32(steps, 0, shared.VOLUME_STEPS).to_f32() / shared.VOLUME_STEPS.to_f32()
+  part * part
+}
+
+pub fn seed_from(stamp: u64) -> u64 {
+  let seed = shared.hash_number(shared.HASH_SEED, stamp)
+  if seed == 0 { 1 } else { seed }
+}
+
+priv fn load_assets(mut app: App, folder: str) -> Option<str> needs { std.sys.Fs } {
+  let atlas_path = std.path.join(folder, module.ATLAS_FILE)
+  let atlas_bytes = std.sys.Fs.read(atlas_path) ?? return .Some("The file $atlas_path is missing.")
+  let atlas = engine.codec.png_decode(atlas_bytes) ?? return .Some("The file $atlas_path is not a PNG picture.")
+  if !app.passes.load(move atlas) { return .Some("The file $atlas_path is empty.") }
+  let clips: Vec<shared.Clip> = []
+  for name in module.sound_files() {
+    let path = std.path.join(folder, name)
+    let bytes = std.sys.Fs.read(path) ?? return .Some("The file $path is missing.")
+    let clip = engine.codec.wav_decode(bytes) ?? return .Some("The file $path is not a WAV sound with 16 bits.")
+    clips.push(move clip)
+  }
+  app.mixer.set_clips(move clips)
+  .None
+}
+
+pub fn app_start(options: Options, data_folder: str, assets_folder: str, stamp: u64) -> Started needs { std.sys.Fs, std.sys.Stdio } {
+  let replay = Replay {}
+  if !options.replay.is_empty() {
+    replay = replay_load(options.replay) ?? return .Failed("The replay file cannot be read.")
+  }
+  let seed = if replay.loaded { replay.header.seed } else if options.seed != 0 { options.seed } else { seed_from(stamp) }
+  let app = App { options: options.clone(), game: module.Module.new(seed), mixer: engine.audio.Mixer.new(), replay: move replay }
+  if load_assets(mut app, assets_folder) is .Some(message) { return .Failed(message) }
+
+  app.data = user_data_open(data_folder)
+  app.settings = app.data.load_settings()
+  if shared.language_of(options.language) is .Some(language) { app.settings.language = language }
+  app.stored = app.settings
+
+  let header = SessionHeader { version: GAME_VERSION, commit: GAME_COMMIT, layout: module.layout(), seed }
+  if app.replay.loaded {
+    if !app.replay.begin(mut app.game) { return .Failed("The replay file is from other rules.") }
+    app.data.log("replay: commit ${app.replay.header.commit}, ${app.replay.last} ticks")
+  } else {
+    let loaded = app.data.load_game(mut app.game)
+    header.save_version = loaded.version
+    header.save = loaded.data.clone()
+    if app.data.save_locked { app.data.log("save: the file is from a newer version, and stays as it is") }
+    if app.data.is_open() && !options.bot { app.session = session_open(app.data.directory, header, stamp) }
+  }
+  app.game.restart_view()
+  app.save_revision = app.game.status().save_revision
+  app.data.log("start: $GAME_ID $GAME_VERSION ($GAME_COMMIT), seed $seed")
+  .Ready(move app)
+}
+
+priv fn App.tick_input(mut app: App, window: shared.Input, pressed: u32) -> Option<shared.Input> {
+  if app.replay.loaded { return app.replay.input() }
+  if app.options.bot { return .Some(app.game.bot()) }
+  .Some(shared.Input { pressed, ..window })
+}
+
+priv fn App.step(mut app: App, input: shared.Input) needs { std.sys.Fs, std.sys.Stdio } {
+  app.session.record_input(input)
+  app.game.step(input)
+  let hash = app.game.status().hash
+  app.session.record_hash(hash)
+  if !app.replay.loaded { return }
+  app.replay.check(hash)
+  if app.replay.different_at is .Some(tick) {
+    if !app.different_logged { app.data.log("replay: the state is different at tick $tick") }
+    app.different_logged = true
+  }
+}
+
+priv fn App.apply_volumes(mut app: App) {
+  let muted = app.options.mute
+  app.mixer.volumes.master = if muted { 0.0 } else { volume_level(app.settings.volume(.Master)) }
+  app.mixer.volumes.groups[shared.SoundGroup.Effects.index()] = volume_level(app.settings.volume(.Effects))
+  app.mixer.volumes.groups[shared.SoundGroup.Music.index()] = volume_level(app.settings.volume(.Music))
+  app.mixer.volumes.groups[shared.SoundGroup.Interface.index()] = volume_level(app.settings.volume(.Interface))
+  app.mixer.paused[shared.SoundGroup.Effects.index()] = app.frame.paused
+  app.mixer.paused[shared.SoundGroup.Music.index()] = app.frame.paused
+}
+
+pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio } {
+  let ticks = app.clock.advance(seconds, window.input.pressed)
+  if app.was_paused {
+    app.clock.left = 0.0
+    let _ = app.clock.take_pressed()
+  } else {
+    for _ in 0..ticks {
+      let input = app.tick_input(window.input, app.clock.take_pressed()) ?? break
+      app.step(input)
+    }
+  }
+
+  let view_input = shared.ViewInput {
+    seconds: std.f64.min(seconds, MAX_FRAME_SECONDS).to_f32(),
+    tick_fraction: if app.was_paused { 1.0 } else { app.clock.tick_fraction() },
+    pressed: window.input.pressed,
+    device: window.device,
+    prompts: prompts.clone(),
+    captured: window.captured.is_some(),
+    interrupted: window.interrupted || (app.options.paused && app.frames == 0),
+  }
+  if window.captured is .Some(captured) {
+    engine.platform.bindings_assign(mut app.settings, captured)
+  }
+  app.frame.clear(shared.picture_layout(output, shared.PICTURE_KIND))
+  app.game.update_view(view_input, mut app.settings, mut app.frame)
+  app.was_paused = app.frame.paused
+  app.frames += 1
+
+  app.apply_volumes()
+  app.mixer.update(app.frame.sounds, app.frame.loops)
+
+  let revision = app.game.status().save_revision
+  if revision != app.save_revision {
+    app.save_revision = revision
+    if !app.replay.loaded && !app.options.bot && !app.data.store_game(app.game) && app.data.is_open() {
+      app.data.log("save: the file cannot be written")
+    }
+  }
+  if app.settings != app.stored {
+    app.stored = app.settings
+    if !app.data.store_settings(app.settings) && app.data.is_open() { app.data.log("settings: the file cannot be written") }
+  }
+}
+
+pub fn App.draw(mut app: App) { app.passes.draw(app.frame.picture) }
+
+pub fn App.is_finished(app: App) -> bool {
+  app.frame.quit || (app.replay.loaded && app.replay.is_finished())
+}
+
+pub fn App.finish(mut app: App) needs { std.sys.Fs, std.sys.Stdio } {
+  app.session.close()
+  let status = app.game.status()
+  app.data.log("end: tick ${status.tick}, state ${shared.hex(status.hash)}")
+}

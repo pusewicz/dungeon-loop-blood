@@ -1,0 +1,14 @@
+namespace engine.codec
+
+pub fn png_decode(data: [u8]) -> Option<shared.Image> {
+  let decoded: Option<image.Image> = try image.png_decode(data, image.Caps.default(), .Libpng)
+  let .Some(picture) = decoded else { return .None }
+  let size = shared.Int2 { x: picture.w.to_i32(), y: picture.h.to_i32() }
+  .Some(shared.Image { size, pixels: picture.pixels })
+}
+
+pub fn png_encode(picture: shared.Image) -> Vec<u8> {
+  let source = image.Image { w: picture.size.x.to_u32(), h: picture.size.y.to_u32(), pixels: picture.pixels.clone() }
+  let encoded: Option<Vec<u8>> = try image.png_encode(source)
+  encoded ?? []
+}

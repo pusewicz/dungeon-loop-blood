@@ -1,0 +1,13 @@
+Package {
+    name: "host"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    test_caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "shared" }
+        Dep { name: "module" }
+        Dep { name: "passes" }
+        Dep { name: "engine.audio" }
+        Dep { name: "engine.codec" }
+        Dep { name: "engine.platform" }
+    ]
+}

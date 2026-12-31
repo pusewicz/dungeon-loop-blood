@@ -1,0 +1,88 @@
+namespace shared
+
+@derive(Copy, Eq)
+pub enum PictureKind {
+  Fixed
+  Window
+}
+
+// GAME: choose the size of the picture. Fixed is pixel art of this size, Window is the size of the
+// window.
+pub const CANVAS_SMALLEST: Int2 = Int2 { x: 320, y: 180 }
+pub const PICTURE_KIND: PictureKind = .Fixed
+pub const MAX_SPRITES: u64 = 2048
+
+@derive(Copy, Eq)
+pub struct PictureLayout {
+  pub pixels: Int2 = Int2 {}
+  pub canvas: Int2 = Int2 {}
+  pub scale: i32 = 1
+}
+
+@derive(Copy, Eq)
+pub struct Color {
+  pub r: f32 = 0.0
+  pub g: f32 = 0.0
+  pub b: f32 = 0.0
+  pub a: f32 = 1.0
+}
+
+pub const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+
+@derive(Copy, Eq)
+pub struct Sprite {
+  pub position: Vec2
+  pub size: Vec2
+  pub source: Vec2
+  pub extent: Vec2
+  pub color: Color
+}
+
+// GAME: add the data that your passes need, for example a camera and models.
+pub struct Picture {
+  pub layout: PictureLayout = PictureLayout {}
+  pub background: Color = Color {}
+  pub sprites: Vec<Sprite> = []
+}
+
+pub fn picture_layout(output: Int2, kind: PictureKind) -> PictureLayout {
+  if kind == .Fixed {
+    return PictureLayout { pixels: CANVAS_SMALLEST, canvas: CANVAS_SMALLEST, scale: 1 }
+  }
+  let pixels = Int2 { x: max_i32(output.x, CANVAS_SMALLEST.x), y: max_i32(output.y, CANVAS_SMALLEST.y) }
+  let scale = min_i32(pixels.x / CANVAS_SMALLEST.x, pixels.y / CANVAS_SMALLEST.y)
+  PictureLayout { pixels, canvas: Int2 { x: pixels.x / scale, y: pixels.y / scale }, scale }
+}
+
+pub fn Picture.canvas(picture: Picture) -> Vec2 { picture.layout.canvas.to_vec2() }
+
+pub fn Picture.clear(mut picture: Picture, layout: PictureLayout) {
+  picture.layout = layout
+  picture.background = Color {}
+  picture.sprites.clear()
+}
+
+pub fn Picture.sprite(mut picture: Picture, sprite: Sprite) {
+  assert picture.sprites.len() < MAX_SPRITES
+  picture.sprites.push(sprite)
+}
+
+pub struct Image {
+  pub size: Int2 = Int2 {}
+  pub pixels: Vec<u8> = []
+}
+
+pub fn Image.filled(size: Int2, color: Color) -> Image {
+  let image = Image { size, pixels: Vec.filled((size.x * size.y * 4).to_u64(), 0) }
+  image.fill(color)
+  image
+}
+
+pub fn color_byte(value: f32) -> u8 { (clamp_f32(value, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+
+pub fn Image.fill(mut image: Image, color: Color) {
+  let bytes: [u8; 4] = [color_byte(color.r), color_byte(color.g), color_byte(color.b), color_byte(color.a)]
+  for index in 0..image.pixels.len() {
+    image.pixels[index] = bytes[index % 4]
+  }
+}

@@ -1,0 +1,34 @@
+namespace host
+
+pub const MAX_FRAME_SECONDS: f64 = 0.25
+const SLEEP_GAP_NS: u64 = 3_000_000_000
+
+@derive(Copy)
+pub struct Clock {
+  pub left: f64 = 0.0
+  pub pressed: u32 = 0
+  pub wall: u64 = 0
+}
+
+pub fn Clock.advance(mut clock: Clock, seconds: f64, pressed: u32) -> u64 {
+  let rate = module.TICKS_PER_SECOND.to_f64()
+  clock.pressed |= pressed
+  clock.left += std.f64.min(seconds, MAX_FRAME_SECONDS)
+  let ticks = (clock.left * rate + 0.000001).to_u64()
+  clock.left = std.f64.max(clock.left - ticks.to_f64() / rate, 0.0)
+  ticks
+}
+
+pub fn Clock.take_pressed(mut clock: Clock) -> u32 {
+  let pressed = clock.pressed
+  clock.pressed = 0
+  pressed
+}
+
+pub fn Clock.tick_fraction(clock: Clock) -> f32 { (clock.left * module.TICKS_PER_SECOND.to_f64()).to_f32() }
+
+pub fn Clock.slept(mut clock: Clock, now: u64) -> bool {
+  let previous = clock.wall
+  clock.wall = now
+  previous != 0 && now > previous && now - previous > SLEEP_GAP_NS
+}

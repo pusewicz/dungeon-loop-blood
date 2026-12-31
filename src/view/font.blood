@@ -1,0 +1,115 @@
+namespace view
+
+pub const GLYPH_EXTENT: shared.Vec2 = shared.Vec2 { x: 8.0, y: 12.0 }
+pub const GLYPH_ORIGIN: shared.Vec2 = shared.Vec2 { x: 0.0, y: 16.0 }
+pub const GLYPH_ADVANCE: f32 = 6.0
+pub const GLYPH_OVERHANG: f32 = 1.0
+pub const GLYPH_COLUMNS: u64 = 32
+pub const PROMPT_HEIGHT: f32 = 14.0
+pub const PROMPT_MARK: str = "@"
+
+const FONT_RANGES: [(u32, u32); 2] = [(0x20, 0x7e), (0xa0, 0x17e)]
+pub const FONT_EXTRA: str = "‘’‚“”„–—…•€←↑→↓○□△"
+const SHADE: shared.Color = shared.Color { r: 0.06, g: 0.07, b: 0.12, a: 1.0 }
+
+pub fn font_glyph(letter: u32) -> Option<u64> {
+  let index: u64 = 0
+  for range in FONT_RANGES {
+    if letter >= range.0 && letter <= range.1 { return .Some(index + (letter - range.0).to_u64()) }
+    index += (range.1 - range.0).to_u64() + 1
+  }
+  for extra in FONT_EXTRA.chars() {
+    let code: u32 = extra
+    if code == letter { return .Some(index) }
+    index += 1
+  }
+  .None
+}
+
+pub fn font_glyph_count() -> u64 {
+  let count: u64 = 0
+  for range in FONT_RANGES {
+    count += (range.1 - range.0).to_u64() + 1
+  }
+  for _ in FONT_EXTRA.chars() {
+    count += 1
+  }
+  count
+}
+
+pub fn font_has(text: str) -> bool {
+  for letter in text.chars() {
+    let code: u32 = letter
+    if font_glyph(code).is_none() { return false }
+  }
+  true
+}
+
+pub fn text_width(text: str) -> f32 {
+  let count: u64 = 0
+  for _ in text.chars() {
+    count += 1
+  }
+  count.to_f32() * GLYPH_ADVANCE
+}
+
+priv fn draw_glyphs(mut frame: shared.Frame, text: str, position: shared.Vec2, color: shared.Color) {
+  let left = position.x
+  let unknown = font_glyph('?') ?? 0
+  for letter in text.chars() {
+    let code: u32 = letter
+    let glyph = font_glyph(code) ?? unknown
+    let cell = shared.vec2((glyph % GLYPH_COLUMNS).to_f32(), (glyph / GLYPH_COLUMNS).to_f32())
+    frame.picture.sprite(shared.Sprite {
+      position: shared.vec2(left - GLYPH_OVERHANG, position.y),
+      size: GLYPH_EXTENT,
+      source: GLYPH_ORIGIN.add(cell.multiply(GLYPH_EXTENT)),
+      extent: GLYPH_EXTENT,
+      color,
+    })
+    left += GLYPH_ADVANCE
+  }
+}
+
+pub fn draw_text(mut frame: shared.Frame, text: str, position: shared.Vec2, color: shared.Color) {
+  draw_glyphs(mut frame, text, position.add(shared.vec2(1.0, 1.0)), SHADE)
+  draw_glyphs(mut frame, text, position, color)
+}
+
+pub fn prompt_text(prompt: shared.Prompt) -> str {
+  if !prompt.name.is_empty() && font_has(prompt.name) { prompt.name.clone() } else { prompt.position_name.clone() }
+}
+
+pub fn prompt_width(prompt: shared.Prompt) -> f32 { text_width(prompt_text(prompt)) + 5.0 }
+
+pub fn draw_prompt(mut frame: shared.Frame, prompt: shared.Prompt, position: shared.Vec2) {
+  let width = prompt_width(prompt)
+  draw_box(mut frame, shared.vec2(position.x + 1.0, position.y), shared.vec2(width - 2.0, PROMPT_HEIGHT), SHADE)
+  draw_box(mut frame, shared.vec2(position.x, position.y + 1.0), shared.vec2(width, PROMPT_HEIGHT - 2.0), SHADE)
+  draw_box(mut frame, shared.vec2(position.x + 1.0, position.y + 1.0), shared.vec2(width - 2.0, PROMPT_HEIGHT - 2.0), LIGHT)
+  draw_glyphs(mut frame, prompt_text(prompt), shared.vec2(position.x + 3.0, position.y + 1.0), SHADE)
+}
+
+priv fn centered_left(frame: shared.Frame, width: f32) -> f32 { ((frame.picture.canvas().x - width) / 2.0).floor() }
+
+pub fn draw_centered(mut frame: shared.Frame, text: str, top: f32, color: shared.Color) {
+  let left = centered_left(frame, text_width(text))
+  draw_text(mut frame, text, shared.vec2(left, top), color)
+}
+
+pub fn draw_right(mut frame: shared.Frame, text: str, right: shared.Vec2, color: shared.Color) {
+  draw_text(mut frame, text, shared.vec2(right.x - text_width(text), right.y), color)
+}
+
+pub fn draw_hint(mut frame: shared.Frame, text: str, prompt: shared.Prompt, top: f32) {
+  let mark = text.find(PROMPT_MARK) ?? text.len()
+  assert mark < text.len()
+  let before = text[0..mark].clone()
+  let after = text[mark + 1..].clone()
+  let width = text_width(before) + prompt_width(prompt) + text_width(after)
+  let left = centered_left(frame, width)
+  draw_text(mut frame, before, shared.vec2(left, top), LIGHT)
+  left += text_width(before)
+  draw_prompt(mut frame, prompt, shared.vec2(left, top - 1.0))
+  draw_text(mut frame, after, shared.vec2(left + prompt_width(prompt), top), LIGHT)
+}

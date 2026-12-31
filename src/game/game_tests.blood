@@ -1,0 +1,62 @@
+namespace game
+
+priv fn play(seed: u64, limit: u64) -> State {
+  let state = State.new(seed)
+  while !bot_finished(state) && state.tick < limit {
+    state.step(bot_input(state))
+    assert state.is_valid()
+  }
+  state
+}
+
+test "the same seed gives the same game" {
+  assert play(7, 3600).hash() == play(7, 3600).hash()
+  assert play(7, 3600).hash() != play(8, 3600).hash()
+}
+
+test "the bot finishes each seed with a valid state" {
+  for seed in 1..50u64 {
+    let state = play(seed, 3600)
+    assert bot_finished(state)
+    assert state.save.count == 4
+  }
+}
+
+test "the square stays in the room" {
+  let state = State.new(3)
+  for _ in 0..600u64 {
+    state.step(shared.Input { motion: shared.vec2(5.0, 5.0) })
+  }
+  assert state.is_valid()
+  assert state.square.position == shared.vec2((ROOM_SIZE.x - SQUARE_SIZE).to_f32(), (ROOM_SIZE.y - SQUARE_SIZE).to_f32())
+}
+
+test "a diagonal move is as fast as a straight one" {
+  let straight = State.new(1)
+  let diagonal = State.new(1)
+  straight.square.position = shared.vec2(100.0, 100.0)
+  diagonal.square.position = shared.vec2(100.0, 100.0)
+  straight.step(shared.Input { motion: shared.vec2(1.0, 0.0) })
+  diagonal.step(shared.Input { motion: shared.vec2(1.0, 1.0) })
+  let a = straight.square.position.subtract(straight.square.previous).length()
+  let b = diagonal.square.position.subtract(diagonal.square.previous).length()
+  assert (a - b).abs() < 0.001
+}
+
+test "a save comes back equal" {
+  let save = Save { count: 77 }
+  let data = save.write()
+  assert data.len() == SAVE_SIZES[(SAVE_VERSION - 1).to_u64()]
+  assert save_read(SAVE_VERSION, data) == .Some(save)
+}
+
+test "a save with a wrong version or size is refused" {
+  let data = Save { count: 1 }.write()
+  assert save_read(0, data).is_none()
+  assert save_read(SAVE_VERSION + 1, data).is_none()
+  assert save_read(SAVE_VERSION, data[1..]).is_none()
+}
+
+test "each save version has a size" {
+  assert SAVE_SIZES.len() == SAVE_VERSION.to_u64()
+}

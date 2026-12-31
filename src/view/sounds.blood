@@ -1,0 +1,25 @@
+namespace view
+
+// GAME: replace the beep with your sounds. Each one is a WAV file in `assets/sounds`.
+@derive(Copy, Eq)
+pub enum Sound {
+  Beep
+}
+
+pub const SOUNDS: [Sound; 1] = [.Beep]
+
+pub fn Sound.index(sound: Sound) -> u64 {
+  match sound {
+    .Beep => 0
+  }
+}
+
+pub fn Sound.file(sound: Sound) -> str {
+  match sound {
+    .Beep => "sounds/beep.wav"
+  }
+}
+
+pub fn sound_request(sound: Sound, group: shared.SoundGroup) -> shared.SoundRequest {
+  shared.SoundRequest { sound: sound.index(), group }
+}

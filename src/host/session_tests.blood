@@ -1,0 +1,119 @@
+namespace host
+
+priv fn header(seed: u64) -> SessionHeader {
+  SessionHeader { version: GAME_VERSION, commit: "abc", layout: module.layout(), seed }
+}
+
+priv fn inputs(count: u64) -> Vec<shared.Input> {
+  let m = module.Module.new(7)
+  let result: Vec<shared.Input> = []
+  for _ in 0..count {
+    let input = m.bot()
+    m.step(input)
+    result.push(input)
+  }
+  result
+}
+
+priv fn written(directory: str, stamp: u64, count: u64) -> str needs { std.sys.Fs } {
+  let session = session_open(directory, header(7), stamp)
+  let path = session.path.clone()
+  let m = module.Module.new(7)
+  for input in inputs(count) {
+    session.record_input(input)
+    m.step(input)
+    session.record_hash(m.status().hash)
+  }
+  session.close()
+  path
+}
+
+test "a header and an entry come back equal" {
+  let first = SessionHeader { save_version: 1, save: b"save".to_vec(), ..header(9) }
+  let reader = std.bytes.Reader.new(first.encode())
+  let .Some(second) = session_header_decode(mut reader) else {
+    assert false
+    return
+  }
+  assert second.version == first.version && second.commit == "abc" && second.seed == 9 && second.save == first.save
+  let entry = Entry { tick: 5, kind: .Input, input: shared.Input { motion: shared.vec2(0.5, -1.0), held: 3, pressed: 1 } }
+  let data: Vec<u8> = []
+  entry.encode(mut data)
+  assert data.len() == SESSION_ENTRY_SIZE
+  let entries = std.bytes.Reader.new(data)
+  assert entry_decode(mut entries) == .Some(entry)
+}
+
+test "a session plays again with the same states" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let path = written("player", 1, 400)
+    let .Some(replay) = replay_load(path) else {
+      assert false
+      return
+    }
+    let m = module.Module.new(replay.header.seed)
+    assert replay.begin(mut m)
+    let wanted = inputs(400)
+    let at: u64 = 0
+    while replay.input() is .Some(input) {
+      assert input == wanted[at]
+      m.step(input)
+      replay.check(m.status().hash)
+      at += 1
+    }
+    assert at == 400
+    assert replay.checked == 6
+    assert replay.different_at.is_none()
+  }
+}
+
+test "a replay with other rules reports the first different second" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    let path = written("player", 1, 200)
+    let .Some(replay) = replay_load(path) else {
+      assert false
+      return
+    }
+    let m = module.Module.new(replay.header.seed + 1)
+    while replay.input() is .Some(input) {
+      m.step(input)
+      replay.check(m.status().hash)
+    }
+    assert replay.different_at == .Some(60)
+  }
+}
+
+test "only the last five sessions stay" {
+  provide { std.sys.MemFs } {
+    std.sys.Fs.make_dir_all("player")?
+    for stamp in 1..9u64 {
+      let _ = written("player", stamp, 10)
+    }
+    let names = [entry.name.clone() for entry in std.sys.Fs.list("player")?]
+    assert names.len() == SESSIONS_KEPT
+    assert names[0] == session_name(4)
+    assert names[4] == session_name(8)
+  }
+}
+
+test "a broken replay is refused" {
+  assert replay_decode(b"RPLY").is_none()
+  let wrong_layout = SessionHeader { layout: 1, ..header(7) }
+  let .Some(replay) = replay_decode(wrong_layout.encode()) else {
+    assert false
+    return
+  }
+  let m = module.Module.new(7)
+  assert !replay.begin(mut m)
+}
+
+test "a session without a folder writes nothing" {
+  provide { std.sys.MemFs } {
+    let session = session_open("", header(7), 1)
+    assert !session.is_open()
+    session.record_input(shared.Input {})
+    session.close()
+  }
+}

@@ -1,0 +1,164 @@
+namespace host
+
+priv layer TestWindow: engine.platform.Platform {
+  fn open(desc: engine.platform.WindowDesc) -> bool { true }
+  fn close() {}
+  fn poll(mut events: Vec<engine.platform.Event>) { events.push(engine.platform.Event { kind: .Quit }) }
+  fn scale() -> engine.platform.WindowScale {
+    let size = shared.Int2 { x: 960, y: 540 }
+    engine.platform.WindowScale { size, pixels: size }
+  }
+  fn is_visible() -> bool { true }
+  fn present(canvas: shared.Image, fit: shared.Fit, background: shared.Color) -> bool { true }
+  fn set_full_screen(full_screen: bool) {}
+  fn key_name(code: i32) -> shared.Prompt { shared.Prompt { name: engine.platform.standard_key_name(code) } }
+  fn button_name(code: i32) -> shared.Prompt { shared.Prompt { name: engine.platform.standard_button_name(code) } }
+  fn audio_open() -> bool { false }
+  fn audio_queued() -> u64 { 0 }
+  fn audio_push(frames: [f32]) {}
+  fn ticks_ns() -> u64 { 0 }
+  fn sleep_ms(duration: u32) {}
+  fn user_folder(id: str) -> str { "player" }
+  fn base_folder() -> str { "" }
+  fn show_failure(title: str, message: str) {}
+  fn failure() -> str { "" }
+}
+
+priv fn put_assets() needs { std.sys.Fs } fails { std.sys.IoError } {
+  std.sys.Fs.make_dir_all("assets/sounds")?
+  let atlas = shared.Image.filled(shared.Int2 { x: 256, y: 148 }, shared.WHITE)
+  std.sys.Fs.write("assets/atlas.png", engine.codec.png_encode(atlas))?
+  let tone: Vec<f32> = Vec.filled(4800, 0.25f32)
+  std.sys.Fs.write("assets/sounds/beep.wav", engine.codec.wav_encode(tone))?
+}
+
+priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.Stdio } {
+  match app_start(options, data, "assets", 1) {
+    .Ready(app) => app
+    .Failed(message) => {
+      assert message == ""
+      App { options: Options {}, game: module.Module.new(1), mixer: engine.audio.Mixer.new() }
+    }
+  }
+}
+
+priv fn play(mut app: App, frames: u64) needs { std.sys.Fs, std.sys.Stdio } {
+  let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
+  for _ in 0..frames {
+    app.update(engine.platform.WindowInput {}, prompts, 1.0 / 60.0, shared.Int2 { x: 1280, y: 720 })
+  }
+}
+
+test "the same seed gives the same state and picture" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    put_assets()?
+    let first = started(Options { seed: 7, bot: true }, "")
+    let second = started(Options { seed: 7, bot: true }, "")
+    let other = started(Options { seed: 8, bot: true }, "")
+    play(mut first, 240)
+    play(mut second, 240)
+    play(mut other, 240)
+    first.draw()
+    second.draw()
+    assert first.game.status().tick == 240
+    assert first.game.status().hash == second.game.status().hash
+    assert first.game.status().hash != other.game.status().hash
+    assert first.passes.canvas.pixels == second.passes.canvas.pixels
+    assert first.passes.canvas.size == shared.CANVAS_SMALLEST
+  }
+}
+
+test "a missing picture stops the start with a message" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    let message = match app_start(Options { seed: 7 }, "", "assets", 1) {
+      .Ready(_) => ""
+      .Failed(message) => message
+    }
+    assert message.contains("atlas.png")
+  }
+}
+
+test "a session of the player is written and plays again" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    put_assets()?
+    let app = started(Options { seed: 7 }, "player")
+    assert app.session.is_open()
+    let path = app.session.path.clone()
+    let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
+    for frame in 0..180u64 {
+      let held = if frame < 90 { shared.Action.Right.bit() } else { shared.Action.Down.bit() }
+      let motion = if frame < 90 { shared.vec2(1.0, 0.0) } else { shared.vec2(0.0, 1.0) }
+      let pressed = if frame == 30 { shared.Action.Primary.bit() } else { 0 }
+      let window = engine.platform.WindowInput { input: shared.Input { motion, held: held | pressed, pressed } }
+      app.update(window, prompts, 1.0 / 60.0, shared.Int2 { x: 1280, y: 720 })
+    }
+    app.finish()
+    let hash = app.game.status().hash
+
+    let again = started(Options { replay: path }, "")
+    play(mut again, 400)
+    assert again.is_finished()
+    assert again.replay.checked == 3
+    assert again.replay.different_at.is_none()
+    assert again.game.status().hash == hash
+  }
+}
+
+test "the open menu stops the rules" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    put_assets()?
+    let app = started(Options { seed: 7, paused: true }, "")
+    play(mut app, 60)
+    assert app.frame.paused
+    assert app.game.status().tick <= 1
+  }
+}
+
+test "a record writes a picture, the sound and the state" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    put_assets()?
+    let app = started(Options { seed: 7, bot: true, record: "out", start: 1.0, width: 640, height: 400 }, "")
+    assert record(move app)
+    let picture = engine.codec.png_decode(std.sys.Fs.read("out/picture.png")?) ?? shared.Image {}
+    assert picture.size == shared.Int2 { x: 640, y: 400 }
+    assert picture.pixels.len() == 640 * 400 * 4
+    let state = std.sys.Fs.read_text("out/state.txt")?
+    assert state.starts_with("seed 7\ntick 61\n")
+    let sound = std.sys.Fs.read("out/sound.wav")?
+    assert sound.len() == 44 + RECORD_AUDIO_FRAMES * 4
+  }
+}
+
+test "a video has one picture for each frame" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    put_assets()?
+    let app = started(Options { seed: 7, bot: true, record: "out", seconds: 0.1, width: 320, height: 180 }, "")
+    assert record(move app)
+    assert std.sys.Fs.exists("out/frame-00000.png")?
+    assert std.sys.Fs.exists("out/frame-00005.png")?
+    assert !std.sys.Fs.exists("out/frame-00006.png")?
+  }
+}
+
+test "a larger picture repeats each pixel" {
+  let canvas = shared.Image.filled(shared.Int2 { x: 2, y: 1 }, shared.WHITE)
+  canvas.pixels[4] = 10
+  let black = shared.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+  let picture = scale_image(canvas, shared.Int2 { x: 5, y: 4 }, black)
+  assert picture.pixels[0] == 0
+  assert picture.pixels[4 * 5] == 255
+  assert picture.pixels[4 * 6] == 255
+  assert picture.pixels[4 * 7] == 10
+  assert picture.pixels[4 * 8] == 10
+  assert picture.pixels[4 * 9] == 0
+  assert picture.pixels[4 * 15] == 0
+}
+
+test "the window loop ends at a quit event" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, std.sys.Clock.Fixed } {
+    put_assets()?
+    assert run(Options { seed: 7 }) == 0
+    assert std.sys.Fs.exists("player/log.txt")?
+    assert run(Options { seed: 7, assets: "nowhere" }) == 1
+  }
+}

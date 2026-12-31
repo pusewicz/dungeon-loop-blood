@@ -1,0 +1,126 @@
+namespace host
+
+const SAVE_MAGIC: u32 = 0x45564153
+const SAVE_HEADER_SIZE: u64 = 20
+const LOGS_KEPT: u64 = 3
+pub const SETTINGS_FILE: str = "settings.txt"
+pub const SAVE_FILE: str = "save.dat"
+pub const SAVE_BACKUP_FILE: str = "save.dat.backup"
+pub const LOG_FILE: str = "log.txt"
+
+pub struct UserData {
+  pub directory: str = ""
+  pub save_locked: bool = false
+}
+
+pub struct LoadedSave {
+  pub version: u32 = 0
+  pub data: Vec<u8> = []
+}
+
+pub fn save_file_encode(version: u32, payload: [u8]) -> Vec<u8> {
+  let data: Vec<u8> = Vec.with_capacity(payload.len() + SAVE_HEADER_SIZE)
+  data.push_u32_le(SAVE_MAGIC)
+  data.push_u32_le(version)
+  data.push_u32_le(payload.len().to_u32())
+  data.push_u64_le(shared.hash_bytes(shared.HASH_SEED, payload))
+  data.push_bytes(payload)
+  data
+}
+
+pub fn save_file_decode(data: [u8]) -> Option<LoadedSave> {
+  let reader = std.bytes.Reader.new(data)
+  if reader.u32_le()? != SAVE_MAGIC { return .None }
+  let version = reader.u32_le()?
+  let size = reader.u32_le()?.to_u64()
+  let hash = reader.u64_le()?
+  if reader.remaining() != size { return .None }
+  let payload = reader.take(size)?
+  if shared.hash_bytes(shared.HASH_SEED, payload) != hash { return .None }
+  .Some(LoadedSave { version, data: payload.to_vec() })
+}
+
+pub fn UserData.is_open(data: UserData) -> bool { !data.directory.is_empty() }
+
+pub fn UserData.path(data: UserData, name: str) -> str { std.path.join(data.directory, name) }
+
+priv fn rotate_logs(data: UserData) needs { std.sys.Fs } fails { std.sys.IoError } {
+  let older = LOGS_KEPT
+  while older > 0 {
+    let target = data.path("log.$older.txt")
+    let source = if older == 1 { data.path(LOG_FILE) } else { data.path("log.${older - 1}.txt") }
+    if std.sys.Fs.exists(source)? { std.sys.Fs.rename(source, target)? }
+    older -= 1
+  }
+}
+
+pub fn user_data_open(directory: str) -> UserData needs { std.sys.Fs } {
+  if directory.is_empty() { return UserData {} }
+  let data = UserData { directory: directory.clone() }
+  try {
+    std.sys.Fs.make_dir_all(directory)?
+    rotate_logs(data)?
+    data
+  } catch {
+    std.sys.IoError { .. } => UserData {}
+  }
+}
+
+pub fn UserData.log(data: UserData, text: str) needs { std.sys.Fs, std.sys.Stdio } {
+  std.sys.Stdio.eprintln(text)
+  if !data.is_open() { return }
+  let line = "$text\n"
+  try {
+    let file = std.sys.Fs.open(data.path(LOG_FILE), .Append)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, line)?
+  } catch {
+    std.sys.IoError { .. } => {}
+  }
+}
+
+pub fn UserData.load_settings(data: UserData) -> shared.Settings needs { std.sys.Fs } {
+  if !data.is_open() { return shared.Settings {} }
+  let text = std.sys.Fs.read_text(data.path(SETTINGS_FILE)) ?? ""
+  settings_parse(text)
+}
+
+pub fn UserData.store_settings(data: UserData, settings: shared.Settings) -> bool needs { std.sys.Fs } {
+  if !data.is_open() { return false }
+  try {
+    std.sys.write_text(data.path(SETTINGS_FILE), settings_format(settings))?
+    true
+  } catch {
+    std.sys.IoError { .. } => false
+  }
+}
+
+priv fn read_save(path: str) -> Option<LoadedSave> needs { std.sys.Fs } {
+  let bytes = std.sys.Fs.read(path) ?? return .None
+  save_file_decode(bytes)
+}
+
+pub fn UserData.load_game(mut data: UserData, mut m: module.Module) -> LoadedSave needs { std.sys.Fs } {
+  if !data.is_open() { return LoadedSave {} }
+  for name in [SAVE_FILE, SAVE_BACKUP_FILE] {
+    let .Some(save) = read_save(data.path(name)) else { continue }
+    if save.version > module.SAVE_VERSION {
+      data.save_locked = true
+      return LoadedSave {}
+    }
+    if m.load(save.version, save.data) { return save }
+  }
+  LoadedSave {}
+}
+
+pub fn UserData.store_game(data: UserData, m: module.Module) -> bool needs { std.sys.Fs } {
+  if !data.is_open() || data.save_locked { return false }
+  let path = data.path(SAVE_FILE)
+  try {
+    if read_save(path).is_some() { std.sys.Fs.rename(path, data.path(SAVE_BACKUP_FILE))? }
+    std.sys.Fs.write(path, save_file_encode(module.SAVE_VERSION, m.save()))?
+    true
+  } catch {
+    std.sys.IoError { .. } => false
+  }
+}

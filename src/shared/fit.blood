@@ -1,0 +1,63 @@
+namespace shared
+
+@derive(Copy, Eq)
+pub struct Fit {
+  pub source: Int2
+  pub source_size: Int2
+  pub output: Int2
+  pub output_size: Int2
+}
+
+pub struct CanvasPoint {
+  pub position: Vec2
+  pub inside: bool
+}
+
+@derive(Copy)
+priv struct FitAxis {
+  source: i32
+  source_size: i32
+  output: i32
+  output_size: i32
+}
+
+pub fn fit_steps(picture: Int2, output: Int2) -> i32 {
+  max_i32(min_i32(output.x / picture.x, output.y / picture.y), 1)
+}
+
+priv fn fit_axis(picture: i32, output: i32, steps: i32) -> FitAxis {
+  let size = picture * steps
+  let start = (output - size) / 2
+  if start < 0 {
+    return FitAxis { source: (0 - start) / steps, source_size: output / steps, output: 0, output_size: output }
+  }
+  FitAxis { source: 0, source_size: picture, output: start, output_size: size }
+}
+
+pub fn fit_whole_steps(picture: Int2, output: Int2) -> Fit {
+  let steps = fit_steps(picture, output)
+  let x = fit_axis(picture.x, output.x, steps)
+  let y = fit_axis(picture.y, output.y, steps)
+  Fit {
+    source: Int2 { x: x.source, y: y.source },
+    source_size: Int2 { x: x.source_size, y: y.source_size },
+    output: Int2 { x: x.output, y: y.output },
+    output_size: Int2 { x: x.output_size, y: y.output_size },
+  }
+}
+
+pub fn canvas_scale(layout: PictureLayout, output: Int2) -> i32 {
+  layout.scale * fit_steps(layout.pixels, output)
+}
+
+// GAME: if your game has a mouse, give the position of each mouse event to this procedure.
+pub fn window_to_canvas(point: Vec2, density: f32, output: Int2, layout: PictureLayout) -> CanvasPoint {
+  let fit = fit_whole_steps(layout.pixels, output)
+  let steps = fit_steps(layout.pixels, output).to_f32()
+  let offset = point.scale(density).subtract(fit.output.to_vec2())
+  let picture = offset.divide(steps).add(fit.source.to_vec2())
+  let canvas = picture.divide(layout.scale.to_f32())
+  let size = layout.canvas.to_vec2()
+  let inside = canvas.x >= 0.0 && canvas.y >= 0.0 && canvas.x < size.x && canvas.y < size.y
+  CanvasPoint { position: canvas, inside }
+}

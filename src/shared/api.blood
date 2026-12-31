@@ -1,0 +1,24 @@
+namespace shared
+
+pub struct Status {
+  pub seed: u64
+  pub tick: u64
+  pub hash: u64
+  pub valid: bool
+  pub bot_finished: bool
+  pub save_revision: u32
+}
+
+pub struct ViewInput {
+  pub seconds: f32 = 0.0
+  pub tick_fraction: f32 = 0.0
+  pub pressed: u32 = 0
+  pub device: Device = .Keyboard
+  pub prompts: Vec<Prompt> = []
+  pub captured: bool = false
+  pub interrupted: bool = false
+}
+
+pub fn ViewInput.prompt(input: ViewInput, action: Action) -> Prompt {
+  input.prompts.get_cloned(action.index()) ?? Prompt {}
+}

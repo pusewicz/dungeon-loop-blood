@@ -1,0 +1,106 @@
+namespace view
+
+// GAME: replace Counter and Hint with your texts. The other texts are for the menu.
+@derive(Copy, Eq)
+pub enum Text {
+  Counter
+  Hint
+  Paused
+  Continue
+  Settings
+  Controls
+  Quit
+  Back
+  VolumeMaster
+  VolumeEffects
+  VolumeMusic
+  VolumeInterface
+  FullScreen
+  Language
+  LanguageName
+  On
+  Off
+  ActionUp
+  ActionDown
+  ActionLeft
+  ActionRight
+  ActionPrimary
+  ActionMenu
+  PressNew
+  ResetControls
+}
+
+pub const TEXTS: [Text; 25] = [
+  .Counter, .Hint, .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
+  .VolumeMusic, .VolumeInterface, .FullScreen, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
+  .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
+]
+
+priv fn english(text: Text) -> str {
+  match text {
+    .Counter => "Count %d"
+    .Hint => "Press @ to beep"
+    .Paused => "PAUSED"
+    .Continue => "Continue"
+    .Settings => "Settings"
+    .Controls => "Controls"
+    .Quit => "Quit"
+    .Back => "Back"
+    .VolumeMaster => "Volume"
+    .VolumeEffects => "Effects"
+    .VolumeMusic => "Music"
+    .VolumeInterface => "Interface"
+    .FullScreen => "Full screen"
+    .Language => "Language"
+    .LanguageName => "English"
+    .On => "On"
+    .Off => "Off"
+    .ActionUp => "Up"
+    .ActionDown => "Down"
+    .ActionLeft => "Left"
+    .ActionRight => "Right"
+    .ActionPrimary => "Confirm"
+    .ActionMenu => "Menu"
+    .PressNew => "Press..."
+    .ResetControls => "Reset all"
+  }
+}
+
+priv fn german(text: Text) -> str {
+  match text {
+    .Counter => "Zähler %d"
+    .Hint => "Drücke @ für einen Ton"
+    .Paused => "PAUSE"
+    .Continue => "Weiter"
+    .Settings => "Einstellungen"
+    .Controls => "Steuerung"
+    .Quit => "Beenden"
+    .Back => "Zurück"
+    .VolumeMaster => "Lautstärke"
+    .VolumeEffects => "Effekte"
+    .VolumeMusic => "Musik"
+    .VolumeInterface => "Menütöne"
+    .FullScreen => "Vollbild"
+    .Language => "Sprache"
+    .LanguageName => "Deutsch"
+    .On => "An"
+    .Off => "Aus"
+    .ActionUp => "Hoch"
+    .ActionDown => "Runter"
+    .ActionLeft => "Links"
+    .ActionRight => "Rechts"
+    .ActionPrimary => "Bestätigen"
+    .ActionMenu => "Menü"
+    .PressNew => "Drücken..."
+    .ResetControls => "Zurücksetzen"
+  }
+}
+
+pub fn text_get(language: shared.Language, text: Text) -> str {
+  match language {
+    .English => english(text)
+    .German => german(text)
+  }
+}
+
+pub fn text_with_number(text: str, number: u32) -> str { text.replace("%d", "$number") }

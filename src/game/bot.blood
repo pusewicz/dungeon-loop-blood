@@ -1,0 +1,22 @@
+namespace game
+
+// GAME: replace with a bot that finishes one run of your game.
+const ARRIVED_DISTANCE: f32 = 1.0
+
+const POINTS: [shared.Vec2; 4] = [
+  shared.Vec2 { x: 40.0, y: 40.0 },
+  shared.Vec2 { x: 260.0, y: 40.0 },
+  shared.Vec2 { x: 260.0, y: 120.0 },
+  shared.Vec2 { x: 40.0, y: 120.0 },
+]
+
+pub fn bot_finished(state: State) -> bool { state.beeps.to_u64() >= POINTS.len() }
+
+pub fn bot_input(state: State) -> shared.Input {
+  if bot_finished(state) { return shared.Input {} }
+  let offset = POINTS[state.beeps.to_u64()].subtract(state.square.position)
+  if offset.length() < ARRIVED_DISTANCE {
+    return shared.Input { pressed: shared.Action.Primary.bit() }
+  }
+  shared.Input { motion: offset.normalize() }
+}

@@ -1,0 +1,32 @@
+namespace game
+
+pub const SAVE_VERSION: u32 = 1
+
+// GAME: replace the count with what a player keeps between two runs.
+@derive(Copy, Eq)
+pub struct Save {
+  pub count: u32 = 0
+}
+
+pub const SAVE_SIZES: [u64; 1] = [4]
+
+pub fn Save.write(save: Save) -> Vec<u8> {
+  let data: Vec<u8> = []
+  data.push_u32_le(save.count)
+  data
+}
+
+priv fn read_newest(data: [u8]) -> Option<Save> {
+  let reader = std.bytes.Reader.new(data)
+  let count = reader.u32_le()?
+  .Some(Save { count })
+}
+
+pub fn save_read(version: u32, data: [u8]) -> Option<Save> {
+  if version < 1 || version > SAVE_VERSION { return .None }
+  if data.len() != SAVE_SIZES[(version - 1).to_u64()] { return .None }
+  match version {
+    1 => read_newest(data)
+    _ => .None
+  }
+}

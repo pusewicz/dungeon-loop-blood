@@ -1,0 +1,74 @@
+namespace shared
+
+pub const VOLUME_STEPS: i32 = 10
+
+@derive(Copy, Eq)
+pub enum Volume {
+  Master
+  Effects
+  Music
+  Interface
+}
+
+pub const VOLUME_COUNT: u64 = 4
+
+pub const VOLUMES: [Volume; 4] = [.Master, .Effects, .Music, .Interface]
+
+pub fn Volume.index(volume: Volume) -> u64 {
+  match volume {
+    .Master => 0
+    .Effects => 1
+    .Music => 2
+    .Interface => 3
+  }
+}
+
+// GAME: choose the languages. Each one needs its texts in `src/view/text.blood`.
+@derive(Copy, Eq)
+pub enum Language {
+  English
+  German
+}
+
+pub const LANGUAGES: [Language; 2] = [.English, .German]
+
+pub fn Language.index(language: Language) -> u64 {
+  match language {
+    .English => 0
+    .German => 1
+  }
+}
+
+pub fn Language.code(language: Language) -> str {
+  match language {
+    .English => "en"
+    .German => "de"
+  }
+}
+
+@derive(Copy, Eq)
+pub struct Settings {
+  pub volumes: [i32; 4] = [8, 10, 8, 8]
+  pub full_screen: bool = false
+  pub language: Language = .English
+  pub keys: [i32; 6] = [0, 0, 0, 0, 0, 0]
+  pub buttons: [i32; 6] = [0, 0, 0, 0, 0, 0]
+}
+
+pub fn Settings.volume(settings: Settings, volume: Volume) -> i32 { settings.volumes[volume.index()] }
+
+pub fn Volume.name(volume: Volume) -> str {
+  match volume {
+    .Master => "master"
+    .Effects => "effects"
+    .Music => "music"
+    .Interface => "interface"
+  }
+}
+
+pub fn language_of(code: str) -> Option<Language> {
+  for language in LANGUAGES {
+    if language.code() == code { return .Some(language) }
+  }
+  .None
+}

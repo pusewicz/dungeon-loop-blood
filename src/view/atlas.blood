@@ -1,0 +1,44 @@
+namespace view
+
+pub const TILE_EXTENT: shared.Vec2 = shared.Vec2 { x: 16.0, y: 16.0 }
+pub const SOLID_SOURCE: shared.Vec2 = shared.Vec2 { x: 252.0, y: 4.0 }
+pub const LIGHT: shared.Color = shared.Color { r: 0.92, g: 0.94, b: 0.96, a: 1.0 }
+pub const ACCENT: shared.Color = shared.Color { r: 1.0, g: 0.8, b: 0.3, a: 1.0 }
+pub const DARK: shared.Color = shared.Color { r: 0.09, g: 0.11, b: 0.19, a: 1.0 }
+
+// GAME: replace the square with the pictures of your atlas, and choose the colors above.
+@derive(Copy, Eq)
+pub enum Tile {
+  Square
+}
+
+pub const TILES: [Tile; 1] = [.Square]
+
+pub fn Tile.index(tile: Tile) -> u64 {
+  match tile {
+    .Square => 0
+  }
+}
+
+priv fn tile_source(tile: Tile) -> shared.Vec2 {
+  shared.vec2(tile.index().to_f32() * TILE_EXTENT.x, 0.0)
+}
+
+pub fn draw_tile(mut frame: shared.Frame, tile: Tile, position: shared.Vec2, color: shared.Color) {
+  frame.picture.sprite(shared.Sprite { position, size: TILE_EXTENT, source: tile_source(tile), extent: TILE_EXTENT, color })
+}
+
+pub fn draw_tile_mirrored(mut frame: shared.Frame, tile: Tile, position: shared.Vec2, color: shared.Color) {
+  let source = tile_source(tile)
+  frame.picture.sprite(shared.Sprite {
+    position,
+    size: TILE_EXTENT,
+    source: shared.vec2(source.x + TILE_EXTENT.x, source.y),
+    extent: shared.vec2(0.0 - TILE_EXTENT.x, TILE_EXTENT.y),
+    color,
+  })
+}
+
+pub fn draw_box(mut frame: shared.Frame, position: shared.Vec2, size: shared.Vec2, color: shared.Color) {
+  frame.picture.sprite(shared.Sprite { position, size, source: SOLID_SOURCE, extent: shared.vec2(1.0, 1.0), color })
+}

@@ -1,0 +1,140 @@
+namespace engine.platform
+
+const STICK_DEAD_ZONE: f32 = 0.2
+const STICK_PRESS: f32 = 0.5
+
+@derive(Copy, Eq)
+pub struct WindowInput {
+  pub input: shared.Input = shared.Input {}
+  pub device: shared.Device = .Keyboard
+  pub captured: Option<Captured> = .None
+  pub full_screen_changed: bool = false
+  pub full_screen: bool = false
+  pub interrupted: bool = false
+  pub quit: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Controls {
+  pub pending: WindowInput = WindowInput {}
+  pub keys_held: u32 = 0
+  pub buttons_held: u32 = 0
+  pub stick: shared.Vec2 = shared.Vec2 {}
+  pub stick_held: u32 = 0
+  pub keys: [i32; 6] = [0, 0, 0, 0, 0, 0]
+  pub buttons: [i32; 6] = [0, 0, 0, 0, 0, 0]
+  pub capturing: Option<shared.Action> = .None
+  pub unfocused: bool = false
+  pub minimized: bool = false
+}
+
+pub fn Controls.set_bindings(mut controls: Controls, settings: shared.Settings) {
+  controls.keys = bindings_codes(settings, .Keyboard)
+  controls.buttons = bindings_codes(settings, .Gamepad)
+  controls.release_all()
+}
+
+priv fn Controls.release_all(mut controls: Controls) {
+  controls.keys_held = 0
+  controls.buttons_held = 0
+  controls.stick = shared.Vec2 {}
+  controls.stick_held = 0
+}
+
+pub fn stick_position(raw: shared.Vec2) -> shared.Vec2 {
+  let length = raw.length()
+  if length < STICK_DEAD_ZONE { return shared.Vec2 {} }
+  let strength = shared.clamp_f32((length - STICK_DEAD_ZONE) / (1.0 - STICK_DEAD_ZONE), 0.0, 1.0)
+  raw.divide(length).scale(strength)
+}
+
+priv fn Controls.move_stick(mut controls: Controls, raw: shared.Vec2) {
+  controls.stick = stick_position(raw)
+  if controls.stick.x != 0.0 || controls.stick.y != 0.0 { controls.pending.device = .Gamepad }
+  let held: u32 = 0
+  if controls.stick.x < 0.0 - STICK_PRESS { held |= shared.Action.Left.bit() }
+  if controls.stick.x > STICK_PRESS { held |= shared.Action.Right.bit() }
+  if controls.stick.y < 0.0 - STICK_PRESS { held |= shared.Action.Up.bit() }
+  if controls.stick.y > STICK_PRESS { held |= shared.Action.Down.bit() }
+  controls.pending.input.pressed |= held & ~controls.stick_held
+  controls.stick_held = held
+}
+
+priv fn Controls.handle_code(mut controls: Controls, device: shared.Device, code: i32, action: Option<shared.Action>, down: bool) {
+  if down {
+    controls.pending.device = device
+    if controls.capturing is .Some(wanted) {
+      controls.pending.captured = .Some(Captured { device, action: wanted, code })
+      controls.capturing = .None
+      return
+    }
+  }
+  let .Some(found) = action else { return }
+  let bit = found.bit()
+  if down { controls.pending.input.pressed |= bit }
+  if device == .Keyboard {
+    controls.keys_held = if down { controls.keys_held | bit } else { controls.keys_held & ~bit }
+  } else {
+    controls.buttons_held = if down { controls.buttons_held | bit } else { controls.buttons_held & ~bit }
+  }
+}
+
+pub fn Controls.handle(mut controls: Controls, event: Event) {
+  match event.kind {
+    .Quit => controls.pending.quit = true
+    .KeyDown => controls.handle_code(.Keyboard, event.code, find_key_action(controls.keys, event.code), true)
+    .KeyUp => controls.handle_code(.Keyboard, event.code, find_key_action(controls.keys, event.code), false)
+    .ButtonDown => {
+      let code = event.code + BUTTON_OFFSET
+      controls.handle_code(.Gamepad, code, find_action(controls.buttons, code), true)
+    }
+    .ButtonUp => {
+      let code = event.code + BUTTON_OFFSET
+      controls.handle_code(.Gamepad, code, find_action(controls.buttons, code), false)
+    }
+    .Stick => if !controls.unfocused { controls.move_stick(shared.vec2(event.x, event.y)) }
+    .GamepadRemoved => {
+      controls.pending.interrupted = controls.pending.interrupted || controls.pending.device == .Gamepad
+      controls.release_all()
+    }
+    .FocusLost => {
+      controls.release_all()
+      controls.unfocused = true
+      controls.pending.interrupted = true
+    }
+    .FocusGained => controls.unfocused = false
+    .Minimized => {
+      controls.minimized = true
+      controls.pending.interrupted = true
+    }
+    .Restored => controls.minimized = false
+    .FullScreenEntered => {
+      controls.pending.full_screen_changed = true
+      controls.pending.full_screen = true
+    }
+    .FullScreenLeft => {
+      controls.pending.full_screen_changed = true
+      controls.pending.full_screen = false
+    }
+  }
+}
+
+priv fn move_direction(held: u32, stick: shared.Vec2) -> shared.Vec2 {
+  let motion = stick
+  if shared.actions_have(held, .Right) { motion.x += 1.0 }
+  if shared.actions_have(held, .Left) { motion.x -= 1.0 }
+  if shared.actions_have(held, .Down) { motion.y += 1.0 }
+  if shared.actions_have(held, .Up) { motion.y -= 1.0 }
+  let length = motion.length()
+  if length > 1.0 { motion.divide(length) } else { motion }
+}
+
+pub fn Controls.take(mut controls: Controls) -> WindowInput {
+  let result = controls.pending
+  result.input.held = controls.keys_held | controls.buttons_held | controls.stick_held
+  result.input.motion = move_direction(controls.keys_held | controls.buttons_held, controls.stick)
+  controls.pending = WindowInput { device: result.device }
+  result
+}
+
+pub fn Controls.is_away(controls: Controls) -> bool { controls.unfocused || controls.minimized }

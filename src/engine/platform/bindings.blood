@@ -1,0 +1,109 @@
+namespace engine.platform
+
+pub const BUTTON_OFFSET: i32 = 1
+pub const KEY_LIMIT: i32 = 511
+pub const BUTTON_LIMIT: i32 = 26
+
+const KEY_A: i32 = 4
+const KEY_D: i32 = 7
+const KEY_S: i32 = 22
+const KEY_W: i32 = 26
+const KEY_RETURN: i32 = 40
+const KEY_ESCAPE: i32 = 41
+const KEY_SPACE: i32 = 44
+const KEY_RIGHT: i32 = 79
+const KEY_LEFT: i32 = 80
+const KEY_DOWN: i32 = 81
+const KEY_UP: i32 = 82
+const BUTTON_SOUTH: i32 = 0
+const BUTTON_START: i32 = 6
+const BUTTON_DPAD_UP: i32 = 11
+const BUTTON_DPAD_DOWN: i32 = 12
+const BUTTON_DPAD_LEFT: i32 = 13
+const BUTTON_DPAD_RIGHT: i32 = 14
+
+// GAME: choose the default key and the default button of each action.
+priv fn default_key(action: shared.Action) -> i32 {
+  match action {
+    .Up => KEY_W
+    .Down => KEY_S
+    .Left => KEY_A
+    .Right => KEY_D
+    .Primary => KEY_SPACE
+    .Menu => KEY_ESCAPE
+  }
+}
+
+priv fn default_button(action: shared.Action) -> i32 {
+  match action {
+    .Up => BUTTON_DPAD_UP
+    .Down => BUTTON_DPAD_DOWN
+    .Left => BUTTON_DPAD_LEFT
+    .Right => BUTTON_DPAD_RIGHT
+    .Primary => BUTTON_SOUTH
+    .Menu => BUTTON_START
+  }
+}
+
+priv fn extra_key(code: i32) -> Option<shared.Action> {
+  match code {
+    KEY_UP => .Some(.Up)
+    KEY_DOWN => .Some(.Down)
+    KEY_LEFT => .Some(.Left)
+    KEY_RIGHT => .Some(.Right)
+    KEY_RETURN => .Some(.Primary)
+    _ => .None
+  }
+}
+
+@derive(Copy, Eq)
+pub struct Captured {
+  pub device: shared.Device
+  pub action: shared.Action
+  pub code: i32
+}
+
+pub fn bindings_codes(settings: shared.Settings, device: shared.Device) -> [i32; 6] {
+  let result: [i32; 6] = [0, 0, 0, 0, 0, 0]
+  for action in shared.ACTIONS {
+    let index = action.index()
+    let chosen = if device == .Keyboard { settings.keys[index] } else { settings.buttons[index] }
+    let standard = if device == .Keyboard { default_key(action) } else { default_button(action) + BUTTON_OFFSET }
+    result[index] = if chosen != 0 { chosen } else { standard }
+  }
+  result
+}
+
+pub fn bindings_assign(mut settings: shared.Settings, captured: Captured) {
+  let current = bindings_codes(settings, captured.device)
+  let wanted = captured.action.index()
+  for action in shared.ACTIONS {
+    let index = action.index()
+    if current[index] == captured.code && index != wanted {
+      if captured.device == .Keyboard { settings.keys[index] = current[wanted] } else { settings.buttons[index] = current[wanted] }
+    }
+  }
+  if captured.device == .Keyboard { settings.keys[wanted] = captured.code } else { settings.buttons[wanted] = captured.code }
+}
+
+pub fn bindings_have_conflict(settings: shared.Settings, device: shared.Device) -> bool {
+  let current = bindings_codes(settings, device)
+  for first in 0..current.len() {
+    for second in first + 1..current.len() {
+      if current[first] == current[second] { return true }
+    }
+  }
+  false
+}
+
+pub fn find_action(codes: [i32; 6], code: i32) -> Option<shared.Action> {
+  for action in shared.ACTIONS {
+    if codes[action.index()] == code { return .Some(action) }
+  }
+  .None
+}
+
+pub fn find_key_action(codes: [i32; 6], code: i32) -> Option<shared.Action> {
+  if find_action(codes, code) is .Some(action) { return .Some(action) }
+  extra_key(code)
+}

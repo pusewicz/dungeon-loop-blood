@@ -1,0 +1,117 @@
+namespace host
+
+@derive(Copy, Eq)
+pub enum Crash {
+  None
+  Assertion
+  Bounds
+  Overflow
+  Failure
+}
+
+pub struct Options {
+  pub seed: u64 = 0
+  pub bot: bool = false
+  pub mute: bool = false
+  pub frames: u64 = 0
+  pub record: str = ""
+  pub start: f64 = 0.0
+  pub seconds: f64 = 0.0
+  pub width: u64 = 1280
+  pub height: u64 = 720
+  pub paused: bool = false
+  pub replay: str = ""
+  pub display: bool = false
+  pub data: str = ""
+  pub assets: str = ""
+  pub language: str = ""
+  pub crash: Crash = .None
+}
+
+pub enum Parsed {
+  Start(Options)
+  Help
+  Wrong(str)
+}
+
+const USAGE: [(str, str); 16] = [
+  ("seed:<number>", "Start with this seed. 0 selects a random one."),
+  ("bot", "Let the bot play."),
+  ("mute", "Start without sound."),
+  ("frames:<number>", "Exit after this number of presented frames. 0 runs until quit."),
+  ("record:<folder>", "Play without a window and write a picture or a video to this folder."),
+  ("from:<seconds>", "Start -record at this second of the game."),
+  ("seconds:<seconds>", "The length of the video. 0 saves one picture."),
+  ("width:<pixels>", "The width of the picture. The default is 1280."),
+  ("height:<pixels>", "The height of the picture. The default is 720."),
+  ("paused", "Start with the open menu."),
+  ("replay:<file>", "Play this replay file. It replaces -seed, -bot and the save."),
+  ("display", "Write the sizes and scales of the window to the log, and exit."),
+  ("data:<folder>", "Keep settings, save and logs in this folder."),
+  ("assets:<folder>", "Read the picture and the sounds from this folder."),
+  ("language:<code>", "Use this language for -record."),
+  ("crash:<kind>", "Crash after the start (Assertion, Bounds, Overflow, Failure), write the report and exit."),
+]
+
+pub fn options_help() -> str {
+  let text = "Options:\n"
+  for line in USAGE {
+    text.push("  -${line.0}\n      ${line.1}\n")
+  }
+  text
+}
+
+priv fn crash_named(name: str) -> Option<Crash> {
+  match name {
+    "Assertion" => .Some(.Assertion)
+    "Bounds" => .Some(.Bounds)
+    "Overflow" => .Some(.Overflow)
+    "Failure" => .Some(.Failure)
+    _ => .None
+  }
+}
+
+priv fn set_option(mut options: Options, name: str, value: Option<str>) -> bool {
+  match name {
+    "bot" => options.bot = true
+    "mute" => options.mute = true
+    "paused" => options.paused = true
+    "display" => options.display = true
+    _ => {
+      let .Some(text) = value else { return false }
+      match name {
+        "seed" => options.seed = std.num.parse_u64(text) ?? return false
+        "frames" => options.frames = std.num.parse_u64(text) ?? return false
+        "width" => options.width = std.num.parse_u64(text) ?? return false
+        "height" => options.height = std.num.parse_u64(text) ?? return false
+        "from" => options.start = std.num.parse_f64(text) ?? return false
+        "seconds" => options.seconds = std.num.parse_f64(text) ?? return false
+        "record" => options.record = text.clone()
+        "replay" => options.replay = text.clone()
+        "data" => options.data = text.clone()
+        "assets" => options.assets = text.clone()
+        "language" => options.language = text.clone()
+        "crash" => options.crash = crash_named(text) ?? return false
+        _ => return false
+      }
+      return true
+    }
+  }
+  value.is_none()
+}
+
+pub fn options_parse(arguments: [str]) -> Parsed {
+  let options = Options {}
+  for argument in arguments {
+    if argument == "-help" { return .Help }
+    if !argument.starts_with("-") { return .Wrong(argument.clone()) }
+    let body = argument[1..].clone()
+    let mark = body.find(":") ?? body.len()
+    let name = body[0..mark].clone()
+    let value: Option<str> = if mark < body.len() { .Some(body[mark + 1..].clone()) } else { .None }
+    if !set_option(mut options, name, value) { return .Wrong(argument.clone()) }
+  }
+  if options.width < 1 || options.height < 1 || options.width > 16384 || options.height > 16384 { return .Wrong("-width, -height") }
+  if options.start < 0.0 || options.seconds < 0.0 { return .Wrong("-from, -seconds") }
+  .Start(options)
+}

@@ -1,0 +1,111 @@
+namespace view
+
+priv fn prompts() -> Vec<shared.Prompt> {
+  [shared.Prompt { name: "W", position_name: "W" } for _ in shared.ACTIONS]
+}
+
+priv fn press(mut state: State, rules: game.State, mut settings: shared.Settings, action: shared.Action) -> shared.Frame {
+  let frame = shared.Frame {}
+  frame.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  let input = shared.ViewInput { pressed: action.bit(), prompts: prompts() }
+  state.update(rules, input, mut settings, mut frame)
+  frame
+}
+
+test "a new beep plays one sound" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  rules.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  let frame = press(mut state, rules, mut settings, .Up)
+  assert frame.sounds.len() == 1
+  assert frame.sounds[0].group == .Effects
+  let silent = press(mut state, rules, mut settings, .Up)
+  assert silent.sounds.len() == 0
+}
+
+test "the menu key pauses and the same key continues" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  assert press(mut state, rules, mut settings, .Menu).paused
+  assert !press(mut state, rules, mut settings, .Menu).paused
+}
+
+test "the menu changes the volume, the language and full screen" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  let _ = press(mut state, rules, mut settings, .Menu)
+  let _ = press(mut state, rules, mut settings, .Down)
+  let _ = press(mut state, rules, mut settings, .Primary)
+  assert state.menu.page == .Settings
+  let _ = press(mut state, rules, mut settings, .Left)
+  assert settings.volume(.Master) == 7
+  for _ in 0..4u64 {
+    let _ = press(mut state, rules, mut settings, .Down)
+  }
+  let _ = press(mut state, rules, mut settings, .Primary)
+  assert settings.full_screen
+  let _ = press(mut state, rules, mut settings, .Down)
+  let _ = press(mut state, rules, mut settings, .Right)
+  assert settings.language == .German
+}
+
+test "quit is asked only from the main page" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  let _ = press(mut state, rules, mut settings, .Menu)
+  let _ = press(mut state, rules, mut settings, .Up)
+  assert press(mut state, rules, mut settings, .Primary).quit
+}
+
+test "a control waits for a new key" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  let _ = press(mut state, rules, mut settings, .Menu)
+  let _ = press(mut state, rules, mut settings, .Down)
+  let _ = press(mut state, rules, mut settings, .Down)
+  let _ = press(mut state, rules, mut settings, .Primary)
+  assert state.menu.page == .Controls
+  let _ = press(mut state, rules, mut settings, .Down)
+  let frame = press(mut state, rules, mut settings, .Primary)
+  assert frame.capturing
+  assert frame.capture == .Down
+  let waiting = shared.Frame {}
+  waiting.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  state.update(rules, shared.ViewInput { captured: true, prompts: prompts() }, mut settings, mut waiting)
+  assert !waiting.capturing
+}
+
+test "the font has each letter of each text" {
+  for language in shared.LANGUAGES {
+    for text in TEXTS {
+      assert font_has(text_get(language, text))
+    }
+  }
+}
+
+test "the font has no letter two times" {
+  assert font_glyph_count() == 95 + 223 + 18
+  assert font_glyph('A') == .Some(33)
+  assert font_glyph(0x20ac) == .Some(95 + 223 + 10)
+  assert font_glyph(0x4e2d).is_none()
+}
+
+test "a number replaces its mark" {
+  assert text_with_number("Count %d", 12) == "Count 12"
+}
+
+test "each text has the same marks in each language" {
+  for text in TEXTS {
+    let english = text_get(.English, text)
+    for language in shared.LANGUAGES {
+      let other = text_get(language, text)
+      assert other.split("%d").len() == english.split("%d").len()
+      assert other.split(PROMPT_MARK).len() == english.split(PROMPT_MARK).len()
+    }
+  }
+}

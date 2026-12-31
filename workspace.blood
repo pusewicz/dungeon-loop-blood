@@ -1,0 +1,4 @@
+Workspace {
+    members: ["src/shared", "src/game", "src/view", "src/module", "src/passes", "src/engine/*", "src/host", "src/tools"]
+    toolchain: "0.0.28"
+}

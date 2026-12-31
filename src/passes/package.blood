@@ -1,0 +1,5 @@
+Package {
+    name: "passes"
+    caps: []
+    deps: [Dep { name: "shared" }]
+}

@@ -1,0 +1,65 @@
+namespace shared
+
+pub const MAX_SOUNDS: u64 = 32
+pub const MAX_LOOPS: u64 = 8
+
+@derive(Copy, Eq)
+pub enum SoundGroup {
+  Effects
+  Music
+  Interface
+}
+
+pub const SOUND_GROUP_COUNT: u64 = 3
+
+pub fn SoundGroup.index(group: SoundGroup) -> u64 {
+  match group {
+    .Effects => 0
+    .Music => 1
+    .Interface => 2
+  }
+}
+
+@derive(Copy, Eq)
+pub struct SoundRequest {
+  pub sound: u64
+  pub group: SoundGroup
+  pub gain: f32 = 1.0
+  pub pan: f32 = 0.0
+  pub pitch: f32 = 1.0
+}
+
+@derive(Copy, Eq)
+pub struct LoopRequest {
+  pub id: u64
+  pub request: SoundRequest
+}
+
+pub struct Frame {
+  pub picture: Picture = Picture {}
+  pub sounds: Vec<SoundRequest> = []
+  pub loops: Vec<LoopRequest> = []
+  pub paused: bool = false
+  pub quit: bool = false
+  pub capturing: bool = false
+  pub capture: Action = .Up
+}
+
+pub fn Frame.clear(mut frame: Frame, layout: PictureLayout) {
+  frame.picture.clear(layout)
+  frame.sounds.clear()
+  frame.loops.clear()
+  frame.paused = false
+  frame.quit = false
+  frame.capturing = false
+}
+
+pub fn Frame.sound(mut frame: Frame, request: SoundRequest) {
+  assert frame.sounds.len() < MAX_SOUNDS
+  frame.sounds.push(request)
+}
+
+pub fn Frame.loop_sound(mut frame: Frame, id: u64, request: SoundRequest) {
+  assert frame.loops.len() < MAX_LOOPS
+  frame.loops.push(LoopRequest { id, request })
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "tools"
+    entry: "tools.main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "shared" }
+        Dep { name: "module" }
+        Dep { name: "engine.platform" }
+        Dep { name: "host", caps: [.Fs, .Env, .Stdio, .Clock] }
+    ]
+}

@@ -1,0 +1,21 @@
+namespace passes
+
+// GAME: add your passes here. Each one draws from `Picture` into the canvas, in this order.
+pub struct Passes {
+  pub atlas: shared.Image = shared.Image {}
+  pub canvas: shared.Image = shared.Image {}
+}
+
+pub fn Passes.load(mut passes: Passes, move atlas: shared.Image) -> bool {
+  if atlas.size.x <= 0 || atlas.size.y <= 0 { return false }
+  if atlas.pixels.len() != (atlas.size.x * atlas.size.y * 4).to_u64() { return false }
+  passes.atlas = atlas
+  true
+}
+
+pub fn Passes.draw(mut passes: Passes, picture: shared.Picture) {
+  let size = picture.layout.pixels
+  if passes.canvas.size != size { passes.canvas = shared.Image.filled(size, picture.background) }
+  passes.canvas.fill(picture.background)
+  sprite_pass(passes.atlas, picture, mut passes.canvas)
+}

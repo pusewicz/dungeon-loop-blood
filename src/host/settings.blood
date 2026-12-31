@@ -1,0 +1,61 @@
+namespace host
+
+priv fn number(text: str, low: i32, high: i32) -> Option<i32> {
+  let value = std.num.parse_i64(text) ?? return .None
+  if value < low.to_i64() || value > high.to_i64() { return .None }
+  .Some(value.to_i32())
+}
+
+priv fn apply_entry(mut settings: shared.Settings, name: str, value: str) {
+  if name == "full_screen" {
+    if number(value, 0, 1) is .Some(found) { settings.full_screen = found == 1 }
+    return
+  }
+  if name == "language" {
+    if shared.language_of(value) is .Some(found) { settings.language = found }
+    return
+  }
+  for volume in shared.VOLUMES {
+    if name == "volume_${volume.name()}" {
+      if number(value, 0, shared.VOLUME_STEPS) is .Some(found) { settings.volumes[volume.index()] = found }
+      return
+    }
+  }
+  for action in shared.ACTIONS {
+    if name == "key_${action.name()}" {
+      if number(value, 0, engine.platform.KEY_LIMIT) is .Some(found) { settings.keys[action.index()] = found }
+      return
+    }
+    if name == "button_${action.name()}" {
+      if number(value, 0, engine.platform.BUTTON_LIMIT) is .Some(found) { settings.buttons[action.index()] = found }
+      return
+    }
+  }
+}
+
+pub fn settings_parse(text: str) -> shared.Settings {
+  let settings = shared.Settings {}
+  for line in text.lines() {
+    let mark = line.find("=") ?? continue
+    apply_entry(mut settings, line[0..mark].trim(), line[mark + 1..].trim())
+  }
+  if engine.platform.bindings_have_conflict(settings, .Keyboard) { settings.keys = [0, 0, 0, 0, 0, 0] }
+  if engine.platform.bindings_have_conflict(settings, .Gamepad) { settings.buttons = [0, 0, 0, 0, 0, 0] }
+  settings
+}
+
+pub fn settings_format(settings: shared.Settings) -> str {
+  let text = ""
+  for volume in shared.VOLUMES {
+    text.push("volume_${volume.name()} = ${settings.volume(volume)}\n")
+  }
+  text.push("full_screen = ${if settings.full_screen { 1u8 } else { 0u8 }}\n")
+  text.push("language = ${settings.language.code()}\n")
+  for action in shared.ACTIONS {
+    text.push("key_${action.name()} = ${settings.keys[action.index()]}\n")
+  }
+  for action in shared.ACTIONS {
+    text.push("button_${action.name()} = ${settings.buttons[action.index()]}\n")
+  }
+  text
+}

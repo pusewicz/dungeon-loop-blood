@@ -1,0 +1,12 @@
+namespace shared
+
+test "vector length and normalize" {
+  assert vec2(3.0, 4.0).length() == 5.0
+  assert vec2(0.0, 0.0).normalize() == vec2(0.0, 0.0)
+  assert vec2(0.0, 2.0).normalize() == vec2(0.0, 1.0)
+}
+
+test "vector round goes to the nearest whole number" {
+  assert vec2(1.5, -1.5).round() == vec2(2.0, -1.0)
+  assert vec2(1.4, 2.6).floor() == vec2(1.0, 2.0)
+}

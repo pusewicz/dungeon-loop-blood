@@ -1,0 +1,6 @@
+/build/
+/.tools/
+/.blood/
+/src/engine/sdl/vendor/
+.DS_Store
+/.claude/settings.local.json

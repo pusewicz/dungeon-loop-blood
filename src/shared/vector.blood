@@ -1,0 +1,54 @@
+namespace shared
+
+@derive(Copy, Eq)
+pub struct Vec2 {
+  pub x: f32 = 0.0
+  pub y: f32 = 0.0
+}
+
+@derive(Copy, Eq)
+pub struct Int2 {
+  pub x: i32 = 0
+  pub y: i32 = 0
+}
+
+pub fn vec2(x: f32, y: f32) -> Vec2 { Vec2 { x, y } }
+
+pub fn Vec2.add(a: Vec2, b: Vec2) -> Vec2 { vec2(a.x + b.x, a.y + b.y) }
+
+pub fn Vec2.subtract(a: Vec2, b: Vec2) -> Vec2 { vec2(a.x - b.x, a.y - b.y) }
+
+pub fn Vec2.multiply(a: Vec2, b: Vec2) -> Vec2 { vec2(a.x * b.x, a.y * b.y) }
+
+pub fn Vec2.scale(a: Vec2, factor: f32) -> Vec2 { vec2(a.x * factor, a.y * factor) }
+
+pub fn Vec2.divide(a: Vec2, divisor: f32) -> Vec2 { vec2(a.x / divisor, a.y / divisor) }
+
+pub fn Vec2.length(a: Vec2) -> f32 { (a.x * a.x + a.y * a.y).sqrt() }
+
+pub fn Vec2.normalize(a: Vec2) -> Vec2 {
+  let length = a.length()
+  if length > 0.0 { a.divide(length) } else { Vec2 {} }
+}
+
+pub fn Vec2.mix(a: Vec2, b: Vec2, amount: f32) -> Vec2 {
+  vec2(a.x + (b.x - a.x) * amount, a.y + (b.y - a.y) * amount)
+}
+
+pub fn Vec2.floor(a: Vec2) -> Vec2 { vec2(a.x.floor(), a.y.floor()) }
+
+pub fn Vec2.round(a: Vec2) -> Vec2 { vec2((a.x + 0.5).floor(), (a.y + 0.5).floor()) }
+
+pub fn Int2.to_vec2(a: Int2) -> Vec2 { vec2(a.x.to_f32(), a.y.to_f32()) }
+
+pub fn clamp_f32(value: f32, low: f32, high: f32) -> f32 {
+  if value < low { low } else if value > high { high } else { value }
+}
+
+pub fn clamp_i32(value: i32, low: i32, high: i32) -> i32 {
+  if value < low { low } else if value > high { high } else { value }
+}
+
+pub fn min_i32(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+
+pub fn max_i32(a: i32, b: i32) -> i32 { if a > b { a } else { b } }

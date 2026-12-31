@@ -1,0 +1,194 @@
+namespace host
+
+pub const SESSION_FORMAT: u32 = 1
+pub const SESSION_MAGIC: u32 = 0x594c5052
+pub const SESSION_SIZE_LIMIT: u64 = 16 * 1024 * 1024
+pub const SESSIONS_KEPT: u64 = 5
+pub const SESSION_ENTRY_SIZE: u64 = 32
+const TEXT_LIMIT: u64 = 64
+
+@derive(Copy, Eq)
+pub enum EntryKind {
+  Input
+  Hash
+  End
+}
+
+pub fn EntryKind.number(kind: EntryKind) -> u32 {
+  match kind {
+    .Input => 1
+    .Hash => 2
+    .End => 4
+  }
+}
+
+priv fn entry_kind(number: u32) -> Option<EntryKind> {
+  match number {
+    1 => .Some(.Input)
+    2 => .Some(.Hash)
+    4 => .Some(.End)
+    _ => .None
+  }
+}
+
+@derive(Copy, Eq)
+pub struct Entry {
+  pub tick: u32
+  pub kind: EntryKind
+  pub input: shared.Input = shared.Input {}
+  pub hash: u64 = 0
+}
+
+pub struct SessionHeader {
+  pub version: str = ""
+  pub commit: str = ""
+  pub layout: u64 = 0
+  pub seed: u64 = 0
+  pub save_version: u32 = 0
+  pub save: Vec<u8> = []
+}
+
+priv fn push_text(mut data: Vec<u8>, text: str) {
+  let length = if text.len() < TEXT_LIMIT { text.len() } else { TEXT_LIMIT }
+  data.push_u32_le(length.to_u32())
+  data.push_bytes(std.bytes.of_str(text)[0..length])
+}
+
+priv fn take_text(mut reader: std.bytes.Reader) -> Option<str> {
+  let length = reader.u32_le()?.to_u64()
+  if length > TEXT_LIMIT { return .None }
+  let bytes = reader.take(length)?
+  let text: Option<str> = try std.text.from_utf8_slice(bytes)
+  text
+}
+
+pub fn SessionHeader.encode(header: SessionHeader) -> Vec<u8> {
+  let data: Vec<u8> = []
+  data.push_u32_le(SESSION_MAGIC)
+  data.push_u32_le(SESSION_FORMAT)
+  push_text(mut data, header.version)
+  push_text(mut data, header.commit)
+  data.push_u64_le(header.layout)
+  data.push_u64_le(header.seed)
+  data.push_u32_le(header.save_version)
+  data.push_u32_le(header.save.len().to_u32())
+  data.push_bytes(header.save)
+  data
+}
+
+pub fn session_header_decode(mut reader: std.bytes.Reader) -> Option<SessionHeader> {
+  if reader.u32_le()? != SESSION_MAGIC { return .None }
+  if reader.u32_le()? != SESSION_FORMAT { return .None }
+  let version = take_text(mut reader)?
+  let commit = take_text(mut reader)?
+  let layout = reader.u64_le()?
+  let seed = reader.u64_le()?
+  let save_version = reader.u32_le()?
+  let size = reader.u32_le()?.to_u64()
+  let save = reader.take(size)?.to_vec()
+  .Some(SessionHeader { version, commit, layout, seed, save_version, save })
+}
+
+pub fn Entry.encode(entry: Entry, mut data: Vec<u8>) {
+  data.push_u32_le(entry.tick)
+  data.push_u32_le(entry.kind.number())
+  data.push_u32_le(entry.input.motion.x.to_bits())
+  data.push_u32_le(entry.input.motion.y.to_bits())
+  data.push_u32_le(entry.input.held)
+  data.push_u32_le(entry.input.pressed)
+  data.push_u64_le(entry.hash)
+}
+
+pub fn entry_decode(mut reader: std.bytes.Reader) -> Option<Entry> {
+  let tick = reader.u32_le()?
+  let kind = entry_kind(reader.u32_le()?)?
+  let x = std.f32.from_bits(reader.u32_le()?)
+  let y = std.f32.from_bits(reader.u32_le()?)
+  let held = reader.u32_le()?
+  let pressed = reader.u32_le()?
+  let hash = reader.u64_le()?
+  .Some(Entry { tick, kind, input: shared.Input { motion: shared.vec2(x, y), held, pressed }, hash })
+}
+
+pub struct Session {
+  pub path: str = ""
+  pub pending: Vec<u8> = []
+  pub tick: u32 = 0
+  pub input: shared.Input = shared.Input {}
+  pub size: u64 = 0
+}
+
+pub fn Session.is_open(session: Session) -> bool { !session.path.is_empty() }
+
+priv fn prune_sessions(directory: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+  let names: Vec<str> = []
+  for entry in std.sys.Fs.list(directory)? {
+    if entry.name.starts_with("replay-") && entry.name.ends_with(".dat") { names.push(entry.name.clone()) }
+  }
+  names.sort()
+  while names.len() >= SESSIONS_KEPT {
+    std.sys.Fs.remove(std.path.join(directory, names[0]))?
+    names = names[1..].to_vec()
+  }
+}
+
+priv fn Session.flush(mut session: Session) needs { std.sys.Fs } {
+  if !session.is_open() || session.pending.is_empty() { return }
+  let written = try {
+    let file = std.sys.Fs.open(session.path, .Append)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, session.pending)?
+    true
+  } catch {
+    std.sys.IoError { .. } => false
+  }
+  session.size += session.pending.len()
+  session.pending.clear()
+  if !written || session.size > SESSION_SIZE_LIMIT { session.path = "" }
+}
+
+pub fn session_name(stamp: u64) -> str {
+  let digits = "$stamp"
+  let name = "replay-"
+  for _ in digits.len()..20 {
+    name.push("0")
+  }
+  name.push(digits)
+  name.push(".dat")
+  name
+}
+
+pub fn session_open(directory: str, header: SessionHeader, stamp: u64) -> Session needs { std.sys.Fs } {
+  if directory.is_empty() { return Session {} }
+  let pruned = try {
+    prune_sessions(directory)?
+    true
+  } catch {
+    std.sys.IoError { .. } => false
+  }
+  if !pruned { return Session {} }
+  let session = Session { path: std.path.join(directory, session_name(stamp)), pending: header.encode() }
+  session.flush()
+  session
+}
+
+pub fn Session.record_input(mut session: Session, input: shared.Input) {
+  if !session.is_open() { return }
+  session.tick += 1
+  if session.tick > 1 && input == session.input && input.pressed == 0 { return }
+  session.input = input
+  Entry { tick: session.tick, kind: .Input, input }.encode(mut session.pending)
+}
+
+pub fn Session.record_hash(mut session: Session, hash: u64) needs { std.sys.Fs } {
+  if !session.is_open() || session.tick.to_u64() % module.TICKS_PER_SECOND != 0 { return }
+  Entry { tick: session.tick, kind: .Hash, hash }.encode(mut session.pending)
+  session.flush()
+}
+
+pub fn Session.close(mut session: Session) needs { std.sys.Fs } {
+  if !session.is_open() { return }
+  Entry { tick: session.tick, kind: .End }.encode(mut session.pending)
+  session.flush()
+  session.path = ""
+}

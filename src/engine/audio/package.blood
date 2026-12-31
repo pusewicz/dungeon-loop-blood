@@ -1,0 +1,5 @@
+Package {
+    name: "engine.audio"
+    caps: []
+    deps: [Dep { name: "shared" }]
+}

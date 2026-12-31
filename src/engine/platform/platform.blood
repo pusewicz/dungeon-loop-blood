@@ -1,0 +1,64 @@
+namespace engine.platform
+
+@derive(Copy, Eq)
+pub enum EventKind {
+  Quit
+  KeyDown
+  KeyUp
+  ButtonDown
+  ButtonUp
+  Stick
+  GamepadRemoved
+  FocusLost
+  FocusGained
+  Minimized
+  Restored
+  FullScreenEntered
+  FullScreenLeft
+}
+
+@derive(Copy, Eq)
+pub struct Event {
+  pub kind: EventKind
+  pub code: i32 = 0
+  pub x: f32 = 0.0
+  pub y: f32 = 0.0
+}
+
+pub struct WindowDesc {
+  pub title: str
+  pub id: str
+  pub size: shared.Int2
+  pub minimum: shared.Int2
+  pub hidden: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct WindowScale {
+  pub size: shared.Int2 = shared.Int2 {}
+  pub pixels: shared.Int2 = shared.Int2 {}
+  pub density: f32 = 1.0
+  pub display: f32 = 1.0
+  pub full_screen: bool = false
+}
+
+pub service Platform {
+  fn open(desc: WindowDesc) -> bool
+  fn close()
+  fn poll(mut events: Vec<Event>)
+  fn scale() -> WindowScale
+  fn is_visible() -> bool
+  fn present(canvas: shared.Image, fit: shared.Fit, background: shared.Color) -> bool
+  fn set_full_screen(full_screen: bool)
+  fn key_name(code: i32) -> shared.Prompt
+  fn button_name(code: i32) -> shared.Prompt
+  fn audio_open() -> bool
+  fn audio_queued() -> u64
+  fn audio_push(frames: [f32])
+  fn ticks_ns() -> u64
+  fn sleep_ms(duration: u32)
+  fn user_folder(id: str) -> str
+  fn base_folder() -> str
+  fn show_failure(title: str, message: str)
+  fn failure() -> str
+}

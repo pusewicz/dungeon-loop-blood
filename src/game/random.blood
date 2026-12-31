@@ -1,0 +1,20 @@
+namespace game
+
+@derive(Copy, Eq)
+pub struct Random {
+  pub state: u64 = 0
+}
+
+@overflow(wrap)
+pub fn Random.next(mut random: Random) -> u64 {
+  random.state += 0x9e3779b97f4a7c15
+  let value = random.state
+  value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9
+  value = (value ^ (value >> 27)) * 0x94d049bb133111eb
+  value ^ (value >> 31)
+}
+
+pub fn Random.index(mut random: Random, count: u64) -> u64 {
+  assert count > 0
+  random.next() % count
+}

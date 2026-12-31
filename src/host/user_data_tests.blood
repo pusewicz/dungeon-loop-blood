@@ -1,0 +1,83 @@
+namespace host
+
+priv fn played(seed: u64, beeps: u64) -> module.Module {
+  let m = module.Module.new(seed)
+  for _ in 0..beeps {
+    m.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  }
+  m
+}
+
+test "a save file comes back equal and a changed one is refused" {
+  let file = save_file_encode(3, b"abcdef")
+  let .Some(save) = save_file_decode(file) else {
+    assert false
+    return
+  }
+  assert save.version == 3 && save.data == b"abcdef".to_vec()
+  file[file.len() - 1] = 'x'
+  assert save_file_decode(file).is_none()
+  assert save_file_decode(file[0..10]).is_none()
+  assert save_file_decode(b"").is_none()
+}
+
+test "settings and the game are stored and loaded" {
+  provide { std.sys.MemFs } {
+    let data = user_data_open("player")
+    assert data.is_open()
+    let settings = shared.Settings { language: .German }
+    assert data.store_settings(settings)
+    assert data.load_settings() == settings
+    assert data.store_game(played(7, 3))
+    let fresh = module.Module.new(7)
+    let save = data.load_game(mut fresh)
+    assert save.version == module.SAVE_VERSION
+    assert fresh.save() == played(7, 3).save()
+  }
+}
+
+test "a broken save falls back to the backup" {
+  provide { std.sys.MemFs } {
+    let data = user_data_open("player")
+    assert data.store_game(played(7, 2))
+    assert data.store_game(played(7, 5))
+    std.sys.Fs.write(data.path(SAVE_FILE), b"broken".to_vec())?
+    let fresh = module.Module.new(7)
+    let _ = data.load_game(mut fresh)
+    assert fresh.save() == played(7, 2).save()
+  }
+}
+
+test "a save from a newer version is never replaced" {
+  provide { std.sys.MemFs } {
+    let data = user_data_open("player")
+    let newer = save_file_encode(module.SAVE_VERSION + 1, b"future")
+    std.sys.Fs.write(data.path(SAVE_FILE), newer.clone())?
+    let fresh = module.Module.new(7)
+    let save = data.load_game(mut fresh)
+    assert save.data.is_empty() && data.save_locked
+    assert !data.store_game(played(7, 1))
+    assert std.sys.Fs.read(data.path(SAVE_FILE))? == newer
+  }
+}
+
+test "without a folder nothing is stored" {
+  provide { std.sys.MemFs } {
+    let data = user_data_open("")
+    assert !data.is_open()
+    assert !data.store_settings(shared.Settings {})
+    assert data.load_settings() == shared.Settings {}
+  }
+}
+
+test "the log keeps three older files" {
+  provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    for run in 0..5u64 {
+      let data = user_data_open("player")
+      data.log("run $run")
+    }
+    assert std.sys.Fs.read_text("player/log.txt")? == "run 4\n"
+    assert std.sys.Fs.read_text("player/log.3.txt")? == "run 1\n"
+    assert !std.sys.Fs.exists("player/log.4.txt")?
+  }
+}

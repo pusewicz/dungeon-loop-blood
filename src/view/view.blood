@@ -1,0 +1,32 @@
+namespace view
+
+@derive(Copy, Eq)
+pub struct State {
+  pub beeps: u32 = 0
+  pub menu: Menu = Menu {}
+}
+
+pub fn State.new(rules: game.State) -> State { State { beeps: rules.beeps } }
+
+priv fn draw_interface(rules: game.State, input: shared.ViewInput, language: shared.Language, mut frame: shared.Frame) {
+  let counter = text_with_number(text_get(language, .Counter), rules.save.count)
+  draw_text(mut frame, counter, shared.vec2(6.0, 3.0), LIGHT)
+  let top = frame.picture.canvas().y - 18.0
+  draw_hint(mut frame, text_get(language, .Hint), input.prompt(.Primary), top)
+}
+
+// GAME: replace the drawing and the sounds of the square.
+// Keep the calls of the menu.
+pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) {
+  if rules.beeps > state.beeps { frame.sound(sound_request(.Beep, .Effects)) }
+  state.beeps = rules.beeps
+
+  frame.picture.background = DARK
+  let canvas = frame.picture.canvas()
+  let corner = canvas.subtract(game.ROOM_SIZE.to_vec2()).divide(2.0).floor()
+  let position = rules.square.previous.mix(rules.square.position, input.tick_fraction)
+  draw_tile(mut frame, .Square, corner.add(position.round()), ACCENT)
+  draw_interface(rules, input, settings.language, mut frame)
+  state.menu.update(input, mut settings, mut frame)
+  state.menu.draw(input, settings, mut frame)
+}

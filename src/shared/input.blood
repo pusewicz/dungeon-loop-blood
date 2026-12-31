@@ -1,0 +1,60 @@
+namespace shared
+
+// GAME: add your actions. The menu needs those that are here.
+@derive(Copy, Eq)
+pub enum Action {
+  Up
+  Down
+  Left
+  Right
+  Primary
+  Menu
+}
+
+pub const ACTION_COUNT: u64 = 6
+
+pub const ACTIONS: [Action; 6] = [.Up, .Down, .Left, .Right, .Primary, .Menu]
+
+pub fn Action.index(action: Action) -> u64 {
+  match action {
+    .Up => 0
+    .Down => 1
+    .Left => 2
+    .Right => 3
+    .Primary => 4
+    .Menu => 5
+  }
+}
+
+pub fn Action.bit(action: Action) -> u32 { 1u32 << action.index().to_u32() }
+
+pub fn actions_have(actions: u32, action: Action) -> bool { (actions & action.bit()) != 0 }
+
+@derive(Copy, Eq)
+pub struct Input {
+  pub motion: Vec2 = Vec2 {}
+  pub held: u32 = 0
+  pub pressed: u32 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Device {
+  Keyboard
+  Gamepad
+}
+
+pub struct Prompt {
+  pub name: str = ""
+  pub position_name: str = ""
+}
+
+pub fn Action.name(action: Action) -> str {
+  match action {
+    .Up => "up"
+    .Down => "down"
+    .Left => "left"
+    .Right => "right"
+    .Primary => "primary"
+    .Menu => "menu"
+  }
+}

@@ -1,0 +1,8 @@
+namespace tools
+
+test "the bot finishes a seed with valid states" {
+  let played = play(3)
+  assert played.finished && played.valid
+  assert played.ticks > 0
+  assert play(3).hash == played.hash
+}

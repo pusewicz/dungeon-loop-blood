@@ -1,0 +1,113 @@
+namespace engine.platform
+
+priv fn controls() -> Controls {
+  let result = Controls {}
+  result.set_bindings(shared.Settings {})
+  result
+}
+
+priv fn key(kind: EventKind, code: i32) -> Event { Event { kind, code } }
+
+test "a key is pressed once and held until it goes up" {
+  let pad = controls()
+  pad.handle(key(.KeyDown, 44))
+  let first = pad.take()
+  assert shared.actions_have(first.input.pressed, .Primary)
+  assert shared.actions_have(first.input.held, .Primary)
+  let second = pad.take()
+  assert second.input.pressed == 0
+  assert shared.actions_have(second.input.held, .Primary)
+  pad.handle(key(.KeyUp, 44))
+  assert pad.take().input.held == 0
+}
+
+test "a press and a release in one frame still count as pressed" {
+  let pad = controls()
+  pad.handle(key(.KeyDown, 44))
+  pad.handle(key(.KeyUp, 44))
+  let input = pad.take()
+  assert shared.actions_have(input.input.pressed, .Primary)
+  assert input.input.held == 0
+}
+
+test "the arrow keys and Enter always work" {
+  let pad = controls()
+  pad.handle(key(.KeyDown, 79))
+  pad.handle(key(.KeyDown, 40))
+  let input = pad.take()
+  assert shared.actions_have(input.input.held, .Right)
+  assert shared.actions_have(input.input.pressed, .Primary)
+  assert input.input.motion == shared.vec2(1.0, 0.0)
+}
+
+test "two directions give a move of length one" {
+  let pad = controls()
+  pad.handle(key(.KeyDown, 7))
+  pad.handle(key(.KeyDown, 22))
+  let motion = pad.take().input.motion
+  assert (motion.length() - 1.0).abs() < 0.0001
+}
+
+test "the stick has a dead zone and presses a direction" {
+  assert stick_position(shared.vec2(0.1, 0.1)) == shared.Vec2 {}
+  let pad = controls()
+  pad.handle(Event { kind: .Stick, x: 1.0, y: 0.0 })
+  let input = pad.take()
+  assert input.device == .Gamepad
+  assert shared.actions_have(input.input.pressed, .Right)
+  assert input.input.motion == shared.vec2(1.0, 0.0)
+  pad.handle(Event { kind: .Stick, x: 1.0, y: 0.0 })
+  assert pad.take().input.pressed == 0
+}
+
+test "lost focus releases all keys and interrupts" {
+  let pad = controls()
+  pad.handle(key(.KeyDown, 44))
+  pad.handle(key(.FocusLost, 0))
+  let input = pad.take()
+  assert input.interrupted
+  assert input.input.held == 0
+  assert pad.is_away()
+  pad.handle(key(.FocusGained, 0))
+  assert !pad.is_away()
+}
+
+test "a removed gamepad interrupts only while it is in use" {
+  let pad = controls()
+  pad.handle(key(.GamepadRemoved, 0))
+  assert !pad.take().interrupted
+  pad.handle(key(.ButtonDown, 0))
+  let _ = pad.take()
+  pad.handle(key(.GamepadRemoved, 0))
+  assert pad.take().interrupted
+}
+
+test "a captured key becomes the key of the action" {
+  let pad = controls()
+  let settings = shared.Settings {}
+  pad.capturing = .Some(.Primary)
+  pad.handle(key(.KeyDown, 13))
+  let input = pad.take()
+  assert input.input.pressed == 0
+  let .Some(captured) = input.captured else {
+    assert false
+    return
+  }
+  bindings_assign(mut settings, captured)
+  assert bindings_codes(settings, .Keyboard)[shared.Action.Primary.index()] == 13
+  assert !bindings_have_conflict(settings, .Keyboard)
+}
+
+test "a key that another action has changes places with it" {
+  let settings = shared.Settings {}
+  bindings_assign(mut settings, Captured { device: .Keyboard, action: .Up, code: 22 })
+  let codes = bindings_codes(settings, .Keyboard)
+  assert codes[shared.Action.Up.index()] == 22
+  assert codes[shared.Action.Down.index()] == 26
+  assert !bindings_have_conflict(settings, .Keyboard)
+}
+
+test "the default keys and buttons have no conflict" {
+  assert !bindings_have_conflict(shared.Settings {}, .Keyboard)
+  assert !bindings_have_conflict(shared.Settings {}, .Gamepad)
+}

@@ -1,0 +1,65 @@
+namespace host
+
+pub struct Replay {
+  pub loaded: bool = false
+  pub header: SessionHeader = SessionHeader {}
+  pub entries: Vec<Entry> = []
+  pub next: u64 = 0
+  pub tick: u32 = 0
+  pub last: u32 = 0
+  pub current: shared.Input = shared.Input {}
+  pub checked: u64 = 0
+  pub different_at: Option<u32> = .None
+}
+
+pub fn replay_decode(data: [u8]) -> Option<Replay> {
+  let reader = std.bytes.Reader.new(data)
+  let header = session_header_decode(mut reader)?
+  let entries: Vec<Entry> = []
+  let last: u32 = 0
+  while reader.remaining() >= SESSION_ENTRY_SIZE {
+    let entry = entry_decode(mut reader)?
+    if entry.tick < last { return .None }
+    last = entry.tick
+    entries.push(entry)
+  }
+  .Some(Replay { loaded: true, header, entries, last })
+}
+
+pub fn replay_load(path: str) -> Option<Replay> needs { std.sys.Fs } {
+  let data = std.sys.Fs.read(path) ?? return .None
+  replay_decode(data)
+}
+
+pub fn Replay.begin(replay: Replay, mut m: module.Module) -> bool {
+  if replay.header.layout != module.layout() { return false }
+  if replay.header.save.is_empty() { return true }
+  m.load(replay.header.save_version, replay.header.save)
+}
+
+pub fn Replay.is_finished(replay: Replay) -> bool { replay.tick >= replay.last }
+
+pub fn Replay.input(mut replay: Replay) -> Option<shared.Input> {
+  if replay.is_finished() { return .None }
+  replay.tick += 1
+  replay.current.pressed = 0
+  while replay.next < replay.entries.len() {
+    let entry = replay.entries[replay.next]
+    if entry.tick > replay.tick || (entry.tick == replay.tick && entry.kind != .Input) { break }
+    if entry.kind == .Input { replay.current = entry.input }
+    replay.next += 1
+  }
+  .Some(replay.current)
+}
+
+pub fn Replay.check(mut replay: Replay, hash: u64) {
+  while replay.next < replay.entries.len() {
+    let entry = replay.entries[replay.next]
+    if entry.tick != replay.tick || entry.kind == .Input { break }
+    if entry.kind == .Hash {
+      replay.checked += 1
+      if entry.hash != hash && replay.different_at.is_none() { replay.different_at = .Some(replay.tick) }
+    }
+    replay.next += 1
+  }
+}

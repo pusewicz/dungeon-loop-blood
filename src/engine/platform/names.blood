@@ -1,0 +1,56 @@
+namespace engine.platform
+
+const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const DIGITS: str = "1234567890"
+
+pub fn standard_key_name(code: i32) -> str {
+  if code >= 4 && code <= 29 {
+    let at = (code - 4).to_u64()
+    return LETTERS[at..at + 1].clone()
+  }
+  if code >= 30 && code <= 39 {
+    let at = (code - 30).to_u64()
+    return DIGITS[at..at + 1].clone()
+  }
+  match code {
+    40 => "Return"
+    41 => "Escape"
+    42 => "Backspace"
+    43 => "Tab"
+    44 => "Space"
+    79 => "Right"
+    80 => "Left"
+    81 => "Down"
+    82 => "Up"
+    _ => "Key $code"
+  }
+}
+
+pub fn standard_button_name(code: i32) -> str {
+  match code - BUTTON_OFFSET {
+    0 => "A"
+    1 => "B"
+    2 => "X"
+    3 => "Y"
+    4 => "View"
+    6 => "Menu"
+    9 => "LB"
+    10 => "RB"
+    11 => "Up"
+    12 => "Down"
+    13 => "Left"
+    14 => "Right"
+    _ => "Button ${code - BUTTON_OFFSET}"
+  }
+}
+
+pub fn standard_prompts(settings: shared.Settings, device: shared.Device) -> Vec<shared.Prompt> {
+  let codes = bindings_codes(settings, device)
+  let prompts: Vec<shared.Prompt> = []
+  for action in shared.ACTIONS {
+    let code = codes[action.index()]
+    let name = if device == .Keyboard { standard_key_name(code) } else { standard_button_name(code) }
+    prompts.push(shared.Prompt { name: name.clone(), position_name: name })
+  }
+  prompts
+}

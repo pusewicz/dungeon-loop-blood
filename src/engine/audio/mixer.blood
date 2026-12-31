@@ -1,0 +1,176 @@
+namespace engine.audio
+
+pub const VOICE_COUNT: u64 = 32
+pub const FADE_FRAMES: f32 = 2400.0
+pub const LIMITER_CEILING: f32 = 0.9
+const LIMITER_RECOVERY: f32 = 0.00002
+
+@derive(Copy)
+pub struct Voice {
+  pub clip: u64
+  pub group: shared.SoundGroup
+  pub place: f64 = 0.0
+  pub gain: f32 = 1.0
+  pub pan: f32 = 0.0
+  pub pitch: f32 = 1.0
+  pub fade: f32 = 1.0
+  pub looping: bool = false
+  pub ending: bool = false
+  pub id: u64 = 0
+  pub started: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Volumes {
+  pub master: f32 = 1.0
+  pub groups: [f32; 3] = [1.0, 1.0, 1.0]
+}
+
+pub struct Mixer {
+  pub clips: Vec<shared.Clip> = []
+  pub voices: Vec<Voice> = []
+  pub volumes: Volumes = Volumes {}
+  pub paused: [bool; 3] = [false, false, false]
+  pub play_count: u64 = 0
+  pub limiter_gain: f32 = 1.0
+}
+
+pub fn Mixer.new() -> Mixer { Mixer { voices: Vec.with_capacity(VOICE_COUNT) } }
+
+pub fn Mixer.set_clips(mut mixer: Mixer, move clips: Vec<shared.Clip>) {
+  mixer.clips = clips
+  mixer.voices.clear()
+}
+
+priv fn Mixer.oldest_sound(mixer: Mixer) -> Option<u64> {
+  let found: Option<u64> = .None
+  for index in 0..mixer.voices.len() {
+    if mixer.voices[index].looping { continue }
+    if found is .Some(best) && mixer.voices[best].started <= mixer.voices[index].started { continue }
+    found = .Some(index)
+  }
+  found
+}
+
+priv fn Mixer.start(mut mixer: Mixer, voice: Voice) {
+  if voice.clip >= mixer.clips.len() { return }
+  if mixer.voices.len() >= VOICE_COUNT {
+    let .Some(oldest) = mixer.oldest_sound() else { return }
+    mixer.voices[oldest] = mixer.voices[mixer.voices.len() - 1]
+    mixer.voices.truncate(mixer.voices.len() - 1)
+  }
+  mixer.play_count += 1
+  mixer.voices.push(Voice { started: mixer.play_count, ..voice })
+}
+
+priv fn Mixer.loop_index(mixer: Mixer, id: u64) -> Option<u64> {
+  for index in 0..mixer.voices.len() {
+    let voice = mixer.voices[index]
+    if voice.looping && !voice.ending && voice.id == id { return .Some(index) }
+  }
+  .None
+}
+
+pub fn Mixer.update(mut mixer: Mixer, sounds: [shared.SoundRequest], loops: [shared.LoopRequest]) {
+  for request in sounds {
+    mixer.start(Voice { clip: request.sound, group: request.group, gain: request.gain, pan: request.pan, pitch: request.pitch })
+  }
+  for index in 0..mixer.voices.len() {
+    if !mixer.voices[index].looping { continue }
+    let wanted = false
+    for request in loops {
+      if request.id == mixer.voices[index].id { wanted = true }
+    }
+    if !wanted { mixer.voices[index].ending = true }
+  }
+  for wanted in loops {
+    let request = wanted.request
+    if mixer.loop_index(wanted.id) is .Some(index) {
+      mixer.voices[index].gain = request.gain
+      mixer.voices[index].pan = request.pan
+      mixer.voices[index].pitch = request.pitch
+    } else {
+      mixer.start(Voice {
+        clip: request.sound,
+        group: request.group,
+        gain: request.gain,
+        pan: request.pan,
+        pitch: request.pitch,
+        fade: 0.0,
+        looping: true,
+        id: wanted.id,
+      })
+    }
+  }
+}
+
+priv fn Mixer.limit(mut mixer: Mixer, left: f32, right: f32) -> f32 {
+  let peak = if left.abs() > right.abs() { left.abs() } else { right.abs() }
+  if mixer.limiter_gain < 1.0 { mixer.limiter_gain = shared.clamp_f32(mixer.limiter_gain + LIMITER_RECOVERY, 0.0, 1.0) }
+  if peak * mixer.limiter_gain > LIMITER_CEILING { mixer.limiter_gain = LIMITER_CEILING / peak }
+  mixer.limiter_gain
+}
+
+priv fn Mixer.mix_voice(mut mixer: Mixer, index: u64, mut output: [f32]) -> bool {
+  let voice = mixer.voices[index]
+  let group = voice.group.index()
+  if mixer.paused[group] { return true }
+  let count = mixer.clips[voice.clip].count()
+  if count == 0 { return false }
+  let volume = mixer.volumes.master * mixer.volumes.groups[group] * voice.gain
+  let left = volume * shared.clamp_f32(1.0 - voice.pan, 0.0, 1.0)
+  let right = volume * shared.clamp_f32(1.0 + voice.pan, 0.0, 1.0)
+  let step = shared.clamp_f32(voice.pitch, 0.01, 16.0).to_f64()
+  let alive = true
+  for frame in 0..output.len() / 2 {
+    if voice.ending {
+      voice.fade -= 1.0 / FADE_FRAMES
+    } else if voice.fade < 1.0 {
+      voice.fade = shared.clamp_f32(voice.fade + 1.0 / FADE_FRAMES, 0.0, 1.0)
+    }
+    if voice.fade <= 0.0 {
+      alive = false
+      break
+    }
+    let first = voice.place.to_u64()
+    if first >= count {
+      if !voice.looping {
+        alive = false
+        break
+      }
+      voice.place -= count.to_f64()
+      first = voice.place.to_u64()
+    }
+    let second = if first + 1 < count { first + 1 } else if voice.looping { 0 } else { first }
+    let amount = (voice.place - first.to_f64()).to_f32()
+    let a = mixer.clips[voice.clip].frames[first * 2]
+    let b = mixer.clips[voice.clip].frames[second * 2]
+    let c = mixer.clips[voice.clip].frames[first * 2 + 1]
+    let d = mixer.clips[voice.clip].frames[second * 2 + 1]
+    output[frame * 2] += (a + (b - a) * amount) * left * voice.fade
+    output[frame * 2 + 1] += (c + (d - c) * amount) * right * voice.fade
+    voice.place += step
+  }
+  mixer.voices[index] = voice
+  alive
+}
+
+pub fn Mixer.render(mut mixer: Mixer, mut output: [f32]) {
+  for index in 0..output.len() {
+    output[index] = 0.0
+  }
+  let index: u64 = 0
+  while index < mixer.voices.len() {
+    if mixer.mix_voice(index, mut output) {
+      index += 1
+    } else {
+      mixer.voices[index] = mixer.voices[mixer.voices.len() - 1]
+      mixer.voices.truncate(mixer.voices.len() - 1)
+    }
+  }
+  for frame in 0..output.len() / 2 {
+    let gain = mixer.limit(output[frame * 2], output[frame * 2 + 1])
+    output[frame * 2] *= gain
+    output[frame * 2 + 1] *= gain
+  }
+}

@@ -1,0 +1,73 @@
+namespace passes
+
+priv fn atlas() -> shared.Image {
+  let image = shared.Image.filled(shared.Int2 { x: 2, y: 1 }, shared.WHITE)
+  image.pixels[4] = 0
+  image.pixels[5] = 0
+  image
+}
+
+priv fn drawn(sprite: shared.Sprite, scale: i32) -> Passes {
+  let passes = Passes {}
+  assert passes.load(atlas())
+  let size = shared.Int2 { x: 4 * scale, y: 2 * scale }
+  let layout = shared.PictureLayout { pixels: size, canvas: shared.Int2 { x: 4, y: 2 }, scale }
+  let picture = shared.Picture { layout, background: shared.Color {}, sprites: [sprite] }
+  passes.draw(picture)
+  passes
+}
+
+priv fn red_at(passes: Passes, x: u64, y: u64) -> u8 { passes.canvas.pixels[(y * passes.canvas.size.x.to_u64() + x) * 4] }
+
+priv fn pair(extent: f32, source: f32) -> shared.Sprite {
+  shared.Sprite {
+    position: shared.vec2(1.0, 0.0),
+    size: shared.vec2(2.0, 1.0),
+    source: shared.vec2(source, 0.0),
+    extent: shared.vec2(extent, 1.0),
+    color: shared.WHITE,
+  }
+}
+
+test "a sprite covers its pixels and no other" {
+  let passes = drawn(pair(2.0, 0.0), 1)
+  assert red_at(passes, 0, 0) == 0
+  assert red_at(passes, 1, 0) == 255
+  assert red_at(passes, 2, 0) == 0
+  assert passes.canvas.pixels[2 * 4 + 2] == 255
+  assert red_at(passes, 3, 0) == 0
+  assert red_at(passes, 1, 1) == 0
+}
+
+test "a negative extent mirrors the sprite" {
+  let passes = drawn(pair(-2.0, 2.0), 1)
+  assert red_at(passes, 1, 0) == 0
+  assert red_at(passes, 2, 0) == 255
+}
+
+test "a larger scale repeats each texel" {
+  let passes = drawn(pair(2.0, 0.0), 3)
+  assert red_at(passes, 2, 0) == 0
+  assert red_at(passes, 3, 2) == 255
+  assert red_at(passes, 5, 2) == 255
+  assert red_at(passes, 6, 0) == 0
+  assert passes.canvas.pixels[(8 * 1) * 4 + 2] == 255
+  assert red_at(passes, 3, 3) == 0
+}
+
+test "a sprite outside the canvas is cut" {
+  let sprite = shared.Sprite { position: shared.vec2(-5.0, -5.0), size: shared.vec2(20.0, 20.0), ..pair(2.0, 0.0) }
+  let passes = drawn(sprite, 1)
+  assert passes.canvas.pixels.len() == 4 * 2 * 4
+}
+
+test "half alpha mixes the color with the background" {
+  let sprite = shared.Sprite { color: shared.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.5 }, ..pair(2.0, 0.0) }
+  let passes = drawn(sprite, 1)
+  assert red_at(passes, 1, 0) == 128
+}
+
+test "an atlas with a wrong size is refused" {
+  let passes = Passes {}
+  assert !passes.load(shared.Image { size: shared.Int2 { x: 2, y: 2 }, pixels: [0, 0, 0, 0] })
+}

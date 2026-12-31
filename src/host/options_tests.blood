@@ -1,0 +1,38 @@
+namespace host
+
+priv fn parsed(arguments: [str]) -> Options {
+  match options_parse(arguments) {
+    .Start(options) => options
+    .Help => Options { data: "help" }
+    .Wrong(text) => Options { data: "wrong $text" }
+  }
+}
+
+test "options have their defaults" {
+  let options = parsed([])
+  assert options.seed == 0 && !options.bot && options.width == 1280 && options.height == 720
+}
+
+test "options take switches, numbers and texts" {
+  let options = parsed(["-seed:7", "-bot", "-from:2.5", "-record:build/shot", "-crash:Bounds", "-data:a:b"])
+  assert options.seed == 7 && options.bot && options.start == 2.5 && options.record == "build/shot"
+  assert options.crash == .Bounds
+  assert options.data == "a:b"
+}
+
+test "a wrong option is refused" {
+  assert parsed(["-seed"]).data == "wrong -seed"
+  assert parsed(["-seed:x"]).data == "wrong -seed:x"
+  assert parsed(["-bot:1"]).data == "wrong -bot:1"
+  assert parsed(["-unknown"]).data == "wrong -unknown"
+  assert parsed(["seed"]).data == "wrong seed"
+  assert parsed(["-width:0"]).data == "wrong -width, -height"
+  assert parsed(["-help"]).data == "help"
+}
+
+test "the help names each option" {
+  let help = options_help()
+  for name in ["seed", "bot", "mute", "frames", "record", "from", "seconds", "width", "height", "paused", "replay", "display", "data", "assets", "language", "crash"] {
+    assert help.contains("-$name")
+  }
+}

@@ -1,0 +1,27 @@
+namespace host
+
+test "settings come back equal from their text" {
+  let settings = shared.Settings { volumes: [1, 2, 3, 4], full_screen: true, language: .German }
+  settings.keys[2] = 9
+  settings.buttons[4] = 3
+  assert settings_parse(settings_format(settings)) == settings
+}
+
+test "a wrong value gets its default" {
+  let text = "volume_master = 99\nvolume_music = x\nfull_screen = 2\nlanguage = xx\nkey_up = -4\nnothing = 1\nno mark\nvolume_effects = 3\n"
+  let settings = settings_parse(text)
+  let standard = shared.Settings {}
+  assert settings.volume(.Master) == standard.volume(.Master)
+  assert settings.volume(.Music) == standard.volume(.Music)
+  assert settings.volume(.Effects) == 3
+  assert !settings.full_screen && settings.language == .English && settings.keys == standard.keys
+}
+
+test "keys with a conflict go back to the defaults" {
+  let settings = settings_parse("key_up = 22\n")
+  assert settings.keys == shared.Settings {}.keys
+}
+
+test "the text has a line for each setting" {
+  assert settings_format(shared.Settings {}).lines().len() == 4 + 2 + 6 + 6
+}

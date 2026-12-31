@@ -1,0 +1,9 @@
+namespace shared
+
+pub const SAMPLE_RATE: u32 = 48000
+
+pub struct Clip {
+  pub frames: Vec<f32> = []
+}
+
+pub fn Clip.count(clip: Clip) -> u64 { clip.frames.len() / 2 }

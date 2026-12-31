@@ -1,0 +1,78 @@
+namespace game
+
+pub const ROOM_SIZE: shared.Int2 = shared.CANVAS_SMALLEST
+pub const SQUARE_SIZE: i32 = 16
+pub const SQUARE_SPEED: f32 = 80.0
+pub const TICKS_PER_SECOND: u64 = 60
+pub const TICK_SECONDS: f32 = 1.0 / 60.0
+
+// GAME: replace the square, its state and its rules with your own.
+// Keep the names State.new, State.step and State.is_valid.
+@derive(Copy, Eq)
+pub struct Square {
+  pub position: shared.Vec2 = shared.Vec2 {}
+  pub previous: shared.Vec2 = shared.Vec2 {}
+}
+
+@derive(Copy, Eq)
+pub struct State {
+  pub seed: u64 = 0
+  pub random: Random = Random {}
+  pub tick: u64 = 0
+  pub square: Square = Square {}
+  pub beeps: u32 = 0
+  pub save: Save = Save {}
+  pub save_revision: u32 = 0
+}
+
+priv fn square_limit() -> shared.Int2 {
+  shared.Int2 { x: ROOM_SIZE.x - SQUARE_SIZE, y: ROOM_SIZE.y - SQUARE_SIZE }
+}
+
+pub fn State.new(seed: u64) -> State {
+  let state = State { seed, random: Random { state: seed } }
+  let limit = square_limit()
+  state.square.position.x = state.random.index((limit.x + 1).to_u64()).to_f32()
+  state.square.position.y = state.random.index((limit.y + 1).to_u64()).to_f32()
+  state.square.previous = state.square.position
+  state
+}
+
+priv fn move_square(mut square: Square, motion: shared.Vec2) {
+  let length = motion.length()
+  let direction = if length > 1.0 { motion.divide(length) } else { motion }
+  let step = direction.scale(SQUARE_SPEED).scale(TICK_SECONDS)
+  let limit = square_limit()
+  square.previous = square.position
+  square.position = square.position.add(step)
+  square.position.x = shared.clamp_f32(square.position.x, 0.0, limit.x.to_f32())
+  square.position.y = shared.clamp_f32(square.position.y, 0.0, limit.y.to_f32())
+}
+
+pub fn State.step(mut state: State, input: shared.Input) {
+  state.tick += 1
+  move_square(mut state.square, input.motion)
+  if shared.actions_have(input.pressed, .Primary) {
+    state.beeps += 1
+    state.save.count += 1
+    state.save_revision += 1
+  }
+}
+
+pub fn State.is_valid(state: State) -> bool {
+  let position = state.square.position
+  let limit = square_limit()
+  position.x >= 0.0 && position.x <= limit.x.to_f32() && position.y >= 0.0 && position.y <= limit.y.to_f32()
+}
+
+// GAME: add each value of your state that the rules change.
+pub fn State.hash(state: State) -> u64 {
+  let hash = shared.HASH_SEED
+  hash = shared.hash_number(hash, state.random.state)
+  hash = shared.hash_number(hash, state.tick)
+  hash = shared.hash_float(hash, state.square.position.x)
+  hash = shared.hash_float(hash, state.square.position.y)
+  hash = shared.hash_number(hash, state.beeps.to_u64())
+  hash = shared.hash_number(hash, state.save.count.to_u64())
+  hash
+}

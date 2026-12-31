@@ -1,0 +1,33 @@
+namespace engine.codec
+
+test "a picture comes back equal from PNG" {
+  let picture = shared.Image.filled(shared.Int2 { x: 5, y: 3 }, shared.Color { r: 1.0, g: 0.5, b: 0.25, a: 1.0 })
+  picture.pixels[4] = 9
+  let .Some(decoded) = png_decode(png_encode(picture)) else {
+    assert false
+    return
+  }
+  assert decoded.size == picture.size
+  assert decoded.pixels == picture.pixels
+}
+
+test "a broken PNG is refused" {
+  assert png_decode(b"not a picture").is_none()
+}
+
+test "a sound comes back from WAV with a small error" {
+  let frames: Vec<f32> = [0.0, 0.0, 0.5, -0.5, -1.0, 1.0, 0.25, 0.125]
+  let .Some(clip) = wav_decode(wav_encode(frames)) else {
+    assert false
+    return
+  }
+  assert clip.frames.len() == frames.len()
+  for index in 0..frames.len() {
+    assert (clip.frames[index] - frames[index]).abs() < 0.0001
+  }
+}
+
+test "a broken WAV is refused" {
+  assert wav_decode(b"RIFF").is_none()
+  assert wav_decode(b"RIFF\x00\x00\x00\x00WAVEdata\x08\x00\x00\x00").is_none()
+}
