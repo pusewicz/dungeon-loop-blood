@@ -37,6 +37,13 @@ pub fn draw_small_centered(mut frame: shared.Frame, text: str, center: shared.Ve
   draw_small(mut frame, text, shared.vec2(left, center.y), color)
 }
 
+pub fn draw_small_outlined(mut frame: shared.Frame, text: str, center: shared.Vec2, color: shared.Color) {
+  for offset in [shared.vec2(1.0, 0.0), shared.vec2(-1.0, 0.0), shared.vec2(0.0, 1.0), shared.vec2(0.0, -1.0)] {
+    draw_small_centered(mut frame, text, center.add(offset), shared.Color { a: color.a, ..DARK })
+  }
+  draw_small_centered(mut frame, text, center, color)
+}
+
 pub fn small_prompt(text: str, prompt: shared.Prompt) -> str {
   let name = if !prompt.name.is_empty() && small_has(prompt.name) { prompt.name.clone() } else { prompt.position_name.clone() }
   text.replace(PROMPT_MARK, name)

@@ -271,6 +271,7 @@ test "each tick of a bot game fits the picture" {
   for language in shared.LANGUAGES {
     for layout in all_layouts() {
       let check = check_new(.Intro, language, layout)
+      check.settings.tilted = language == .German
       while !game.bot_finished(check.rules) && check.rules.tick < BOT_LIMIT_TICKS {
         check.rules.step(game.bot_input(check.rules))
         assert check_frame(mut check, 0, (check.rules.tick % 4).to_f32() / 4.0) == ""

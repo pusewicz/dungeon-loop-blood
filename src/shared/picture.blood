@@ -36,11 +36,65 @@ pub struct Sprite {
   pub color: Color
 }
 
+pub const MAX_LIGHTS: u64 = 24
+pub const MAX_WAVES: u64 = 6
+pub const EFFECT_ROWS: u64 = 11
+
+@derive(Copy, Eq)
+pub struct Light {
+  pub position: Vec2
+  pub radius: f32
+  pub strength: f32 = 1.0
+  pub color: Color = WHITE
+}
+
+@derive(Copy, Eq)
+pub struct Wave {
+  pub position: Vec2
+  pub part: f32
+  pub strength: f32
+}
+
+pub struct Effects {
+  pub enabled: bool = false
+  pub seconds: f32 = 0.0
+  pub corner: Vec2 = Vec2 {}
+  pub extent: f32 = 0.0
+  pub ambient: f32 = 1.0
+  pub shadow: Color = WHITE
+  pub bright: Color = WHITE
+  pub mist: f32 = 0.0
+  pub hurt: f32 = 0.0
+  pub danger: f32 = 0.0
+  pub fade: f32 = 0.0
+  pub glow: f32 = 1.0
+  pub iris_center: Vec2 = Vec2 {}
+  pub iris_radius: f32 = 10000.0
+  pub solid: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pub water: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pub lights: Vec<Light> = []
+  pub waves: Vec<Wave> = []
+  pub lit_sprites: u64 = 0
+  pub camera: Camera = Camera {}
+  pub walls: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pub ground_sprites: u64 = 0
+  pub feet: Vec<f32> = []
+}
+
+pub fn Effects.light(mut effects: Effects, light: Light) {
+  if effects.lights.len() < MAX_LIGHTS { effects.lights.push(light) }
+}
+
+pub fn Effects.wave(mut effects: Effects, wave: Wave) {
+  if effects.waves.len() < MAX_WAVES { effects.waves.push(wave) }
+}
+
 // GAME: add the data that your passes need, for example a camera and models.
 pub struct Picture {
   pub layout: PictureLayout = PictureLayout {}
   pub background: Color = Color {}
   pub sprites: Vec<Sprite> = []
+  pub effects: Effects = Effects {}
 }
 
 pub fn picture_layout(output: Int2, kind: PictureKind) -> PictureLayout {
@@ -58,11 +112,20 @@ pub fn Picture.clear(mut picture: Picture, layout: PictureLayout) {
   picture.layout = layout
   picture.background = Color {}
   picture.sprites.clear()
+  picture.effects = Effects {}
 }
 
 pub fn Picture.sprite(mut picture: Picture, sprite: Sprite) {
   assert picture.sprites.len() < MAX_SPRITES
   picture.sprites.push(sprite)
+}
+
+pub fn Picture.lay_ground(mut picture: Picture) { picture.effects.ground_sprites = picture.sprites.len() }
+
+pub fn Picture.stand(mut picture: Picture, foot: f32) {
+  while picture.effects.ground_sprites + picture.effects.feet.len() < picture.sprites.len() {
+    picture.effects.feet.push(foot)
+  }
 }
 
 pub struct Image {

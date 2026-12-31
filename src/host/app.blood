@@ -1,5 +1,7 @@
 namespace host
 
+const RANDOM_SEEDS: u64 = 99999999
+
 @derive(Copy, Eq)
 pub enum Run {
   Window
@@ -43,8 +45,8 @@ pub fn volume_level(steps: i32) -> f32 {
 }
 
 pub fn seed_from(stamp: u64) -> u64 {
-  let seed = shared.hash_number(shared.HASH_SEED, stamp)
-  if seed == 0 { 1 } else { seed }
+  let hash = shared.hash_number(shared.HASH_SEED, stamp)
+  1 + (hash ^ (hash >> 32)) % RANDOM_SEEDS
 }
 
 priv fn sound_read(name: str) -> Vec<u8> needs { std.sys.Fs, engine.platform.Platform } {

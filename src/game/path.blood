@@ -23,14 +23,13 @@ priv struct Visit {
 @derive(Copy, Eq)
 pub struct Path {
   pub first: shared.Int2
+  pub second: shared.Int2
   pub length: i32
 }
 
 pub fn add_cells(a: shared.Int2, b: shared.Int2) -> shared.Int2 { shared.Int2 { x: a.x + b.x, y: a.y + b.y } }
 
 priv fn distance(a: shared.Int2, b: shared.Int2) -> i32 { shared.max_i32((a.x - b.x).abs(), (a.y - b.y).abs()) }
-
-priv fn cell_index(cell: shared.Int2) -> u64 { (cell.y * ROOM_CELLS + cell.x).to_u64() }
 
 priv fn take_first(mut frontier: Vec<Candidate>) -> shared.Int2 {
   let best: u64 = 0
@@ -61,8 +60,10 @@ pub fn find_path(room: Room, start: shared.Int2, goal: shared.Int2) -> Option<Pa
   let end = visits[cell_index(goal)]
   if !end.seen { return .None }
   let first = goal
+  let second = goal
   while visits[cell_index(first)].from != start {
+    second = first
     first = visits[cell_index(first)].from
   }
-  .Some(Path { first, length: end.cost })
+  .Some(Path { first, second, length: end.cost })
 }

@@ -20,6 +20,7 @@ enum {
 
 enum {
   MAX_ATTRIBUTES = 8,
+  MAX_TEXTURES = 4,
   TEXT_SIZE = 256,
 };
 
@@ -443,17 +444,19 @@ void gg_push_fragment_uniform(uint32_t slot, const float *data, size_t count) {
   if (commands != NULL) SDL_PushGPUFragmentUniformData(commands, slot, data, (uint32_t)(count * sizeof(float)));
 }
 
-void gg_draw(uint64_t pipeline, uint64_t vertices, uint64_t texture, uint64_t sampler, uint32_t count) {
-  if (render == NULL || count == 0) return;
+void gg_draw(uint64_t pipeline, uint64_t vertices, const uint64_t *textures, size_t texture_count, uint64_t sampler,
+             uint32_t first, uint32_t count) {
+  if (render == NULL || count == 0 || texture_count > MAX_TEXTURES) return;
   const SDL_GPUBufferBinding binding = {.buffer = ((Stream *)(uintptr_t)vertices)->buffer};
   SDL_BindGPUGraphicsPipeline(render, (SDL_GPUGraphicsPipeline *)(uintptr_t)pipeline);
   SDL_BindGPUVertexBuffers(render, 0, &binding, 1);
-  if (texture != 0) {
-    const SDL_GPUTextureSamplerBinding sampled = {
-        .texture = (SDL_GPUTexture *)(uintptr_t)texture, .sampler = (SDL_GPUSampler *)(uintptr_t)sampler};
-    SDL_BindGPUFragmentSamplers(render, 0, &sampled, 1);
+  SDL_GPUTextureSamplerBinding sampled[MAX_TEXTURES];
+  for (size_t index = 0; index < texture_count; index++) {
+    sampled[index] = (SDL_GPUTextureSamplerBinding){.texture = (SDL_GPUTexture *)(uintptr_t)textures[index],
+                                                    .sampler = (SDL_GPUSampler *)(uintptr_t)sampler};
   }
-  SDL_DrawGPUPrimitives(render, count, 1, 0, 0);
+  if (texture_count > 0) SDL_BindGPUFragmentSamplers(render, 0, sampled, (uint32_t)texture_count);
+  SDL_DrawGPUPrimitives(render, count, 1, first, 0);
 }
 
 void gg_pass_end(void) {

@@ -21,6 +21,8 @@ pub enum Item {
   Quit
   Volume(shared.Volume)
   FullScreen
+  Effects
+  Tilted
   Language
   Bind(shared.Action)
   ResetControls
@@ -71,6 +73,8 @@ priv fn item_text(item: Item) -> Text {
     .Quit => .Quit
     .Volume(volume) => volume_text(volume)
     .FullScreen => .FullScreen
+    .Effects => .Shaders
+    .Tilted => .Tilted
     .Language => .Language
     .Bind(action) => action_text(action)
     .ResetControls => .ResetControls
@@ -93,6 +97,8 @@ pub fn page_items(page: Page) -> Vec<Item> {
         items.push(.Volume(volume))
       }
       items.push(.FullScreen)
+      items.push(.Effects)
+      items.push(.Tilted)
       items.push(.Language)
       items.push(.Back)
     }
@@ -142,6 +148,8 @@ priv fn use_item(mut menu: Menu, item: Item, step: i32, confirmed: bool, mut set
       settings.volumes[index] = shared.clamp_i32(settings.volumes[index] + step, 0, shared.VOLUME_STEPS)
     }
     .FullScreen => settings.full_screen = !settings.full_screen
+    .Effects => settings.effects = !settings.effects
+    .Tilted => settings.tilted = !settings.tilted
     .Language => settings.language = next_language(settings.language, step)
     .Bind(_) => menu.waiting = confirmed
     .ResetControls => {
@@ -203,6 +211,8 @@ priv fn draw_value(item: Item, waiting: bool, right: shared.Vec2, color: shared.
   match item {
     .Volume(volume) => draw_volume(mut frame, settings.volume(volume), right, color)
     .FullScreen => draw_right(mut frame, text_get(language, if settings.full_screen { .On } else { .Off }), right, color)
+    .Effects => draw_right(mut frame, text_get(language, if settings.effects { .On } else { .Off }), right, color)
+    .Tilted => draw_right(mut frame, text_get(language, if settings.tilted { .On } else { .Off }), right, color)
     .Language => draw_right(mut frame, text_get(language, .LanguageName), right, color)
     .Bind(action) => {
       if waiting {

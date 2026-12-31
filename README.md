@@ -1,6 +1,7 @@
 # Dungeon Loop
 
-A small dungeon crawler in [Blood](https://github.com/anomalyco/blood) on SDL3: a knight walks through six rooms in a loop, and fights what waits in two of them.
+A small dungeon crawler in [Blood](https://github.com/anomalyco/blood) on SDL3: a knight walks through six rooms in a loop, and fights what waits in three of them.
+Each start builds a new world from a seed.
 It is a new version of the [DragonRuby game](https://pusewicz.itch.io/dungeon-loop), made from the
 [Blood Game Template](https://github.com/pusewicz/blood-game-template). `CLAUDE.md` tells how the parts work.
 
@@ -20,23 +21,50 @@ It is a new version of the [DragonRuby game](https://pusewicz.itch.io/dungeon-lo
 
 Walk into an enemy to attack it. The faster fighter strikes first, and only that strike counts. The exit opens when no enemy is left.
 
+Hold a direction to walk on. A held key never attacks and does not walk while enemies are in the room: each step of a fight is one press.
+When a room is clear, take one of three gifts: health, attack, defense or initiative. Each loop makes the enemies stronger.
+Between the halls, a road winds through forests, marshes and graveyards. Its dead ends have potions, which fill again in each loop.
+
+| Enemy | What it does |
+|---|---|
+| Bandit, bat, ghost, orc | walks to you and attacks; the bat is quick and weak, the orc slow and strong |
+| Spider | goes two cells in one turn |
+| Slime | breaks into two small ones |
+| Skeleton | rises one time with half of its health |
+| Mage | aims along a row or column for one turn, and then shoots: step out of the line |
+
+## World and seed
+
+The panel shows the seed of the world. `ARGS="-seed:1234" rake run:release` builds the same world with the same enemies again. Without it, each start takes a random seed.
+A new run after a death keeps the world and gets new enemies.
+
+`src/game/world.blood` makes each room with wave function collapse: each cell can first be each piece, the cell with the fewest choices takes one,
+and its neighbors lose what does not fit. The doors, the core of a hall and the road are set before, so there is always a way through.
+All rooms are ready before the first one is shown.
+
 ## Rules from the original
 
-- One press is one step of seven ticks. A press during a movement does nothing.
+- One press is one step of seven ticks.
 - `u^(1/initiative)` decides who strikes. The damage is attack minus defense, at least 1.
 - An enemy acts after the player when it is at most three cells away and a path exists.
-- All enemies of a room have one kind. A room gets one to three new enemies each time the player enters it. The second room also has those from the start of the run.
-- A defeated enemy has one last turn before it leaves the room.
 
 ## Different from the original
 
+- A press during a movement counts for `BUFFER_TICKS`, and a held direction repeats after `HOLD_TICKS`.
+- All enemies move at the same time, and then attack one after another. A defeated enemy does nothing more.
+- Damage falls when the attacker arrives, and the movement stops for a moment.
+- The rooms are generated, not drawn by hand, and the world has three halls with fights and three roads.
+- There are eight kinds of enemies, mixed in each hall. A hall has a budget that grows with the loop, and `Kind.cost` is the price of each kind.
+- Enemies grow by `GROWTH_PERCENT` in each loop.
+- The menu item "Light and glow" turns off all shader effects. "2.5D camera" is an experiment: a tilted camera with walls, standing figures and a focus on the knight. It is off at the start.
+- A run starts with at least 80 health. A test lets the bot play 200 runs: the middle one must end in loop 4 to 8.
 - After a death, a new run can start. The best loop is saved.
 - It has the menu, settings, German, replays and the bot of the template.
 - The debug drawings (paths, mouse cell) are not here.
 
 ## Rooms and pictures
 
-- `assets/rooms/*.tmj` are the Tiled maps. A map with `empty` in its name has no enemies. `rake generate` writes them to `src/game/embedded.blood`.
+- `assets/rooms/*.tmj` are the Tiled maps of the original. The game does not use them any more.
 - `assets/sounds/*.mp3` stay files: keep the folder `sounds` next to the program. `*.wav` are part of the program.
 - `rake assets:draw` puts `assets/sprites` and the fonts into `assets/atlas.png`.
 
@@ -44,9 +72,9 @@ Walk into an enemy to attack it. The faster fighter strikes first, and only that
 
 `rake` checks, tests and builds. `rake playtest`, `rake shot SEED=3 AT=5` and `rake record SEED=3 SECONDS=20` use the bot. `rake template:update` merges the newest template.
 
-It was built and tested on Linux x86-64 with a software graphics driver, and on macOS ARM with a real graphics card. There the pictures and states are equal, but the sound of the scene `play` differs from its reference.
+It was built and tested on macOS ARM with a real graphics card. The version before the generated world and the shader effects also ran on Linux x86-64 with a software graphics driver; this one did not.
 
-Not tested: Windows, the sound by ear, a gamepad, and a person at the keyboard on macOS.
+Not tested: Windows, the light and glow shaders on Vulkan (Linux and Windows), the sound by ear, a gamepad, and a person at the keyboard on macOS.
 
 ## License
 

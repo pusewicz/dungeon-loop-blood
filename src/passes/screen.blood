@@ -1,0 +1,104 @@
+namespace passes
+
+const SCREEN_CORNERS: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]
+const SCREEN_VERTICES: u32 = 3
+
+@derive(Copy)
+pub struct ScreenPass {
+  pub vertices: u64 = 0
+  pub sampler: u64 = 0
+  pub light: u64 = 0
+  pub blur: u64 = 0
+  pub present: u64 = 0
+}
+
+priv fn screen_pipeline(move code: Vec<u8>, samplers: u32) -> u64 needs { engine.renderer.Gpu } {
+  engine.renderer.Gpu.pipeline_create(engine.renderer.PipelineDesc {
+    vertex: engine.renderer.Shader { code: screen_vertex_shader() },
+    fragment: engine.renderer.Shader { code, samplers, uniform_buffers: 1 },
+    attribute_floats: [2],
+  })
+}
+
+pub fn ScreenPass.init(mut pass: ScreenPass) -> bool needs { engine.renderer.Gpu } {
+  pass.vertices = engine.renderer.Gpu.stream_create(SCREEN_CORNERS.len())
+  pass.sampler = engine.renderer.Gpu.sampler_create()
+  pass.light = screen_pipeline(light_fragment_shader(), 1)
+  pass.blur = screen_pipeline(blur_fragment_shader(), 1)
+  pass.present = screen_pipeline(present_fragment_shader(), 2)
+  pass.vertices != 0 && pass.sampler != 0 && pass.light != 0 && pass.blur != 0 && pass.present != 0
+}
+
+pub fn ScreenPass.destroy(mut pass: ScreenPass) needs { engine.renderer.Gpu } {
+  for pipeline in [pass.light, pass.blur, pass.present] {
+    engine.renderer.Gpu.pipeline_release(pipeline)
+  }
+  engine.renderer.Gpu.sampler_release(pass.sampler)
+  engine.renderer.Gpu.stream_release(pass.vertices)
+  pass = ScreenPass {}
+}
+
+pub fn ScreenPass.upload(pass: ScreenPass) -> bool needs { engine.renderer.Gpu } {
+  engine.renderer.Gpu.stream_upload(pass.vertices, SCREEN_CORNERS)
+}
+
+pub fn ScreenPass.draw(pass: ScreenPass, pipeline: u64, output: u64, textures: [u64], uniforms: [f32]) -> bool needs { engine.renderer.Gpu } {
+  engine.renderer.Gpu.push_fragment_uniform(0, uniforms)
+  if !engine.renderer.Gpu.pass_begin(output, shared.Color {}, true) { return false }
+  engine.renderer.Gpu.draw(pipeline, pass.vertices, textures, pass.sampler, 0, SCREEN_VERTICES)
+  engine.renderer.Gpu.pass_end()
+  true
+}
+
+priv fn push_rows(mut data: Vec<f32>, rows: [u32; 11]) {
+  for row in rows {
+    data.push(row.to_f32())
+  }
+  data.push(0.0)
+}
+
+pub fn light_uniforms(picture: shared.Picture) -> Vec<f32> {
+  let effects = picture.effects
+  let canvas = picture.canvas()
+  let data: Vec<f32> = [
+    canvas.x, canvas.y, effects.seconds, effects.lights.len().to_f32(),
+    effects.corner.x, effects.corner.y, effects.extent, effects.waves.len().to_f32(),
+    effects.shadow.r, effects.shadow.g, effects.shadow.b, effects.ambient,
+    effects.bright.r, effects.bright.g, effects.bright.b, effects.mist,
+    effects.iris_center.x, effects.iris_center.y, effects.iris_radius, picture.layout.scale.to_f32(),
+    effects.hurt, effects.danger, effects.fade, 0.0,
+  ]
+  push_rows(mut data, effects.solid)
+  push_rows(mut data, effects.water)
+  for index in 0..shared.MAX_LIGHTS {
+    let light = if index < effects.lights.len() { effects.lights[index] } else { shared.Light { position: shared.Vec2 {}, radius: 0.0 } }
+    for value in [light.position.x, light.position.y, light.radius, light.strength, light.color.r, light.color.g, light.color.b, 0.0] {
+      data.push(value)
+    }
+  }
+  for index in 0..shared.MAX_WAVES {
+    let wave = if index < effects.waves.len() { effects.waves[index] } else { shared.Wave { position: shared.Vec2 {}, part: 1.0, strength: 0.0 } }
+    for value in [wave.position.x, wave.position.y, wave.part, wave.strength] {
+      data.push(value)
+    }
+  }
+  data
+}
+
+pub fn ScreenPass.draw_light(pass: ScreenPass, output: u64, source: u64, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
+  pass.draw(pass.light, output, [source], light_uniforms(picture))
+}
+
+pub fn ScreenPass.draw_blur(pass: ScreenPass, output: u64, source: u64, size: shared.Int2, step: shared.Vec2) -> bool needs { engine.renderer.Gpu } {
+  pass.draw(pass.blur, output, [source], [size.x.to_f32(), size.y.to_f32(), step.x, step.y])
+}
+
+pub fn ScreenPass.draw_present(pass: ScreenPass, output: u64, source: u64, glow: u64, picture: shared.Picture, steps: i32) -> bool needs { engine.renderer.Gpu } {
+  let size = picture.layout.pixels
+  let effects = picture.effects
+  let uniforms: Vec<f32> = [
+    size.x.to_f32(), size.y.to_f32(), steps.to_f32(), effects.glow,
+    effects.corner.x, effects.corner.y, effects.extent, picture.layout.scale.to_f32(),
+  ]
+  pass.draw(pass.present, output, [source, glow], uniforms)
+}

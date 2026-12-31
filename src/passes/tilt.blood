@@ -1,0 +1,116 @@
+namespace passes
+
+const FOCUS_CLEAR: f32 = 16.0
+const FOCUS_RANGE: f32 = 52.0
+const FOCUS_BLUR: f32 = 2.6
+
+pub struct TiltPass {
+  pub vertices: u64 = 0
+  pub ground: u64 = 0
+  pub stand: u64 = 0
+  pub focus: u64 = 0
+  pub data: Vec<f32> = []
+}
+
+pub fn TiltPass.init(mut pass: TiltPass) -> bool needs { engine.renderer.Gpu } {
+  let floats = shared.MAX_SPRITES * VERTICES_PER_SPRITE * VERTEX_FLOATS
+  pass.data = Vec.with_capacity(floats)
+  pass.vertices = engine.renderer.Gpu.stream_create(floats)
+  pass.ground = screen_pipeline(ground_fragment_shader(), 2)
+  pass.focus = screen_pipeline(focus_fragment_shader(), 1)
+  pass.stand = engine.renderer.Gpu.pipeline_create(engine.renderer.PipelineDesc {
+    vertex: engine.renderer.Shader { code: stand_vertex_shader(), uniform_buffers: 1 },
+    fragment: engine.renderer.Shader { code: stand_fragment_shader(), samplers: 3, uniform_buffers: 1 },
+    attribute_floats: [2, 2, 4],
+  })
+  pass.vertices != 0 && pass.ground != 0 && pass.stand != 0 && pass.focus != 0
+}
+
+pub fn TiltPass.destroy(mut pass: TiltPass) needs { engine.renderer.Gpu } {
+  for pipeline in [pass.ground, pass.stand, pass.focus] {
+    engine.renderer.Gpu.pipeline_release(pipeline)
+  }
+  engine.renderer.Gpu.stream_release(pass.vertices)
+  pass = TiltPass {}
+}
+
+pub fn tilt_uniforms(picture: shared.Picture, steps: i32) -> Vec<f32> {
+  let canvas = picture.canvas()
+  let effects = picture.effects
+  let camera = effects.camera
+  let data: Vec<f32> = [
+    canvas.x, canvas.y, (steps * picture.layout.scale).to_f32(), effects.glow,
+    effects.corner.x, effects.corner.y, effects.extent, shared.WALL_HEIGHT,
+    camera.target.x, camera.target.y, camera.center.x, camera.center.y,
+    shared.CAMERA_LENS, shared.CAMERA_DISTANCE, shared.CAMERA_SIN, shared.CAMERA_COS,
+    camera.focus, FOCUS_CLEAR, FOCUS_RANGE, FOCUS_BLUR,
+    picture.background.r, picture.background.g, picture.background.b, 1.0,
+  ]
+  push_rows(mut data, effects.walls)
+  data
+}
+
+pub fn standing_order(effects: shared.Effects) -> Vec<u64> {
+  let order: Vec<u64> = []
+  for index in 0..effects.feet.len() {
+    let place = index
+    order.push(index)
+    while place > 0 && effects.feet[order[place - 1]] > effects.feet[index] {
+      order[place] = order[place - 1]
+      place -= 1
+    }
+    order[place] = index
+  }
+  order
+}
+
+pub fn standing_vertices(picture: shared.Picture, mut data: Vec<f32>) {
+  data.clear()
+  let effects = picture.effects
+  let camera = effects.camera
+  for index in standing_order(effects) {
+    let sprite = picture.sprites[effects.ground_sprites + index]
+    let foot = effects.feet[index]
+    let ground = shared.vec2(sprite.position.x, foot)
+    let size = camera.size_at(ground)
+    let depth = camera.depth(ground)
+    let base = camera.project(ground)
+    for corner in CORNERS {
+      let place = sprite.position.add(sprite.size.multiply(corner))
+      let texel = sprite.source.add(sprite.extent.multiply(corner))
+      let shown = base.add(shared.vec2(place.x - ground.x, place.y - foot).scale(size))
+      for value in [shown.x, shown.y, texel.x, texel.y, place.x, place.y, foot, depth] {
+        data.push(value)
+      }
+    }
+  }
+}
+
+pub fn TiltPass.upload(mut pass: TiltPass, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
+  standing_vertices(picture, mut pass.data)
+  pass.data.is_empty() || engine.renderer.Gpu.stream_upload(pass.vertices, pass.data)
+}
+
+@derive(Copy)
+pub struct TiltInput {
+  pub ground: u64
+  pub lit: u64
+  pub glow: u64
+  pub atlas: u64
+}
+
+pub fn TiltPass.draw(pass: TiltPass, screen: ScreenPass, output: u64, input: TiltInput, picture: shared.Picture, steps: i32) -> bool needs { engine.renderer.Gpu } {
+  let canvas = picture.canvas()
+  engine.renderer.Gpu.push_vertex_uniform(0, [canvas.x, canvas.y])
+  engine.renderer.Gpu.push_fragment_uniform(0, tilt_uniforms(picture, steps))
+  if !engine.renderer.Gpu.pass_begin(output, picture.background, true) { return false }
+  engine.renderer.Gpu.draw(pass.ground, screen.vertices, [input.ground, input.glow], screen.sampler, 0, SCREEN_VERTICES)
+  let count = (picture.effects.feet.len() * VERTICES_PER_SPRITE).to_u32()
+  engine.renderer.Gpu.draw(pass.stand, pass.vertices, [input.atlas, input.lit, input.glow], screen.sampler, 0, count)
+  engine.renderer.Gpu.pass_end()
+  true
+}
+
+pub fn TiltPass.draw_focus(pass: TiltPass, screen: ScreenPass, output: u64, source: u64, picture: shared.Picture, steps: i32) -> bool needs { engine.renderer.Gpu } {
+  screen.draw(pass.focus, output, [source], tilt_uniforms(picture, steps))
+}

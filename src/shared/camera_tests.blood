@@ -1,0 +1,11 @@
+namespace shared
+
+test "the camera shows its target in the center, and near things larger" {
+  let camera = Camera { enabled: true, target: vec2(40.0, 60.0), center: vec2(88.0, 88.0) }
+  assert camera.project(camera.target) == camera.center
+  assert camera.size_at(vec2(40.0, 80.0)) > camera.size_at(vec2(40.0, 60.0))
+  assert camera.size_at(vec2(40.0, 60.0)) > camera.size_at(vec2(40.0, 40.0))
+  let right = camera.project(vec2(50.0, 60.0))
+  assert right.x > 88.0 && right.y == 88.0
+  assert camera.project(vec2(40.0, 70.0)).y > 88.0
+}

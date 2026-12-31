@@ -4,6 +4,7 @@ pub const TILE_EXTENT: shared.Vec2 = shared.Vec2 { x: 16.0, y: 16.0 }
 pub const SOLID_SOURCE: shared.Vec2 = shared.Vec2 { x: 252.0, y: 4.0 }
 pub const LIGHT: shared.Color = shared.Color { r: 1.0, g: 0.949, b: 0.851, a: 1.0 }
 pub const ACCENT: shared.Color = shared.Color { r: 0.851, g: 0.616, b: 0.384, a: 1.0 }
+pub const RED: shared.Color = shared.Color { r: 0.75, g: 0.3, b: 0.36, a: 1.0 }
 pub const DARK: shared.Color = shared.Color { r: 0.09, g: 0.09, b: 0.149, a: 1.0 }
 
 pub const TILE_COLUMNS: u32 = 48

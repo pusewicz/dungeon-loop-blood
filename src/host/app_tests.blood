@@ -112,7 +112,7 @@ priv layer NoGpu: engine.renderer.Gpu {
   fn pass_begin(texture: u64, color: shared.Color, clear: bool) -> bool { false }
   fn push_vertex_uniform(slot: u32, data: [f32]) {}
   fn push_fragment_uniform(slot: u32, data: [f32]) {}
-  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) {}
+  fn draw(pipeline: u64, vertices: u64, textures: [u64], sampler: u64, first: u32, count: u32) {}
   fn pass_end() {}
 }
 

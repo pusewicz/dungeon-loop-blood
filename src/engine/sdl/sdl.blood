@@ -342,7 +342,7 @@ extern service GpuShim {
   fn pass_begin(texture: u64, red: f32, green: f32, blue: f32, alpha: f32, clear: i32) -> i32 = "gg_pass_begin"
   fn push_vertex_uniform(slot: u32, data: [f32]) = "gg_push_vertex_uniform"
   fn push_fragment_uniform(slot: u32, data: [f32]) = "gg_push_fragment_uniform"
-  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) = "gg_draw"
+  fn draw(pipeline: u64, vertices: u64, textures: [u64], sampler: u64, first: u32, count: u32) = "gg_draw"
   fn pass_end() = "gg_pass_end"
 }
 
@@ -418,7 +418,7 @@ pub layer GpuLive: engine.renderer.Gpu needs { GpuShim } {
 
   fn push_fragment_uniform(slot: u32, data: [f32]) { GpuShim.push_fragment_uniform(slot, data) }
 
-  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) { GpuShim.draw(pipeline, vertices, texture, sampler, count) }
+  fn draw(pipeline: u64, vertices: u64, textures: [u64], sampler: u64, first: u32, count: u32) { GpuShim.draw(pipeline, vertices, textures, sampler, first, count) }
 
   fn pass_end() { GpuShim.pass_end() }
 }

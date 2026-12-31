@@ -77,3 +77,37 @@ task record: "build:release" do
   record_game directory, "-seconds:#{ENV.fetch("SECONDS", "10")}"
   join_video directory
 end
+
+FLASH_SIDE = 44
+FLASH_JUMP = 0.1
+FLASH_FRAMES = 4
+FLASH_AREA = 0.25
+FLASHES_PER_SECOND = 3
+
+def world_brightness(video)
+  filter = "crop=ih:ih:0:0,scale=#{FLASH_SIDE}:#{FLASH_SIDE}:flags=area,format=gray"
+  output, status = Open3.capture2("ffmpeg", "-loglevel", "error", "-i", video, "-vf", filter, "-f", "rawvideo", "-", binmode: true)
+  abort "ffmpeg cannot read #{video}" unless status.success?
+  output.bytes.each_slice(FLASH_SIDE * FLASH_SIDE).map { |frame| frame.map { |value| (value / 255.0)**2.2 } }
+end
+
+def flash_frames(frames)
+  flashes = []
+  frames.each_cons(FLASH_FRAMES).with_index do |group, index|
+    changed = group.first.zip(group.last).count { |before, after| (after - before).abs >= FLASH_JUMP }
+    next if changed < FLASH_AREA * FLASH_SIDE * FLASH_SIDE
+
+    flashes << index if flashes.empty? || index - flashes.last >= FLASH_FRAMES
+  end
+  flashes
+end
+
+desc "Fail if a bot game flashes a large part of the picture too often; needs ffmpeg (SEED, SECONDS)"
+task flashes: "build:release" do
+  directory = "#{RECORD_DIR}/flashes"
+  record_game directory, "-seconds:#{ENV.fetch("SECONDS", "20")}"
+  flashes = flash_frames(world_brightness("#{directory}/picture.mp4"))
+  worst = flashes.map { |first| flashes.count { |other| (first...(first + 60)).cover?(other) } }.max || 0
+  puts "#{flashes.size} large changes of brightness, at most #{worst} in a second"
+  abort "The picture flashes more than #{FLASHES_PER_SECOND} times in a second" if worst > FLASHES_PER_SECOND
+end

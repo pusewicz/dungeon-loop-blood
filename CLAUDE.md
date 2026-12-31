@@ -4,11 +4,16 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 
 ## Game
 
-- `src/game/state.blood` has the run, the movements and the fight, `room.blood` the rooms and enemies, `path.blood` the search for a path, and `bot.blood` the bot.
+- `src/game/world.blood` builds the rooms from the seed, `state.blood` has the run, the movements and the fight, `room.blood` the enemies and gifts, `path.blood` the search for a path, and `bot.blood` the bot.
 - The rules think in cells of `ROOM_CELLS` by `ROOM_CELLS`, with row 0 at the top. `Fighter.cell` is the place in the rules, and `Fighter.position` is where the view draws it.
-- `State.motions` is a queue: only the first motion moves, and the player can act only when it is empty. `Motion.after` tells what happens at its end.
+- `State.motions` is a queue: the first motion moves, with those after it that are `together`. The player can act only when it is empty. `Motion.after` tells what happens at its end.
+- `State.pause` stops the motions for some ticks after a hit. `State.marks` are the hits, gifts and locked doors that the view shows, and `State.counts` tells it which sounds to play.
+- The numbers of the enemies and gifts are in `room.blood`. After a change, the test of 200 bot runs in `game_tests.blood` checks how long a run lasts.
 - `src/view/small.blood` has the small font of the panel, only ASCII. The menu uses the font of the template.
-- `src/game/embedded.blood` is generated from `assets/rooms`.
+- A room is a grid of `Piece`, solved with wave function collapse. `sides_of` and `sockets_fit` say which pieces can touch, and `piece_weight` how often each comes in a `Biome`.
+  A new piece needs its zone, weight, sides, `is_free`, and its tile and shadow in `src/view/tiles.blood`. `Level.is_playable` refuses a room without a way through. The rules never name a tile.
+- The world belongs to the seed: `State.new` builds it one time, and a new run after a death keeps it.
+- A new enemy needs its `Kind`, cost and stats in `room.blood`, and its tile in `src/view/tiles.blood`. `State.enemies_act` has what it does.
 - The music is not embedded. `App` reads each `.mp3` of `assets/sounds` from `sounds/` in the folder of the program, on macOS from `Contents/Resources/sounds`.
   `copy_sound_files` puts them there for each build and package. A missing file stops the start with its name.
 - Blood needs a time that grows with the square of the size of a literal in a release build. So `blood_file` in `rakelib/generated.rake` cuts each file into parts of `EMBEDDED_PART_BYTES`.
@@ -30,7 +35,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - Do not turn off a lint in `blood-lint.json` to make a check pass. Ask the owner.
 - Use SDL3 and miniaudio only, and only in `src/engine/sdl`. Do not add SDL_mixer, SDL_ttf or SDL_image.
 - Test on the system that you have. `README.md` lists under "Not tested" what nobody ran: do not call one of these parts working without a run there.
-- `build/`, `.tools/`, `src/engine/sdl/vendor/`, `src/host/commit.blood`, `src/game/embedded.blood`, `src/view/embedded.blood` and `src/passes/embedded.blood` are generated, so an edit there is lost. `rake info` writes `src/host/info.blood` from `game.rb`: change `game.rb`.
+- `build/`, `.tools/`, `src/engine/sdl/vendor/`, `src/host/commit.blood`, `src/view/embedded.blood` and `src/passes/embedded.blood` are generated, so an edit there is lost. `rake info` writes `src/host/info.blood` from `game.rb`: change `game.rb`.
 - `.claude/skills/blood` is a copy. Do not edit it: `rake skills:update` replaces it.
 - `rake template:update` keeps the version of the game for the paths in `GAME_OWNED_PATHS` in `rakelib/template.rake`. It merges all other files, and a file that
   both changed can conflict. This is no reason against a change. If the game replaces a file fully, add its path to that list.
@@ -120,7 +125,15 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 
 ## Renderer
 
-- The view only fills `Picture`. `Passes.draw` in `src/passes` is the list of passes: it draws into a texture of the size of the canvas, and `Gpu.show` scales it to the target.
+- The view only fills `Picture`. `Passes.draw` in `src/passes` is the list of passes, and `Gpu.show` puts the result in the target.
+- `Picture.effects` has the lights, shadows, water, waves and moods, filled in `src/view/effects.blood` from the ticks and marks only, so a shot stays equal.
+  The sprites before `lit_sprites` get light, water and glow. The later ones (panel, numbers, menu) are drawn over them without effects.
+- The passes with effects: sprites, `light`, two times `blur`, the later sprites, and `present`, which adds the glow at the size of the window. Without effects, only the sprites.
+- `light_uniforms` in `src/passes/screen.blood` and `Scene` in `light.frag.slang` have the same order. Use only `float4` there, because Metal and Vulkan pack other types differently.
+- Do not let an effect flash a large part of the picture more than three times in a second. `rake flashes SEED=61` measures it in a bot game.
+- The 2.5D camera (`Settings.tilted`) is `src/shared/camera.blood`, `src/passes/tilt.blood` and `tilt.slang`. The rules and the light stay flat. `ground.frag` traces the floor and the walls,
+  `stand.frag` draws the sprites that stand, from far to near, and `focus.frag` blurs what is far from the knight in depth.
+  The view draws the ground first, calls `Picture.lay_ground`, and then `Picture.stand` with the foot of each sprite. `Tilt` in `tilt.slang` and `tilt_uniforms` have the same order.
 - `src/engine/renderer` is the service `Gpu`: textures, samplers, buffers, pipelines, passes and capture. `gpu.c` does it with SDL_GPU: Metal on macOS, Vulkan on Linux and Windows.
 - A shader is a Slang file in `src/passes/shaders`, `<name>.vert.slang` or `<name>.frag.slang`, with the entry `vertex_main` or `fragment_main`.
   Rake compiles it to MSL on macOS and to SPIR-V on the others, and `passes.<name>_vertex_shader()` gives the bytes.

@@ -21,17 +21,48 @@ priv fn nearest_enemy(state: State) -> Option<Path> {
   best
 }
 
-priv fn bot_direction(state: State) -> shared.Action {
+priv fn wanted_gift(state: State) -> Gift {
+  if state.player.stats.health * 2 < state.player.full_health { return .Heart }
+  match state.counts.gifts % 3 {
+    0 => .Shield
+    1 => .Sword
+    _ => .Boots
+  }
+}
+
+priv fn chosen_offer(state: State) -> Option<shared.Int2> {
+  let is_full = state.player.stats.health == state.player.full_health
+  let offers = [offer for offer in state.rooms[state.room].offers if offer.gift != .Potion || !is_full]
+  if offers.is_empty() { return .None }
+  let wanted = wanted_gift(state)
+  for offer in offers {
+    if offer.gift == wanted { return .Some(offer.cell) }
+  }
+  .Some(offers[offers.len() - 1].cell)
+}
+
+priv fn way_out(state: State) -> shared.Action {
   let cell = state.player.cell
-  if !is_inner(cell) { return .Up }
-  if nearest_enemy(state) is .Some(path) { return direction_to(cell, path.first) }
-  let exit = shared.Int2 { x: EXIT_COLUMN, y: INNER_FIRST }
-  if find_path(state.rooms[state.room], cell, exit) is .Some(path) { return direction_to(cell, path.first) }
+  for y in 0..ROOM_CELLS {
+    let goal = shared.Int2 { x: ROAD_COLUMN, y }
+    if goal == cell { return .Up }
+    if state.rooms[state.room].object(goal) != .Nothing { continue }
+    if find_path(state.rooms[state.room], cell, goal) is .Some(path) { return direction_to(cell, path.first) }
+  }
   .Up
+}
+
+pub fn bot_direction(state: State) -> shared.Action {
+  let cell = state.player.cell
+  if nearest_enemy(state) is .Some(path) { return direction_to(cell, path.first) }
+  if chosen_offer(state) is .Some(gift) {
+    if find_path(state.rooms[state.room], cell, gift) is .Some(path) { return direction_to(cell, path.first) }
+  }
+  way_out(state)
 }
 
 pub fn bot_input(state: State) -> shared.Input {
   if state.scene == .Intro { return shared.Input { pressed: shared.Action.Primary.bit() } }
-  if bot_finished(state) || !state.motions.is_empty() { return shared.Input {} }
+  if bot_finished(state) || !state.motions.is_empty() || state.pause > 0 { return shared.Input {} }
   shared.Input { pressed: bot_direction(state).bit() }
 }

@@ -19,7 +19,7 @@ test "a hit plays one sound and a death stops the music" {
   rules.step(shared.Input { pressed: shared.Action.Primary.bit() })
   let playing = press(mut state, rules, mut settings, .Up)
   assert playing.sounds.len() == 0 && playing.loops.len() == 1
-  rules.hit_count += 2
+  rules.counts.hits += 2
   let hit = press(mut state, rules, mut settings, .Up)
   assert hit.sounds.len() == 1 && hit.sounds[0].sound == Sound.Hit.index()
   rules.player.stats.health = 0
@@ -29,6 +29,27 @@ test "a hit plays one sound and a death stops the music" {
   assert press(mut state, rules, mut settings, .Up).sounds.len() == 0
 }
 
+test "each event of the rules plays its sound one time" {
+  let rules = game.State.new(7)
+  rules.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  rules.counts = game.Counts { hits: 2, hurts: 1, kills: 1, steps: 1, gifts: 1, doors: 1, refusals: 1 }
+  let frame = press(mut state, rules, mut settings, .Up)
+  let wanted = [Sound.Kill, .Hurt, .Step, .Gift, .Door, .Locked]
+  assert [request.sound for request in frame.sounds] == [sound.index() for sound in wanted]
+  assert press(mut state, rules, mut settings, .Up).sounds.is_empty()
+}
+
+test "only the newest number of a cell is drawn" {
+  let rules = game.State.new(7)
+  let place = shared.vec2(5.0, 5.0)
+  let old = game.Mark { kind: .Blow, position: place, from: shared.vec2(5.0, 6.0), amount: 4, tick: 10 }
+  let new = game.Mark { tick: 12, ..old }
+  rules.marks = [old, new]
+  assert !is_newest(rules, old) && is_newest(rules, new)
+}
+
 test "the start hint names the key" {
   assert small_prompt("Press @ to start", shared.Prompt { name: "Return", position_name: "Return" }) == "Press Return to start"
   assert small_prompt("@", shared.Prompt { name: "△", position_name: "Y" }) == "Y"
@@ -36,7 +57,7 @@ test "the start hint names the key" {
 
 test "the game texts have only small letters" {
   for language in shared.LANGUAGES {
-    for text in [Text.Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Start, .TryAgain] {
+    for text in [Text.Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Defeated, .TakeOne, .Locked, .Start, .TryAgain] {
       assert small_has(text_get(language, text))
     }
   }
@@ -64,7 +85,13 @@ test "the menu changes the volume, the language and full screen" {
     let _ = press(mut state, rules, mut settings, .Down)
   }
   let _ = press(mut state, rules, mut settings, .Primary)
-  assert settings.full_screen
+  assert settings.full_screen && settings.effects
+  let _ = press(mut state, rules, mut settings, .Down)
+  let _ = press(mut state, rules, mut settings, .Primary)
+  assert !settings.effects && !settings.tilted
+  let _ = press(mut state, rules, mut settings, .Down)
+  let _ = press(mut state, rules, mut settings, .Primary)
+  assert settings.tilted
   let _ = press(mut state, rules, mut settings, .Down)
   let _ = press(mut state, rules, mut settings, .Right)
   assert settings.language == .German

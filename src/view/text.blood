@@ -9,6 +9,10 @@ pub enum Text {
   Initiative
   Loop
   Best
+  Defeated
+  TakeOne
+  Locked
+  Seed
   Start
   TryAgain
   Paused
@@ -22,6 +26,8 @@ pub enum Text {
   VolumeMusic
   VolumeInterface
   FullScreen
+  Shaders
+  Tilted
   Language
   LanguageName
   On
@@ -36,10 +42,10 @@ pub enum Text {
   ResetControls
 }
 
-pub const TEXTS: [Text; 32] = [
-  .Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Start, .TryAgain,
+pub const TEXTS: [Text; 38] = [
+  .Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Defeated, .TakeOne, .Locked, .Seed, .Start, .TryAgain,
   .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
-  .VolumeMusic, .VolumeInterface, .FullScreen, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
+  .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Tilted, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
 ]
 
@@ -52,6 +58,10 @@ priv fn english(text: Text) -> str {
     .Initiative => "Initiative:%d"
     .Loop => "Loop:%d"
     .Best => "Best:%d"
+    .Defeated => "Defeated:%d"
+    .TakeOne => "Take one:"
+    .Locked => "Locked"
+    .Seed => "World seed"
     .Start => "Press @ to start"
     .TryAgain => "Press @ to try again"
     .Paused => "PAUSED"
@@ -65,6 +75,8 @@ priv fn english(text: Text) -> str {
     .VolumeMusic => "Music"
     .VolumeInterface => "Interface"
     .FullScreen => "Full screen"
+    .Shaders => "Light and glow"
+    .Tilted => "2.5D camera"
     .Language => "Language"
     .LanguageName => "English"
     .On => "On"
@@ -89,6 +101,10 @@ priv fn german(text: Text) -> str {
     .Initiative => "Initiative:%d"
     .Loop => "Runde:%d"
     .Best => "Rekord:%d"
+    .Defeated => "Besiegt:%d"
+    .TakeOne => "Nimm eins:"
+    .Locked => "Zu"
+    .Seed => "Weltcode"
     .Start => "Start mit @"
     .TryAgain => "Neuer Versuch mit @"
     .Paused => "PAUSE"
@@ -102,6 +118,8 @@ priv fn german(text: Text) -> str {
     .VolumeMusic => "Musik"
     .VolumeInterface => "Menütöne"
     .FullScreen => "Vollbild"
+    .Shaders => "Licht und Glanz"
+    .Tilted => "2.5D-Kamera"
     .Language => "Sprache"
     .LanguageName => "Deutsch"
     .On => "An"

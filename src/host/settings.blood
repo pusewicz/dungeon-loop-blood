@@ -12,6 +12,16 @@ priv fn apply_entry(mut settings: shared.Settings, name: str, value: str) -> boo
     settings.full_screen = found == 1
     return true
   }
+  if name == "shaders" {
+    let found = number(value, 0, 1) ?? return false
+    settings.effects = found == 1
+    return true
+  }
+  if name == "tilted" {
+    let found = number(value, 0, 1) ?? return false
+    settings.tilted = found == 1
+    return true
+  }
   if name == "language" {
     settings.language = shared.language_of(value) ?? return false
     return true
@@ -67,6 +77,8 @@ pub fn settings_format(settings: shared.Settings) -> str {
     text.push("volume_${volume.name()} = ${settings.volume(volume)}\n")
   }
   text.push("full_screen = ${if settings.full_screen { 1u8 } else { 0u8 }}\n")
+  text.push("shaders = ${if settings.effects { 1u8 } else { 0u8 }}\n")
+  text.push("tilted = ${if settings.tilted { 1u8 } else { 0u8 }}\n")
   text.push("language = ${settings.language.code()}\n")
   for action in shared.ACTIONS {
     text.push("key_${action.name()} = ${settings.keys[action.index()]}\n")

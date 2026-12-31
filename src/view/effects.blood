@@ -1,0 +1,261 @@
+namespace view
+
+const FULL_TURN: f32 = 6.2831855
+const EFFECT_LOOP_TICKS: u64 = 216000
+const LANTERN_RADIUS: f32 = 58.0
+const TORCH_RADIUS: f32 = 60.0
+const FIREFLIES: u64 = 5
+const EMBERS: u64 = 5
+const EMBER_TICKS: u64 = 70
+const WAVE_TICKS: u64 = 26
+const HURT_TICKS: u64 = 7
+const BURST_TICKS: u64 = 20
+const BOLT_TICKS: u64 = 12
+const CAMERA_FOLLOW: f32 = 0.6
+const IRIS_TICKS: f32 = 26.0
+const IRIS_RADIUS: f32 = 210.0
+const SHARDS: i32 = 4
+const SHARD_TICKS: u64 = 26
+const FLAME: shared.Color = shared.Color { r: 1.25, g: 0.78, b: 0.42 }
+const LANTERN: shared.Color = shared.Color { r: 1.12, g: 0.96, b: 0.76 }
+const SPIRIT: shared.Color = shared.Color { r: 0.6, g: 0.86, b: 1.2 }
+const CURSE: shared.Color = shared.Color { r: 1.2, g: 0.4, b: 0.8 }
+const FIREFLY: shared.Color = shared.Color { r: 0.85, g: 1.15, b: 0.5 }
+
+@derive(Copy)
+priv struct Mood {
+  shadow: shared.Color
+  bright: shared.Color
+}
+
+const MOODS: [Mood; 4] = [
+  Mood { shadow: shared.Color { r: 0.5, g: 0.5, b: 0.86 }, bright: shared.Color { r: 1.0, g: 0.93, b: 0.86 } },
+  Mood { shadow: shared.Color { r: 0.3, g: 0.66, b: 0.78 }, bright: shared.Color { r: 0.84, g: 1.0, b: 0.98 } },
+  Mood { shadow: shared.Color { r: 0.78, g: 0.34, b: 0.52 }, bright: shared.Color { r: 1.06, g: 0.86, b: 0.82 } },
+  Mood { shadow: shared.Color { r: 0.44, g: 0.68, b: 0.42 }, bright: shared.Color { r: 0.94, g: 1.0, b: 0.8 } },
+]
+
+pub fn mix_number(seed: u64, first: u64, second: u64) -> u64 {
+  let hash = shared.hash_number(shared.hash_number(shared.hash_number(shared.HASH_SEED, seed), first), second)
+  hash ^ (hash >> 29)
+}
+
+priv fn part_of(number: u64) -> f32 { (number % 1024).to_f32() / 1024.0 }
+
+pub fn cell_middle(corner: shared.Vec2, cell: shared.Vec2) -> shared.Vec2 { corner.add(cell.multiply(TILE_EXTENT)).add(TILE_EXTENT.divide(2.0)) }
+
+priv fn light_level(rules: game.State, corner: shared.Vec2, mut effects: shared.Effects) {
+  let room = rules.rooms[rules.room]
+  for y in 0..game.ROOM_CELLS {
+    for x in 0..game.ROOM_CELLS {
+      let cell = shared.Int2 { x, y }
+      let piece = room.level.piece(cell)
+      let bit = 1u32 << x.to_u32()
+      let is_open = piece == .Door && room.is_open(cell)
+      if stops_light(piece) && !is_open { effects.solid[y.to_u64()] |= bit }
+      if is_wall(piece) && !is_open { effects.walls[y.to_u64()] |= bit }
+      if is_water(piece) { effects.water[y.to_u64()] |= bit }
+      if piece == .Torch { effects.light(shared.Light { position: cell_middle(corner, cell.to_vec2()), radius: TORCH_RADIUS, strength: 0.95, color: FLAME }) }
+      let is_way_out = piece == .Door && !game.is_entrance(cell) && room.enemies.is_empty()
+      if is_way_out { effects.light(shared.Light { position: cell_middle(corner, shared.vec2(cell.x.to_f32(), cell.y.to_f32() + 1.0)), radius: 36.0, strength: 0.55, color: LANTERN }) }
+    }
+  }
+  for offer in room.offers {
+    effects.light(shared.Light { position: cell_middle(corner, offer.cell.to_vec2()), radius: 26.0, strength: 0.75, color: LANTERN })
+  }
+  for enemy in room.enemies {
+    if enemy.is_dead() { continue }
+    let position = cell_middle(corner, enemy.position)
+    if enemy.kind == .Ghost { effects.light(shared.Light { position, radius: 26.0, strength: 0.7, color: SPIRIT }) }
+    if enemy.kind == .Mage { effects.light(shared.Light { position, radius: if enemy.is_aiming() { 42.0 } else { 22.0 }, strength: 0.8, color: CURSE }) }
+  }
+}
+
+pub fn firefly_place(rules: game.State, index: u64) -> shared.Vec2 {
+  let number = mix_number(rules.seed + rules.swaps.to_u64(), index, 17)
+  let time = (rules.tick % EFFECT_LOOP_TICKS).to_f32() / 60.0
+  let turn = (time * (0.05 + 0.05 * part_of(number)) + part_of(number >> 10)) % 1.0
+  let sway = (time * (0.11 + 0.06 * part_of(number >> 20)) + part_of(number >> 30)) % 1.0
+  let middle = shared.vec2(30.0 + 116.0 * part_of(number >> 12), 30.0 + 116.0 * part_of(number >> 22))
+  middle.add(shared.vec2(shared.real_sin(turn * FULL_TURN) * 22.0, shared.real_sin(sway * FULL_TURN) * 16.0))
+}
+
+pub fn has_fireflies(level: game.Level) -> bool { !level.is_hall && level.biome != .Graveyard }
+
+priv fn light_marks(rules: game.State, corner: shared.Vec2, mut effects: shared.Effects) {
+  for mark in rules.marks {
+    let age = rules.tick - mark.tick
+    let position = cell_middle(corner, mark.position)
+    if mark.kind == .Hurt && age < HURT_TICKS { effects.hurt = 1.0 - age.to_f32() / HURT_TICKS.to_f32() }
+    if mark.kind == .Bolt && age < BOLT_TICKS {
+      let part = shared.clamp_f32(age.to_f32() / 5.0, 0.0, 1.0)
+      let left = 1.0 - age.to_f32() / BOLT_TICKS.to_f32()
+      effects.light(shared.Light { position: cell_middle(corner, mark.from.mix(mark.position, part)), radius: 54.0, strength: 1.2 * left, color: CURSE })
+    }
+    let is_burst = mark.kind == .Kill || mark.kind == .Gift || mark.kind == .Rise
+    if is_burst && age < BURST_TICKS {
+      let left = 1.0 - age.to_f32() / BURST_TICKS.to_f32()
+      let color = if mark.kind == .Rise { SPIRIT } else { FLAME }
+      effects.light(shared.Light { position, radius: 58.0, strength: 0.7 * left, color })
+    }
+    if (is_burst || mark.kind == .Hurt) && age < WAVE_TICKS {
+      effects.wave(shared.Wave { position, part: age.to_f32() / WAVE_TICKS.to_f32(), strength: if mark.kind == .Kill { 6.0 } else { 3.0 } })
+    }
+  }
+}
+
+priv fn death_part(rules: game.State) -> f32 {
+  if !rules.is_over() { return 0.0 }
+  let part = 1.0f32
+  for mark in rules.marks {
+    let age = (rules.tick - mark.tick).to_f32()
+    if mark.kind == .Hurt { part = std.f32.min(part, age / game.MARK_TICKS.to_f32()) }
+  }
+  part
+}
+
+pub fn room_camera(rules: game.State, corner: shared.Vec2) -> shared.Camera {
+  let center = corner.add(shared.vec2(PANEL_LEFT, PANEL_LEFT).divide(2.0))
+  let player = cell_middle(corner, rules.player.position)
+  let camera = shared.Camera { enabled: true, target: center.mix(player, CAMERA_FOLLOW), center }
+  camera.focus = camera.depth(player)
+  camera
+}
+
+pub fn room_effects(rules: game.State, corner: shared.Vec2, mut effects: shared.Effects) {
+  let room_level = rules.rooms[rules.room].level
+  let mood = MOODS[(rules.loop_number() - 1).to_u64() % MOODS.len()]
+  let health = health_part(rules.player)
+  effects.enabled = true
+  effects.seconds = (rules.tick % EFFECT_LOOP_TICKS).to_f32() / 60.0
+  effects.corner = corner
+  effects.extent = PANEL_LEFT
+  effects.shadow = mood.shadow
+  effects.bright = mood.bright
+  effects.ambient = if room_level.is_hall { 0.14f32 } else { 0.3 }
+  effects.mist = if room_level.is_hall { 0.0 } else if room_level.biome == .Forest { 0.35 } else { 1.0 }
+  effects.fade = death_part(rules)
+  effects.danger = shared.clamp_f32((0.4 - health) * 2.5, 0.0, 1.0)
+  effects.light(shared.Light { position: cell_middle(corner, rules.player.position), radius: LANTERN_RADIUS, strength: 0.95, color: LANTERN })
+  light_marks(rules, corner, mut effects)
+  light_level(rules, corner, mut effects)
+  if has_fireflies(room_level) {
+    for index in 0..FIREFLIES {
+      effects.light(shared.Light { position: corner.add(firefly_place(rules, index)), radius: 24.0, strength: 0.6, color: FIREFLY })
+    }
+  }
+  let entered = rules.tick - rules.entered
+  if entered.to_f32() < IRIS_TICKS {
+    let part = entered.to_f32() / IRIS_TICKS
+    effects.iris_center = cell_middle(corner, rules.player.position)
+    effects.iris_radius = 14.0 + IRIS_RADIUS * part * part
+  }
+}
+
+pub fn intro_effects(rules: game.State, corner: shared.Vec2, canvas: shared.Vec2, mut effects: shared.Effects) {
+  let seconds = (rules.tick % EFFECT_LOOP_TICKS).to_f32() / 60.0
+  let rise = shared.clamp_f32(rules.tick.to_f32() / 90.0, 0.0, 1.0)
+  effects.enabled = true
+  effects.seconds = seconds
+  effects.shadow = MOODS[0].shadow
+  effects.bright = MOODS[0].bright
+  effects.ambient = 0.3 + 0.35 * rise
+  let glide = (seconds * 0.35) % 1.0
+  let blade = corner.add(shared.vec2(77.0, 10.0 + 50.0 * glide))
+  effects.light(shared.Light { position: blade, radius: 34.0, strength: 1.1 * shared.real_sin(glide * FULL_TURN / 2.0), color: LANTERN })
+  effects.light(shared.Light { position: corner.add(shared.vec2(150.0, 90.0)), radius: 120.0, strength: 0.75 * rise, color: FLAME })
+  effects.light(shared.Light { position: corner.add(shared.vec2(60.0, 130.0)), radius: 100.0, strength: 0.55 * rise, color: CURSE })
+  effects.iris_center = canvas.divide(2.0)
+}
+
+priv fn is_in_world(place: shared.Vec2, size: shared.Vec2, corner: shared.Vec2) -> bool {
+  place.x >= corner.x && place.y >= corner.y && place.x + size.x <= corner.x + PANEL_LEFT && place.y + size.y <= corner.y + VIEW_SIZE.y
+}
+
+priv fn draw_speck(place: shared.Vec2, size: f32, corner: shared.Vec2, color: shared.Color, mut frame: shared.Frame) {
+  let extent = shared.vec2(size, size)
+  if is_in_world(place, extent, corner) { draw_box(mut frame, place.floor(), extent, color) }
+}
+
+pub fn draw_embers(rules: game.State, corner: shared.Vec2, mut frame: shared.Frame) {
+  let level = rules.rooms[rules.room].level
+  for y in 0..game.ROOM_CELLS {
+    for x in 0..game.ROOM_CELLS {
+      if level.piece(shared.Int2 { x, y }) != .Torch { continue }
+      let base = cell_middle(corner, shared.vec2(x.to_f32(), y.to_f32()))
+      for index in 0..EMBERS {
+        let shift = index * EMBER_TICKS / EMBERS + x.to_u64() * 13
+        let life = (rules.tick + shift) % EMBER_TICKS
+        let number = mix_number((rules.tick + shift) / EMBER_TICKS, index, (y * game.ROOM_CELLS + x).to_u64())
+        let part = life.to_f32() / EMBER_TICKS.to_f32()
+        let drift = (part_of(number) - 0.5) * 16.0 * part + (part_of(number >> 10) - 0.5) * 5.0
+        let color = if part < 0.4 { LIGHT } else if part < 0.75 { ACCENT } else { RED }
+        draw_speck(base.add(shared.vec2(drift, -2.0 - 24.0 * part)), 1.0, corner, color, mut frame)
+      }
+      frame.picture.stand(base.y + TILE_EXTENT.y / 2.0)
+    }
+  }
+}
+
+pub fn draw_fireflies(rules: game.State, corner: shared.Vec2, mut frame: shared.Frame) {
+  if !has_fireflies(rules.rooms[rules.room].level) { return }
+  for index in 0..FIREFLIES {
+    let place = corner.add(firefly_place(rules, index))
+    draw_speck(place, 1.0, corner, LIGHT, mut frame)
+    frame.picture.stand(place.y + 10.0)
+  }
+}
+
+pub fn draw_shards(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  if mark.kind != .Kill || age >= SHARD_TICKS { return }
+  let source = tile_source(kind_tile(mark.who))
+  let time = age.to_f32()
+  let blow = mark.position.subtract(mark.from)
+  let extent = TILE_EXTENT.divide(SHARDS.to_f32())
+  let origin = corner.add(mark.position.multiply(TILE_EXTENT))
+  for row in 0..SHARDS {
+    for column in 0..SHARDS {
+      let part = shared.vec2(column.to_f32(), row.to_f32())
+      let number = mix_number(mark.tick, row.to_u64(), column.to_u64())
+      let spread = part.subtract(shared.vec2(1.5, 1.5)).scale(0.22 + 0.25 * part_of(number))
+      let speed = spread.add(blow.scale(0.7 + 0.8 * part_of(number >> 10))).add(shared.vec2(0.0, -0.9 * part_of(number >> 20)))
+      let place = origin.add(part.multiply(extent)).add(speed.scale(time)).add(shared.vec2(0.0, 0.05 * time * time)).round()
+      if !is_in_world(place, extent, corner) { continue }
+      let left = 1.0 - time / SHARD_TICKS.to_f32()
+      frame.picture.sprite(shared.Sprite {
+        position: place,
+        size: extent,
+        source: source.add(part.multiply(extent)),
+        extent,
+        color: shared.Color { a: shared.clamp_f32(left * 2.0, 0.0, 1.0), ..shared.WHITE },
+      })
+    }
+  }
+}
+
+pub fn draw_bolt(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  if mark.kind != .Bolt || age >= BOLT_TICKS { return }
+  let head = shared.clamp_f32(age.to_f32() / 5.0, 0.0, 1.0)
+  for step in 0..12u64 {
+    let part = head - step.to_f32() * 0.05
+    if part < 0.0 { break }
+    let place = cell_middle(corner, mark.from.mix(mark.position, part))
+    let number = mix_number(mark.tick, step, age / 2)
+    let shift = shared.vec2(part_of(number) * 4.0 - 2.0, part_of(number >> 10) * 4.0 - 2.0)
+    draw_speck(place.add(if step == 0 { shared.vec2(-1.5, -1.5) } else { shift }), if step < 3 { 3.0 } else { 1.0 }, corner, if step < 5 { LIGHT } else { RED }, mut frame)
+  }
+}
+
+pub fn draw_aim(rules: game.State, enemy: game.Fighter, corner: shared.Vec2, mut frame: shared.Frame) {
+  if !enemy.is_aiming() || enemy.is_dead() { return }
+  let room = rules.rooms[rules.room]
+  let cell = game.add_cells(enemy.cell, enemy.aim)
+  while room.level.is_inside(cell) && room.level.piece(cell).is_free() {
+    let middle = cell_middle(corner, cell.to_vec2())
+    for step in 0..4u64 {
+      let shift = ((step * 4 + rules.tick / 4) % 16).to_f32() - 8.0
+      draw_speck(middle.add(enemy.aim.to_vec2().scale(shift)), 2.0, corner, RED, mut frame)
+    }
+    cell = game.add_cells(cell, enemy.aim)
+  }
+}
