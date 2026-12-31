@@ -4,40 +4,96 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   BLOOD_VERSION: "0.0.28"
+  SDL_AUDIO_DRIVER: dummy
 
 jobs:
-  linux:
+  checks:
+    name: ${{ matrix.os }} / ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        task: [doctor, lint, test, "test:asan", "test:tsan", "test:release", "test:private", fuzz, playtest, "reference:results"]
+        include:
+          - { os: ubuntu-24.04, task: "smoke smoke:crash" }
+          - { os: ubuntu-24.04, task: "package:linux", native: "1" }
+          - { os: macos-15, task: "smoke:crash" }
+          - { os: macos-15, task: "package:macos" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      NATIVE: ${{ matrix.native }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: rake ${{ matrix.task }}
+        run: rake ${{ matrix.task }}
+      - uses: actions/upload-artifact@v4
+        if: startsWith(matrix.task, 'package:')
+        with:
+          name: ${{ matrix.os }}
+          path: build/packages/*
+          if-no-files-found: error
+
+  ruby:
+    name: RuboCop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BUNDLE_FROZEN: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec rake lint:ruby
+
+  windows:
+    name: windows-2025 / build, test and pack
+    runs-on: windows-2025
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile install.ps1
+          ./install.ps1 -Version $env:BLOOD_VERSION
+          "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+      - run: rake setup
+      - run: rake lint test build:release package:windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/packages/*
+          if-no-files-found: error
+
+  passed:
+    name: All checks passed
+    if: always()
+    needs: [checks, ruby]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Blood
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o install.sh
-          sh install.sh --version "${BLOOD_VERSION}"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Checks without a window
-        run: rake lint test build:tools playtest reference:check
-
-  macos:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Blood
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o install.sh
-          sh install.sh --version "${BLOOD_VERSION}"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Install Ninja
-        run: brew install ninja
-      - name: Build SDL
-        run: rake blood:check sdl:install
-      - name: Lint, test and build
-        run: rake
-      - name: Bot games and references
-        run: rake playtest reference:check smoke:crash
+      - run: test "$RESULTS" = "success success"
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

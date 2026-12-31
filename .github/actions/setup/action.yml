@@ -1,0 +1,31 @@
+name: Setup
+description: Install the Blood compiler, the system packages and the pinned libraries
+
+runs:
+  using: composite
+  steps:
+    - name: Install the system packages of Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends clang libclang-rt-dev cmake ninja-build mesa-vulkan-drivers libvulkan1
+        echo "SDL_FLAGS=-DSDL_UNIX_CONSOLE_BUILD=ON" >> "$GITHUB_ENV"
+        echo "SDL_VIDEO_DRIVER=offscreen" >> "$GITHUB_ENV"
+    - name: Install the system packages of macOS
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install ninja
+    - name: Install Blood
+      shell: bash
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --version "${BLOOD_VERSION}"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+    - uses: actions/cache@v4
+      with:
+        path: .tools
+        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rakelib/sdl.rake', 'rakelib/shaders.rake', 'rakelib/miniaudio.rake') }}
+    - name: Install the pinned libraries
+      shell: bash
+      run: PATH="$HOME/.blood/bin:$PATH" rake setup

@@ -27,18 +27,30 @@ def reference_results
   results
 end
 
+def check_references(results, expected)
+  names = (expected.keys | results.keys).reject { |name| expected[name] == results[name] }
+  differences = names.map { |name| "#{name}: #{results[name] || "missing"}, not #{expected[name] || "in the references"}" }
+  if differences.any?
+    abort "Different from the references:\n  #{differences.join("\n  ")}\n" \
+          "Compare #{REFERENCE_WORK_DIR} with #{REFERENCE_DIR}. If this is intended, run `rake reference:update`"
+  end
+  puts "#{results.size} results are equal to the references"
+end
+
+def expected_references
+  File.readlines(REFERENCE_RESULTS, chomp: true).to_h { |line| line.split(": ") }
+end
+
 namespace :reference do
   desc "Compare pictures, sound and states of the bot with #{REFERENCE_DIR}"
   task check: %w[build:tools build:release] do
-    expected = File.readlines(REFERENCE_RESULTS, chomp: true).to_h { |line| line.split(": ") }
-    results = reference_results
-    names = (expected.keys | results.keys).reject { |name| expected[name] == results[name] }
-    differences = names.map { |name| "#{name}: #{results[name] || "missing"}, not #{expected[name] || "in the references"}" }
-    if differences.any?
-      abort "Different from the references:\n  #{differences.join("\n  ")}\n" \
-            "Compare #{REFERENCE_WORK_DIR} with #{REFERENCE_DIR}. If this is intended, run `rake reference:update`"
-    end
-    puts "#{results.size} results are equal to the references"
+    check_references reference_results, expected_references
+  end
+
+  desc "Compare only sound and states: pictures are different on another graphics card or driver"
+  task results: %w[build:tools build:release] do
+    pictures = ->(name, _) { name.end_with?(" picture") }
+    check_references reference_results.reject(&pictures), expected_references.reject(&pictures)
   end
 
   desc "Replace the references with the results of this version, after you looked at them"

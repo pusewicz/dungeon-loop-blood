@@ -274,9 +274,10 @@ static int trap_stack(int limit, uintptr_t frames[]) {
   const char *at = NULL;
   for (const char *next = tail; (next = SDL_strstr(next, "blood trap: ")) != NULL; next += 1) at = next;
   int count = 0;
-  while (at != NULL && count < limit && (at = SDL_strstr(at, " 0x")) != NULL) {
+  if (at != NULL) at = SDL_strstr(at, "backtrace:");
+  while (at != NULL && count < limit && (at = SDL_strstr(at, "0x")) != NULL) {
     char *end = NULL;
-    frames[count] = (uintptr_t)SDL_strtoull(at + 1, &end, 16) + 1;
+    frames[count] = (uintptr_t)SDL_strtoull(at, &end, 16) + 1;
     count += 1;
     at = end;
   }
