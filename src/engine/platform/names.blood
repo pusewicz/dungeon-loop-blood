@@ -50,7 +50,7 @@ pub fn standard_prompts(settings: shared.Settings, device: shared.Device) -> Vec
   for action in shared.ACTIONS {
     let code = codes[action.index()]
     let name = if device == .Keyboard { standard_key_name(code) } else { standard_button_name(code) }
-    prompts.push(shared.Prompt { name: name.clone(), position_name: name })
+    prompts.push(shared.prompt_make(name, name))
   }
   prompts
 }

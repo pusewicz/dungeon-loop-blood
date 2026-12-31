@@ -400,7 +400,13 @@ void gc_set_fact(const uint8_t *name, size_t name_size, const uint8_t *value, si
 }
 
 uint64_t gc_system(uint8_t *target, size_t size) {
-  const char *name = SDL_GetPlatform();
+#if defined(__aarch64__) || defined(_M_ARM64)
+  const char *processor = "arm64";
+#else
+  const char *processor = "x86_64";
+#endif
+  char name[64];
+  SDL_snprintf(name, sizeof name, "%s %s", SDL_GetPlatform(), processor);
   size_t length = SDL_strlen(name);
   if (length > size) length = size;
   SDL_memcpy(target, name, length);

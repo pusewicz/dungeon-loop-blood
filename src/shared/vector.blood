@@ -37,7 +37,11 @@ pub fn Vec2.mix(a: Vec2, b: Vec2, amount: f32) -> Vec2 {
 
 pub fn Vec2.floor(a: Vec2) -> Vec2 { vec2(a.x.floor(), a.y.floor()) }
 
-pub fn Vec2.round(a: Vec2) -> Vec2 { vec2((a.x + 0.5).floor(), (a.y + 0.5).floor()) }
+priv fn round_f32(value: f32) -> f32 {
+  if value < 0.0 { 0.0 - (0.5 - value).floor() } else { (value + 0.5).floor() }
+}
+
+pub fn Vec2.round(a: Vec2) -> Vec2 { vec2(round_f32(a.x), round_f32(a.y)) }
 
 pub fn Int2.to_vec2(a: Int2) -> Vec2 { vec2(a.x.to_f32(), a.y.to_f32()) }
 

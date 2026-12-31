@@ -43,9 +43,24 @@ pub enum Device {
   Gamepad
 }
 
+pub const PROMPT_LIMIT: u64 = 20
+
 pub struct Prompt {
   pub name: str = ""
   pub position_name: str = ""
+}
+
+priv fn prompt_text(text: str) -> str {
+  if text.len() < PROMPT_LIMIT { return text.clone() }
+  let end = PROMPT_LIMIT - 1
+  while end > 0 && !text.is_char_boundary(end) {
+    end -= 1
+  }
+  text[0..end].clone()
+}
+
+pub fn prompt_make(name: str, position_name: str) -> Prompt {
+  Prompt { name: prompt_text(name), position_name: prompt_text(position_name) }
 }
 
 pub fn Action.name(action: Action) -> str {

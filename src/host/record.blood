@@ -7,49 +7,92 @@ pub fn state_text(status: shared.Status) -> str {
   "seed ${status.seed}\ntick ${status.tick}\nstate ${shared.hex(status.hash)}\nvalid ${status.valid}\n"
 }
 
+priv struct Recording {
+  size: shared.Int2
+  prompts: Vec<shared.Prompt>
+  sound: Vec<f32> = []
+  block: Vec<f32> = []
+}
+
+priv fn Recording.step(mut recording: Recording, mut app: App, heard: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  app.update(engine.platform.WindowInput {}, recording.prompts, 1.0 / RECORD_FRAMES_PER_SECOND.to_f64(), recording.size)
+  engine.audio.Audio.render(app.audio, mut recording.block)
+  if heard { recording.sound.append_copy(recording.block) }
+  !app.has_failed
+}
+
+priv fn file_written(path: str, bytes: [u8]) -> bool needs { std.sys.Fs } {
+  (try std.sys.Fs.write(path, bytes.to_vec())).is_ok()
+}
+
+priv fn Recording.save_sound(recording: Recording, folder: str) -> bool needs { std.sys.Fs } {
+  file_written(std.path.join(folder, "sound.wav"), engine.codec.wav_encode_float(recording.sound))
+}
+
+priv fn Recording.video(mut recording: Recording, mut app: App, count: u64) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  let folder = app.options.record.clone()
+  let started = engine.platform.Platform.video_start(std.path.join(folder, "picture.mp4"), recording.size, RECORD_FRAMES_PER_SECOND.to_i32())
+  let stepped = true
+  let drawn = started
+  let step: u64 = 0
+  while stepped && step < count && app.replay.end == .Running {
+    stepped = recording.step(mut app, true)
+    if stepped && drawn {
+      drawn = match app.capture(recording.size) {
+        .Some(picture) => engine.platform.Platform.video_write(picture.pixels)
+        .None => false
+      }
+    }
+    drawn = stepped && drawn
+    step += 1
+  }
+  let finished = started && engine.platform.Platform.video_finish()
+  let heard = stepped && recording.save_sound(folder)
+  if heard && !(drawn && finished) { app.data.fail("There is no complete video. The sound file is complete") }
+  heard && drawn && finished
+}
+
+priv fn Recording.shot(mut recording: Recording, mut app: App, last: u64, whole: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
+  let folder = app.options.record.clone()
+  let stepped = true
+  let step: u64 = 0
+  while stepped && (whole || step <= last) && app.replay.end == .Running {
+    stepped = recording.step(mut app, true)
+    step += 1
+  }
+  if !stepped { return false }
+  let picture = app.capture(recording.size) ?? {
+    app.data.fail("The GPU gave no picture")
+    return false
+  }
+  file_written(std.path.join(folder, "picture.png"), engine.codec.png_encode(picture)) && recording.save_sound(folder)
+}
+
 pub fn record(move app: App) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api } {
   let options = app.options.clone()
-  let size = shared.Int2 { x: options.width.to_i32(), y: options.height.to_i32() }
   let rate = RECORD_FRAMES_PER_SECOND.to_f64()
   let first = (options.start * rate + 0.5).to_u64()
   let count = (options.seconds * rate + 0.5).to_u64()
-  let last = first + if count == 0 { 1 } else { count }
-  let prompts = engine.platform.standard_prompts(app.settings, .Keyboard)
-  let sound: Vec<f32> = Vec.with_capacity(last * RECORD_AUDIO_FRAMES * engine.audio.CHANNELS)
-  let block: Vec<f32> = Vec.filled(RECORD_AUDIO_FRAMES * engine.audio.CHANNELS, 0.0f32)
-
-  let drawn = true
-  let video = count > 0
-  let written = try {
-    std.sys.Fs.make_dir_all(options.record)?
-    if video && !engine.platform.Platform.video_start(std.path.join(options.record, "picture.mp4"), size, RECORD_FRAMES_PER_SECOND.to_i32()) {
-      std.sys.Stdio.eprintln("record: ffmpeg did not start")
-      drawn = false
-    }
-    for frame in 0..last {
-      if !drawn { break }
-      app.update(engine.platform.WindowInput {}, prompts, 1.0 / rate, size)
-      engine.audio.Audio.render(app.audio, mut block)
-      sound.append_copy(block)
-      if frame < first { continue }
-      let picture = app.capture(size) ?? {
-        std.sys.Stdio.eprintln("record: the GPU gave no picture")
-        drawn = false
+  let recording = Recording {
+    size: shared.Int2 { x: options.width.to_i32(), y: options.height.to_i32() },
+    prompts: engine.platform.standard_prompts(app.settings, .Keyboard),
+    block: Vec.filled(RECORD_AUDIO_FRAMES * engine.audio.CHANNELS, 0.0f32),
+  }
+  let saved = (try std.sys.Fs.make_dir_all(options.record)).is_ok()
+  if !saved { app.data.fail("Cannot create the folder") }
+  if saved && count > 0 {
+    for _ in 0..first {
+      if !recording.step(mut app, false) {
+        saved = false
         break
       }
-      if video {
-        drawn = engine.platform.Platform.video_write(picture.pixels)
-      } else {
-        std.sys.Fs.write(std.path.join(options.record, "picture.png"), engine.codec.png_encode(picture))?
-      }
     }
-    if video && !engine.platform.Platform.video_finish() { drawn = false }
-    std.sys.Fs.write(std.path.join(options.record, "sound.wav"), engine.codec.wav_encode(sound))?
-    std.sys.Fs.write(std.path.join(options.record, "state.txt"), std.bytes.of_str(state_text(shared.Api.status(app.states))))?
-    true
-  } catch {
-    std.sys.IoError { .. } => false
+    saved = saved && recording.video(mut app, count)
+  } else if saved {
+    saved = recording.shot(mut app, first, app.replay.loaded && first == 0)
   }
+  saved = saved && file_written(std.path.join(options.record, "state.txt"), std.bytes.of_str(state_text(shared.Api.status(app.states))))
+  if app.replay.loaded && !app.replay.report(mut app.data) { saved = false }
   app.finish()
-  written && drawn
+  saved
 }

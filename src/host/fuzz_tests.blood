@@ -38,7 +38,7 @@ priv fn session_bytes(mut t: std.Tape) -> Vec<u8> {
 
 priv fn played_steps(mut replay: Replay) -> u64 {
   let steps: u64 = 0
-  while replay.input() is .Some(_) && steps < FUZZ_STEPS {
+  while replay.take_input() is .Some(_) && steps < FUZZ_STEPS {
     replay.check(steps)
     steps += 1
   }
@@ -78,11 +78,12 @@ test "a changed save file is refused, and a whole one comes back equal" (seed: u
 test "any settings text gives settings in their limits" (seed: u64, mut t: std.Tape) {
   let bytes = changed(mut t, std.bytes.of_str(settings_format(shared.Settings { language: .German })))
   let text: Option<str> = try std.text.from_utf8_slice(bytes)
-  let settings = settings_parse(text ?? "")
+  let warnings: Vec<str> = []
+  let settings = settings_parse(text ?? "", mut warnings)
   for group in [shared.Volume.Master, .Effects, .Music, .Interface] {
     assert settings.volume(group) >= 0 && settings.volume(group) <= shared.VOLUME_STEPS
   }
-  assert settings_parse(settings_format(settings)) == settings
+  assert settings_parse(settings_format(settings), mut warnings) == settings
 }
 
 @tag("fuzz")

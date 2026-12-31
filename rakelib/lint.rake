@@ -19,7 +19,7 @@ LAYER_DEPS = {
   "src/engine/platform" => %w[shared],
   "src/engine/renderer" => %w[shared],
   "src/engine/sdl" => %w[shared engine.platform engine.audio engine.renderer],
-  "src/tools" => %w[shared module engine.platform host],
+  "src/tools" => %w[shared module engine.platform engine.codec host],
   "src/app" => %w[shared module host engine.platform engine.audio engine.renderer engine.sdl]
 }.freeze
 

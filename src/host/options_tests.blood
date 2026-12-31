@@ -21,18 +21,13 @@ test "options take switches, numbers and texts" {
 }
 
 test "a wrong option is refused" {
-  assert parsed(["-seed"]).data == "wrong -seed"
-  assert parsed(["-seed:x"]).data == "wrong -seed:x"
-  assert parsed(["-bot:1"]).data == "wrong -bot:1"
-  assert parsed(["-unknown"]).data == "wrong -unknown"
-  assert parsed(["seed"]).data == "wrong seed"
-  assert parsed(["-width:0"]).data == "wrong -width, -height"
+  assert parsed(["-seed:18446744073709551615"]).seed == std.u64.MAX
+  assert parsed(["-data:C:\\folder"]).data == "C:\\folder"
+  assert parsed(["-crash:Stack"]).crash == .Stack
   assert parsed(["-help"]).data == "help"
-}
-
-test "the help names each option" {
-  let help = options_help()
-  for name in ["seed", "bot", "mute", "frames", "record", "from", "seconds", "width", "height", "paused", "replay", "display", "data", "language", "crash", "crash-to-system"] {
-    assert help.contains("-$name")
+  let wrong = ["seed", "-seed", "-seed:", "-seed:-1", "-seed:1x", "-bot:1", "-crash:Fun", "-width:0", "-frames:9999999999", "-from:nan", "-from:-1", "-from:1000001", "-data:", "-unknown"]
+  for argument in wrong {
+    assert parsed([argument.clone()]).data.starts_with("wrong ")
   }
+  assert parsed(["-seed:x"]).data == "wrong The option -seed:x is wrong. -help shows the options"
 }

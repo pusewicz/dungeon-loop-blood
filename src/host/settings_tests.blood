@@ -4,12 +4,17 @@ test "settings come back equal from their text" {
   let settings = shared.Settings { volumes: [1, 2, 3, 4], full_screen: true, language: .German }
   settings.keys[2] = 9
   settings.buttons[4] = 3
-  assert settings_parse(settings_format(settings)) == settings
+  let warnings: Vec<str> = []
+  assert settings_parse(settings_format(settings), mut warnings) == settings
+  assert warnings.is_empty()
 }
 
 test "a wrong value gets its default" {
   let text = "volume_master = 99\nvolume_music = x\nfull_screen = 2\nlanguage = xx\nkey_up = -4\nnothing = 1\nno mark\nvolume_effects = 3\n"
-  let settings = settings_parse(text)
+  let warnings: Vec<str> = []
+  let settings = settings_parse(text, mut warnings)
+  assert warnings.len() == 7
+  assert warnings[5] == "The setting is unknown or wrong, and the default is used: nothing = 1"
   let standard = shared.Settings {}
   assert settings.volume(.Master) == standard.volume(.Master)
   assert settings.volume(.Music) == standard.volume(.Music)
@@ -18,8 +23,10 @@ test "a wrong value gets its default" {
 }
 
 test "keys with a conflict go back to the defaults" {
-  let settings = settings_parse("key_up = 22\n")
-  assert settings.keys == shared.Settings {}.keys
+  let warnings: Vec<str> = []
+  let settings = settings_parse("key_up = 22\nbutton_up = 13\n", mut warnings)
+  assert settings.keys == shared.Settings {}.keys && settings.buttons == shared.Settings {}.buttons
+  assert warnings.len() == 2 && warnings[0].contains("same key") && warnings[1].contains("same button")
 }
 
 test "the text has a line for each setting" {

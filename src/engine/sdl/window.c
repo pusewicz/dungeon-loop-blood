@@ -17,6 +17,8 @@ enum {
   EVENT_RESTORED,
   EVENT_FULL_SCREEN_ENTERED,
   EVENT_FULL_SCREEN_LEFT,
+  EVENT_DISPLAY_CHANGED,
+  EVENT_MAXIMIZED,
 };
 
 #define TEXT_SIZE 256
@@ -24,8 +26,8 @@ enum {
 
 static SDL_Window *window;
 static SDL_Gamepad *gamepad;
-static float stick_x;
-static float stick_y;
+static SDL_DisplayID shown_display;
+static float shown_content;
 
 static void text_copy(char *target, const uint8_t *text, size_t size) {
   if (size >= TEXT_SIZE) size = TEXT_SIZE - 1;
@@ -40,34 +42,192 @@ static uint64_t text_give(const char *text, uint8_t *target, size_t size) {
   return length;
 }
 
+#define LOG_LINES 32
+#define LOG_LINE_SIZE 512
+
+static char log_lines[LOG_LINES][LOG_LINE_SIZE];
+static int32_t log_levels[LOG_LINES];
+static int log_first;
+static int log_count;
+static SDL_SpinLock log_lock;
+
+static void SDLCALL log_keep(void *user_data, int category, SDL_LogPriority priority, const char *message) {
+  (void)user_data;
+  (void)category;
+  int32_t level = priority >= SDL_LOG_PRIORITY_ERROR ? 2 : priority >= SDL_LOG_PRIORITY_WARN ? 1 : 0;
+  SDL_LockSpinlock(&log_lock);
+  if (log_count < LOG_LINES) {
+    int at = (log_first + log_count) % LOG_LINES;
+    SDL_strlcpy(log_lines[at], message, LOG_LINE_SIZE);
+    log_levels[at] = level;
+    log_count += 1;
+  }
+  SDL_UnlockSpinlock(&log_lock);
+}
+
+void gt_log_start(void) {
+  SDL_SetLogOutputFunction(log_keep, NULL);
+}
+
+void gt_log(int32_t level, const uint8_t *text, size_t size) {
+  char line[LOG_LINE_SIZE];
+  if (size >= sizeof line) size = sizeof line - 1;
+  memcpy(line, text, size);
+  line[size] = 0;
+  log_keep(NULL, 0, level >= 2 ? SDL_LOG_PRIORITY_ERROR : level == 1 ? SDL_LOG_PRIORITY_WARN : SDL_LOG_PRIORITY_INFO, line);
+}
+
+uint64_t gt_log_take(int32_t *level, uint8_t *target, size_t size) {
+  uint64_t length = 0;
+  SDL_LockSpinlock(&log_lock);
+  if (log_count > 0) {
+    length = text_give(log_lines[log_first], target, size);
+    *level = log_levels[log_first];
+    if (length == 0) length = text_give(" ", target, size);
+    log_first = (log_first + 1) % LOG_LINES;
+    log_count -= 1;
+  }
+  SDL_UnlockSpinlock(&log_lock);
+  return length;
+}
+
 static void gamepad_open(SDL_JoystickID id) {
   if (!gamepad) gamepad = SDL_OpenGamepad(id);
 }
 
-int32_t gt_open(const uint8_t *title, size_t title_size, const uint8_t *id, size_t id_size, int32_t width, int32_t height,
-                int32_t minimum_width, int32_t minimum_height, int32_t hidden) {
-  char title_text[TEXT_SIZE];
-  char id_text[TEXT_SIZE];
-  text_copy(title_text, title, title_size);
-  text_copy(id_text, id, id_size);
-  SDL_SetAppMetadata(title_text, NULL, id_text);
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 0;
-
-  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden ? SDL_WINDOW_HIDDEN : 0);
-  float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-  if (scale <= 0.0f) scale = 1.0f;
-#ifdef __APPLE__
-  scale = 1.0f;
-#endif
-  window = SDL_CreateWindow(title_text, (int)((float)width * scale), (int)((float)height * scale), flags);
-  if (!window) return 0;
-  SDL_SetWindowMinimumSize(window, minimum_width, minimum_height);
-
+static void gamepad_open_first(void) {
   int count = 0;
   SDL_JoystickID *ids = SDL_GetGamepads(&count);
   if (ids && count > 0) gamepad_open(ids[0]);
   SDL_free(ids);
+}
+
+#ifdef _WIN32
+
+#include <windows.h>
+
+typedef DPI_AWARENESS_CONTEXT(WINAPI *Get_Context)(void);
+typedef BOOL(WINAPI *Contexts_Equal)(DPI_AWARENESS_CONTEXT a, DPI_AWARENESS_CONTEXT b);
+
+static const char *dpi_awareness(void) {
+  HMODULE library = GetModuleHandleW(L"user32.dll");
+  Get_Context get = (Get_Context)(void (*)(void))GetProcAddress(library, "GetThreadDpiAwarenessContext");
+  Contexts_Equal equal = (Contexts_Equal)(void (*)(void))GetProcAddress(library, "AreDpiAwarenessContextsEqual");
+  if (!get || !equal) return "not known, the system is too old";
+  DPI_AWARENESS_CONTEXT current = get();
+  if (equal(current, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return "per monitor, version 2";
+  if (equal(current, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE)) return "per monitor";
+  return equal(current, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) ? "system" : "none";
+}
+
+#else
+
+static const char *dpi_awareness(void) {
+  return "";
+}
+
+#endif
+
+uint64_t gt_dpi_awareness(uint8_t *target, size_t size) {
+  return text_give(dpi_awareness(), target, size);
+}
+
+int32_t gt_open(const uint8_t *title, size_t title_size, const uint8_t *id, size_t id_size, const uint8_t *version,
+                size_t version_size, int32_t width, int32_t height) {
+  char title_text[TEXT_SIZE];
+  char id_text[TEXT_SIZE];
+  char version_text[TEXT_SIZE];
+  text_copy(title_text, title, title_size);
+  text_copy(id_text, id, id_size);
+  text_copy(version_text, version, version_size);
+  if (!SDL_SetAppMetadata(title_text, version_text, id_text) || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 0;
+
+  SDL_WindowFlags flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  window = SDL_CreateWindow(title_text, width, height, flags);
+  if (!window) return 0;
+  shown_display = SDL_GetDisplayForWindow(window);
+  shown_content = 0.0f;
+  gamepad_open_first();
   return 1;
+}
+
+int32_t gt_show(void) {
+  return SDL_ShowWindow(window);
+}
+
+int32_t gt_usable_area(int32_t *x, int32_t *y, int32_t *width, int32_t *height) {
+  SDL_Rect usable;
+  if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &usable)) return 0;
+  int top = 0, left = 0, bottom = 0, right = 0;
+  SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+  *x = usable.x + left;
+  *y = usable.y + top;
+  *width = usable.w - left - right;
+  *height = usable.h - top - bottom;
+  return *width > 0 && *height > 0;
+}
+
+void gt_position(int32_t *x, int32_t *y) {
+  int px = 0, py = 0;
+  SDL_GetWindowPosition(window, &px, &py);
+  *x = px;
+  *y = py;
+}
+
+int32_t gt_is_fixed(void) {
+  return (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0;
+}
+
+int32_t gt_display_change(float content) {
+  SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+  int32_t change = (display == shown_display ? 1 : 0) | (content != shown_content ? 2 : 0);
+  shown_display = display;
+  shown_content = content;
+  return change;
+}
+
+int32_t gt_set_minimum(int32_t width, int32_t height) {
+  return SDL_SetWindowMinimumSize(window, width, height);
+}
+
+int32_t gt_set_size(int32_t width, int32_t height) {
+  return SDL_SetWindowSize(window, width, height);
+}
+
+int32_t gt_set_position(int32_t x, int32_t y) {
+  return SDL_SetWindowPosition(window, x, y);
+}
+
+int32_t gt_center(void) {
+  int center = (int)SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(window));
+  return SDL_SetWindowPosition(window, center, center);
+}
+
+uint64_t gt_display_report(int32_t index, uint8_t *target, size_t size) {
+  char text[TEXT_SIZE];
+  if (index == 0) {
+    int x = 0, y = 0;
+    SDL_GetWindowPosition(window, &x, &y);
+    SDL_snprintf(text, sizeof text, "Video driver: %s. Window position: %d, %d on display %u", SDL_GetCurrentVideoDriver(), x, y,
+                 SDL_GetDisplayForWindow(window));
+    return text_give(text, target, size);
+  }
+  int count = 0;
+  SDL_DisplayID *displays = SDL_GetDisplays(&count);
+  uint64_t length = 0;
+  if (displays && index <= count) {
+    SDL_DisplayID display = displays[index - 1];
+    SDL_Rect bounds = {0};
+    SDL_Rect usable = {0};
+    SDL_GetDisplayBounds(display, &bounds);
+    SDL_GetDisplayUsableBounds(display, &usable);
+    SDL_snprintf(text, sizeof text, "Display %u: %dx%d at %d, %d, usable %dx%d at %d, %d, content scale %g", display, bounds.w,
+                 bounds.h, bounds.x, bounds.y, usable.w, usable.h, usable.x, usable.y,
+                 (double)SDL_GetDisplayContentScale(display));
+    length = text_give(text, target, size);
+  }
+  SDL_free(displays);
+  return length;
 }
 
 SDL_Window *gt_window(void) {
@@ -91,11 +251,17 @@ int32_t gt_next_event(int32_t *code, float *x, float *y) {
     switch (event.type) {
     case SDL_EVENT_QUIT:
       return EVENT_QUIT;
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+      return EVENT_QUIT;
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+      return EVENT_DISPLAY_CHANGED;
     case SDL_EVENT_KEY_DOWN:
-      if (event.key.repeat) break;
+      if (event.key.repeat || (event.key.mod & SDL_KMOD_GUI) != 0) break;
       *code = (int32_t)event.key.scancode;
       return EVENT_KEY_DOWN;
     case SDL_EVENT_KEY_UP:
+      if (event.key.repeat) break;
       *code = (int32_t)event.key.scancode;
       return EVENT_KEY_UP;
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -105,8 +271,7 @@ int32_t gt_next_event(int32_t *code, float *x, float *y) {
       if (!gamepad || SDL_GetGamepadID(gamepad) != event.gdevice.which) break;
       SDL_CloseGamepad(gamepad);
       gamepad = NULL;
-      stick_x = 0.0f;
-      stick_y = 0.0f;
+      gamepad_open_first();
       return EVENT_GAMEPAD_REMOVED;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
       *code = (int32_t)event.gbutton.button;
@@ -114,13 +279,6 @@ int32_t gt_next_event(int32_t *code, float *x, float *y) {
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
       *code = (int32_t)event.gbutton.button;
       return EVENT_BUTTON_UP;
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-      if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) stick_x = (float)event.gaxis.value / STICK_RANGE;
-      else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) stick_y = (float)event.gaxis.value / STICK_RANGE;
-      else break;
-      *x = stick_x;
-      *y = stick_y;
-      return EVENT_STICK;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
       return EVENT_FOCUS_LOST;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
@@ -129,6 +287,8 @@ int32_t gt_next_event(int32_t *code, float *x, float *y) {
       return EVENT_MINIMIZED;
     case SDL_EVENT_WINDOW_RESTORED:
       return EVENT_RESTORED;
+    case SDL_EVENT_WINDOW_MAXIMIZED:
+      return EVENT_MAXIMIZED;
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
       return EVENT_FULL_SCREEN_ENTERED;
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
@@ -138,6 +298,13 @@ int32_t gt_next_event(int32_t *code, float *x, float *y) {
     }
   }
   return EVENT_NONE;
+}
+
+int32_t gt_stick(float *x, float *y) {
+  if (!gamepad) return 0;
+  *x = (float)SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX) / STICK_RANGE;
+  *y = (float)SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY) / STICK_RANGE;
+  return 1;
 }
 
 void gt_scale(int32_t *width, int32_t *height, int32_t *pixel_width, int32_t *pixel_height, float *density, float *display,
@@ -158,8 +325,12 @@ int32_t gt_is_visible(void) {
   return (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) == 0;
 }
 
-void gt_set_full_screen(int32_t full_screen) {
-  SDL_SetWindowFullscreen(window, full_screen != 0);
+int32_t gt_set_full_screen(int32_t full_screen) {
+  return SDL_SetWindowFullscreen(window, full_screen != 0);
+}
+
+uint64_t gt_position_name(int32_t code, uint8_t *target, size_t size) {
+  return text_give(SDL_GetScancodeName((SDL_Scancode)code), target, size);
 }
 
 uint64_t gt_key_name(int32_t code, uint8_t *target, size_t size) {
@@ -167,22 +338,57 @@ uint64_t gt_key_name(int32_t code, uint8_t *target, size_t size) {
   return text_give(SDL_GetKeyName(key), target, size);
 }
 
-uint64_t gt_button_name(int32_t code, uint8_t *target, size_t size) {
-  const char *name = NULL;
-  if (gamepad) {
-    switch (SDL_GetGamepadButtonLabel(gamepad, (SDL_GamepadButton)code)) {
-    case SDL_GAMEPAD_BUTTON_LABEL_A: name = "A"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_B: name = "B"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_X: name = "X"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_Y: name = "Y"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_CROSS: name = "Cross"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: name = "Circle"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: name = "Square"; break;
-    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: name = "Triangle"; break;
-    default: break;
-    }
+enum { FAMILY_XBOX, FAMILY_PLAYSTATION, FAMILY_NINTENDO, FAMILY_COUNT };
+
+typedef struct {
+  SDL_GamepadButton button;
+  const char *names[FAMILY_COUNT];
+} Button_Names;
+
+static const Button_Names BUTTON_NAMES[] = {
+    {SDL_GAMEPAD_BUTTON_BACK, {"View", "Create", "-"}},
+    {SDL_GAMEPAD_BUTTON_START, {"Menu", "Options", "+"}},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, {"LB", "L1", "L"}},
+    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, {"RB", "R1", "R"}},
+};
+
+static int gamepad_family(SDL_GamepadType type) {
+  if (type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5) return FAMILY_PLAYSTATION;
+  if (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
+      type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ||
+      type == SDL_GAMEPAD_TYPE_GAMECUBE) {
+    return FAMILY_NINTENDO;
   }
-  return text_give(name, target, size);
+  return FAMILY_XBOX;
+}
+
+static const char *button_name(SDL_GamepadType type, SDL_GamepadButton button) {
+  switch (SDL_GetGamepadButtonLabelForType(type, button)) {
+  case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+  case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+  case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+  case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+  case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "\xC3\x97";
+  case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "\xE2\x97\x8B";
+  case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "\xE2\x96\xA1";
+  case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "\xE2\x96\xB3";
+  default: break;
+  }
+  for (size_t index = 0; index < SDL_arraysize(BUTTON_NAMES); index++) {
+    if (BUTTON_NAMES[index].button == button) return BUTTON_NAMES[index].names[gamepad_family(type)];
+  }
+  const char *name = SDL_GetGamepadStringForButton(button);
+  return name ? name : "";
+}
+
+uint64_t gt_button_name(int32_t type, int32_t code, uint8_t *target, size_t size) {
+  SDL_GamepadType used = type >= 0 ? (SDL_GamepadType)type : gamepad ? SDL_GetGamepadType(gamepad) : SDL_GAMEPAD_TYPE_STANDARD;
+  return text_give(button_name(used, (SDL_GamepadButton)code), target, size);
+}
+
+uint64_t gt_wall_ns(void) {
+  SDL_Time now = 0;
+  return SDL_GetCurrentTime(&now) && now > 0 ? (uint64_t)now : 0;
 }
 
 uint64_t gt_ticks_ns(void) {

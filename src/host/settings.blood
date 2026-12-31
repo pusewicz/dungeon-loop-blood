@@ -6,41 +6,58 @@ priv fn number(text: str, low: i32, high: i32) -> Option<i32> {
   .Some(value.to_i32())
 }
 
-priv fn apply_entry(mut settings: shared.Settings, name: str, value: str) {
+priv fn apply_entry(mut settings: shared.Settings, name: str, value: str) -> bool {
   if name == "full_screen" {
-    if number(value, 0, 1) is .Some(found) { settings.full_screen = found == 1 }
-    return
+    let found = number(value, 0, 1) ?? return false
+    settings.full_screen = found == 1
+    return true
   }
   if name == "language" {
-    if shared.language_of(value) is .Some(found) { settings.language = found }
-    return
+    settings.language = shared.language_of(value) ?? return false
+    return true
   }
   for volume in shared.VOLUMES {
     if name == "volume_${volume.name()}" {
-      if number(value, 0, shared.VOLUME_STEPS) is .Some(found) { settings.volumes[volume.index()] = found }
-      return
+      settings.volumes[volume.index()] = number(value, 0, shared.VOLUME_STEPS) ?? return false
+      return true
     }
   }
   for action in shared.ACTIONS {
     if name == "key_${action.name()}" {
-      if number(value, 0, engine.platform.KEY_LIMIT) is .Some(found) { settings.keys[action.index()] = found }
-      return
+      settings.keys[action.index()] = number(value, 0, engine.platform.KEY_LIMIT) ?? return false
+      return true
     }
     if name == "button_${action.name()}" {
-      if number(value, 0, engine.platform.BUTTON_LIMIT) is .Some(found) { settings.buttons[action.index()] = found }
-      return
+      settings.buttons[action.index()] = number(value, 0, engine.platform.BUTTON_LIMIT) ?? return false
+      return true
     }
   }
+  false
 }
 
-pub fn settings_parse(text: str) -> shared.Settings {
+pub fn settings_parse(text: str, mut warnings: Vec<str>) -> shared.Settings {
   let settings = shared.Settings {}
-  for line in text.lines() {
-    let mark = line.find("=") ?? continue
-    apply_entry(mut settings, line[0..mark].trim(), line[mark + 1..].trim())
+  for raw in text.lines() {
+    let line = raw.trim()
+    if line.is_empty() { continue }
+    let mark = line.find("=") ?? line.len()
+    let value = if mark < line.len() { line[mark + 1..].trim() } else { "" }
+    if !apply_entry(mut settings, line[0..mark].trim(), value) {
+      let shown = std.num.min(line.len(), 64)
+      while !line.is_char_boundary(shown) {
+        shown -= 1
+      }
+      warnings.push("The setting is unknown or wrong, and the default is used: ${line[0..shown]}")
+    }
   }
-  if engine.platform.bindings_have_conflict(settings, .Keyboard) { settings.keys = [0, 0, 0, 0, 0, 0] }
-  if engine.platform.bindings_have_conflict(settings, .Gamepad) { settings.buttons = [0, 0, 0, 0, 0, 0] }
+  if engine.platform.bindings_have_conflict(settings, .Keyboard) {
+    warnings.push("Two actions have the same key. All keys have their defaults again")
+    settings.keys = [0, 0, 0, 0, 0, 0]
+  }
+  if engine.platform.bindings_have_conflict(settings, .Gamepad) {
+    warnings.push("Two actions have the same button. All buttons have their defaults again")
+    settings.buttons = [0, 0, 0, 0, 0, 0]
+  }
   settings
 }
 

@@ -6,6 +6,7 @@ Package {
         Dep { name: "shared" }
         Dep { name: "module", allow_ffi: true }
         Dep { name: "engine.platform" }
+        Dep { name: "engine.codec" }
         Dep { name: "host", caps: [.Fs, .Env, .Stdio, .Clock] }
     ]
 }

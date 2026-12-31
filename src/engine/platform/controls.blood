@@ -108,6 +108,8 @@ pub fn Controls.handle(mut controls: Controls, event: Event) {
       controls.pending.interrupted = true
     }
     .Restored => controls.minimized = false
+    .Maximized => controls.minimized = false
+    .DisplayChanged => {}
     .FullScreenEntered => {
       controls.pending.full_screen_changed = true
       controls.pending.full_screen = true
@@ -131,8 +133,8 @@ priv fn move_direction(held: u32, stick: shared.Vec2) -> shared.Vec2 {
 
 pub fn Controls.take(mut controls: Controls) -> WindowInput {
   let result = controls.pending
-  result.input.held = controls.keys_held | controls.buttons_held | controls.stick_held
-  result.input.motion = move_direction(controls.keys_held | controls.buttons_held, controls.stick)
+  result.input.held = controls.keys_held | controls.buttons_held
+  result.input.motion = move_direction(result.input.held, controls.stick)
   controls.pending = WindowInput { device: result.device }
   result
 }

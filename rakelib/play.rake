@@ -6,6 +6,13 @@ def smoke_flags
   ["-mute", "-bot", "-data:#{HOST_BUILD_DIR}/smoke_data"]
 end
 
+GPU_VALIDATION = {
+  "MTL_DEBUG_LAYER" => "1",
+  "MTL_DEBUG_LAYER_ERROR_MODE" => "assert",
+  "MTL_SHADER_VALIDATION" => "1"
+}.freeze
+SMOKE_FAILURE = /\[ERROR|\[WARN|blood trap|validation (error|warning)|VUID-|runtime error|Sanitizer/i
+
 def record_game(directory, *arguments)
   size = %w[WIDTH HEIGHT].filter_map { |name| "-#{name.downcase}:#{ENV[name]}" if ENV[name] }
   rm_rf directory, verbose: false
@@ -31,9 +38,11 @@ namespace :run do
   end
 end
 
-desc "Present FRAMES frames (default 120) in a window while the bot plays; needs a display"
+desc "Present FRAMES frames (default 120) with GPU validation while the bot plays; needs a display"
 task smoke: "build:dev" do
-  sh host_binary(:dev), "-frames:#{ENV.fetch("FRAMES", "120")}", *smoke_flags
+  output, status = Open3.capture2e(GPU_VALIDATION, host_binary(:dev), "-frames:#{ENV.fetch("FRAMES", "120")}", *smoke_flags)
+  puts output
+  abort "The game failed" if !status.success? || output.match?(SMOKE_FAILURE)
 end
 
 desc "Save one picture of a bot game without a window (SEED, AT in seconds, WIDTH, HEIGHT, OUT)"

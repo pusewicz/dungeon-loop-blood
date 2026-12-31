@@ -15,6 +15,8 @@ pub enum EventKind {
   Restored
   FullScreenEntered
   FullScreenLeft
+  DisplayChanged
+  Maximized
 }
 
 @derive(Copy, Eq)
@@ -30,7 +32,7 @@ pub struct WindowDesc {
   pub id: str
   pub size: shared.Int2
   pub minimum: shared.Int2
-  pub hidden: bool = false
+  pub version: str = ""
 }
 
 @derive(Copy, Eq)
@@ -42,13 +44,23 @@ pub struct WindowScale {
   pub full_screen: bool = false
 }
 
+pub struct LogLine {
+  pub level: i32 = 0
+  pub text: str = ""
+}
+
 pub service Platform {
+  fn log_start()
+  fn log_take(mut lines: Vec<LogLine>)
   fn open(desc: WindowDesc) -> bool
   fn close()
+  fn show() -> bool
+  fn display_lines() -> Vec<str>
+  fn wall_ns() -> u64
   fn poll(mut events: Vec<Event>)
   fn scale() -> WindowScale
   fn is_visible() -> bool
-  fn set_full_screen(full_screen: bool)
+  fn set_full_screen(full_screen: bool) -> bool
   fn key_name(code: i32) -> shared.Prompt
   fn button_name(code: i32) -> shared.Prompt
   fn ticks_ns() -> u64

@@ -15,8 +15,10 @@ priv fn inputs(count: u64) -> Vec<shared.Input> {
   result
 }
 
+const SECOND_NS: u64 = 1_000_000_000
+
 priv fn written(directory: str, stamp: u64, count: u64) -> str needs { std.sys.Fs } {
-  let session = session_open(directory, header(7), stamp)
+  let session = session_open(directory, header(7), stamp * SECOND_NS)
   let path = session.path.clone()
   let m = module.Module.new(7)
   for input in inputs(count) {
@@ -24,14 +26,15 @@ priv fn written(directory: str, stamp: u64, count: u64) -> str needs { std.sys.F
     m.step(input)
     session.record_hash(m.status().hash)
   }
-  session.close()
+  session.close(.End)
   path
 }
 
 test "a header and an entry come back equal" {
   let first = SessionHeader { save_version: 1, save: b"save".to_vec(), ..header(9) }
-  let reader = std.bytes.Reader.new(first.encode())
-  let .Some(second) = session_header_decode(mut reader) else {
+  let file = first.encode()
+  let reader = std.bytes.Reader.new(file)
+  let .Some(second) = session_header_decode(mut reader, file) else {
     assert false
     return
   }
@@ -58,15 +61,15 @@ test "a session plays again with the same states" {
     shared.Api.stop(states)
     let wanted = inputs(400)
     let at: u64 = 0
-    while replay.input() is .Some(input) {
+    while replay.take_input() is .Some(input) {
       assert input == wanted[at]
       m.step(input)
       replay.check(m.status().hash)
       at += 1
     }
     assert at == 400
-    assert replay.checked == 6
-    assert replay.different_at.is_none()
+    assert replay.checks == 6
+    assert replay.end == .Complete
   }
 }
 
@@ -79,11 +82,11 @@ test "a replay with other rules reports the first different second" {
       return
     }
     let m = module.Module.new(replay.header.seed + 1)
-    while replay.input() is .Some(input) {
+    while replay.take_input() is .Some(input) {
       m.step(input)
       replay.check(m.status().hash)
     }
-    assert replay.different_at == .Some(60)
+    assert replay.end == .Different && replay.tick == 60 && replay.equal_tick == 0 && replay.checks == 0
   }
 }
 
@@ -95,23 +98,19 @@ test "only the last five sessions stay" {
     }
     let names = [entry.name.clone() for entry in std.sys.Fs.list("player")?]
     assert names.len() == SESSIONS_KEPT
-    assert names[0] == session_name(4)
-    assert names[4] == session_name(8)
+    names.sort()
+    assert names[0] == session_name(4 * SECOND_NS, 0)
+    assert names[4] == "replay-19700101-000008-0.dat"
   }
 }
 
 test "a broken replay is refused" {
   assert replay_decode(b"RPLY").is_none()
-  let wrong_layout = SessionHeader { layout: 1, ..header(7) }
-  let .Some(replay) = replay_decode(wrong_layout.encode()) else {
-    assert false
-    return
-  }
-  provide { module.Direct } {
-    let states = shared.Api.start(7)
-    assert !replay.begin(states)
-    shared.Api.stop(states)
-  }
+  let file = header(7).encode()
+  assert replay_decode(file).is_some()
+  assert replay_decode(file[0..file.len() - 1]).is_none()
+  file[file.len() - 12] ^= 1
+  assert replay_decode(file).is_none()
 }
 
 test "a session without a folder writes nothing" {
@@ -119,6 +118,6 @@ test "a session without a folder writes nothing" {
     let session = session_open("", header(7), 1)
     assert !session.is_open()
     session.record_input(shared.Input {})
-    session.close()
+    session.close(.End)
   }
 }

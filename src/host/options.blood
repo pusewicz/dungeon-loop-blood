@@ -27,6 +27,7 @@ pub struct Options {
   pub language: str = ""
   pub crash: Crash = .None
   pub crash_to_system: bool = false
+  pub gpu_debug: bool = false
 }
 
 pub enum Parsed {
@@ -47,7 +48,7 @@ const USAGE: [(str, str); 16] = [
   ("height:<pixels>", "The height of the picture. The default is 720."),
   ("paused", "Start with the open menu."),
   ("replay:<file>", "Play this replay file. It replaces -seed, -bot and the save."),
-  ("display", "Write the sizes and scales of the window to the log, and exit."),
+  ("display", "Write the sizes and scales of the window and the displays to the log, and exit."),
   ("data:<folder>", "Keep settings, save and logs in this folder."),
   ("language:<code>", "Use this language for -record."),
   ("crash:<kind>", "Crash after the start (Assertion, Bounds, Overflow, Memory, Stack), write the report and exit with code 86."),
@@ -73,6 +74,30 @@ priv fn crash_named(name: str) -> Option<Crash> {
   }
 }
 
+const REAL_LIMIT: f64 = 1000000.0
+const NUMBER_LIMIT: u64 = 2147483647
+
+priv fn whole(text: str, limit: u64) -> Option<u64> {
+  if text.is_empty() { return .None }
+  for byte in std.bytes.of_str(text) {
+    if byte < '0' || byte > '9' { return .None }
+  }
+  let number = std.num.parse_u64(text) ?? return .None
+  if number > limit { return .None }
+  .Some(number)
+}
+
+priv fn real(text: str) -> Option<f64> {
+  let number = std.num.parse_f64(text) ?? return .None
+  if !(number >= 0.0 && number <= REAL_LIMIT) { return .None }
+  .Some(number)
+}
+
+priv fn text_value(text: str) -> Option<str> {
+  if text.is_empty() { return .None }
+  .Some(text.clone())
+}
+
 priv fn set_option(mut options: Options, name: str, value: Option<str>) -> bool {
   match name {
     "bot" => options.bot = true
@@ -83,16 +108,16 @@ priv fn set_option(mut options: Options, name: str, value: Option<str>) -> bool 
     _ => {
       let .Some(text) = value else { return false }
       match name {
-        "seed" => options.seed = std.num.parse_u64(text) ?? return false
-        "frames" => options.frames = std.num.parse_u64(text) ?? return false
-        "width" => options.width = std.num.parse_u64(text) ?? return false
-        "height" => options.height = std.num.parse_u64(text) ?? return false
-        "from" => options.start = std.num.parse_f64(text) ?? return false
-        "seconds" => options.seconds = std.num.parse_f64(text) ?? return false
-        "record" => options.record = text.clone()
-        "replay" => options.replay = text.clone()
-        "data" => options.data = text.clone()
-        "language" => options.language = text.clone()
+        "seed" => options.seed = whole(text, std.u64.MAX) ?? return false
+        "frames" => options.frames = whole(text, NUMBER_LIMIT) ?? return false
+        "width" => options.width = whole(text, NUMBER_LIMIT) ?? return false
+        "height" => options.height = whole(text, NUMBER_LIMIT) ?? return false
+        "from" => options.start = real(text) ?? return false
+        "seconds" => options.seconds = real(text) ?? return false
+        "record" => options.record = text_value(text) ?? return false
+        "replay" => options.replay = text_value(text) ?? return false
+        "data" => options.data = text_value(text) ?? return false
+        "language" => options.language = text_value(text) ?? return false
         "crash" => options.crash = crash_named(text) ?? return false
         _ => return false
       }
@@ -106,14 +131,13 @@ pub fn options_parse(arguments: [str]) -> Parsed {
   let options = Options {}
   for argument in arguments {
     if argument == "-help" { return .Help }
-    if !argument.starts_with("-") { return .Wrong(argument.clone()) }
+    if !argument.starts_with("-") { return .Wrong("The option $argument is wrong. -help shows the options") }
     let body = argument[1..].clone()
     let mark = body.find(":") ?? body.len()
     let name = body[0..mark].clone()
     let value: Option<str> = if mark < body.len() { .Some(body[mark + 1..].clone()) } else { .None }
-    if !set_option(mut options, name, value) { return .Wrong(argument.clone()) }
+    if !set_option(mut options, name, value) { return .Wrong("The option $argument is wrong. -help shows the options") }
   }
-  if options.width < 1 || options.height < 1 || options.width > 16384 || options.height > 16384 { return .Wrong("-width, -height") }
-  if options.start < 0.0 || options.seconds < 0.0 { return .Wrong("-from, -seconds") }
+  if options.width < 1 || options.height < 1 || options.width > 16384 || options.height > 16384 { return .Wrong("The size of the picture is wrong") }
   .Start(options)
 }

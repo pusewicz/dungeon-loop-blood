@@ -1,29 +1,39 @@
 namespace host
 
+@derive(Copy, Eq)
+pub enum ReplayEnd {
+  Running
+  Complete
+  Cut
+  Reloaded
+  Different
+}
+
 pub struct Replay {
   pub loaded: bool = false
   pub header: SessionHeader = SessionHeader {}
   pub entries: Vec<Entry> = []
-  pub next: u64 = 0
+  pub index: u64 = 0
   pub tick: u32 = 0
-  pub last: u32 = 0
-  pub current: shared.Input = shared.Input {}
-  pub checked: u64 = 0
-  pub different_at: Option<u32> = .None
+  pub input: shared.Input = shared.Input {}
+  pub end: ReplayEnd = .Running
+  pub checks: u64 = 0
+  pub equal_tick: u32 = 0
+  pub is_reported: bool = false
 }
 
 pub fn replay_decode(data: [u8]) -> Option<Replay> {
   let reader = std.bytes.Reader.new(data)
-  let header = session_header_decode(mut reader)?
+  let header = session_header_decode(mut reader, data)?
   let entries: Vec<Entry> = []
-  let last: u32 = 0
+  let tick: u32 = 0
   while reader.remaining() >= SESSION_ENTRY_SIZE {
-    let entry = entry_decode(mut reader)?
-    if entry.tick < last { return .None }
-    last = entry.tick
+    let entry = entry_decode(mut reader) ?? break
+    if entry.tick < tick { break }
+    tick = entry.tick
     entries.push(entry)
   }
-  .Some(Replay { loaded: true, header, entries, last })
+  .Some(Replay { loaded: true, header, entries })
 }
 
 pub fn replay_load(path: str) -> Option<Replay> needs { std.sys.Fs } {
@@ -31,35 +41,69 @@ pub fn replay_load(path: str) -> Option<Replay> needs { std.sys.Fs } {
   replay_decode(data)
 }
 
-pub fn Replay.begin(replay: Replay, states: shared.States) -> bool needs { shared.Api } {
-  if replay.header.layout != shared.Api.layout() { return false }
-  if replay.header.save.is_empty() { return true }
-  shared.Api.load(states, replay.header.save_version, replay.header.save)
+pub fn Replay.fit_warning(replay: Replay, layout: u64) -> Option<str> {
+  let header = replay.header
+  if header.version != GAME_VERSION || header.commit != GAME_COMMIT {
+    return .Some("The replay is from version ${header.version}, commit ${header.commit}. This game is version $GAME_VERSION, commit $GAME_COMMIT. The result can be different")
+  }
+  if header.layout != layout { return .Some("The types of the rules changed after the replay. The result can be different") }
+  if header.commit == "none" || header.commit.contains("-dirty") {
+    return .Some("The commit ${header.commit} does not identify the rules. The result can be different")
+  }
+  .None
 }
 
-pub fn Replay.is_finished(replay: Replay) -> bool { replay.tick >= replay.last }
+pub fn Replay.begin(replay: Replay, states: shared.States) -> bool needs { shared.Api } {
+  replay.header.save_version == 0 || shared.Api.load(states, replay.header.save_version, replay.header.save)
+}
 
-pub fn Replay.input(mut replay: Replay) -> Option<shared.Input> {
-  if replay.is_finished() { return .None }
-  replay.tick += 1
-  replay.current.pressed = 0
-  while replay.next < replay.entries.len() {
-    let entry = replay.entries[replay.next]
-    if entry.tick > replay.tick || (entry.tick == replay.tick && entry.kind != .Input) { break }
-    if entry.kind == .Input { replay.current = entry.input }
-    replay.next += 1
+priv fn Replay.cut_tick(replay: Replay) -> u64 {
+  if replay.entries.is_empty() { return 0 }
+  let last = replay.entries[replay.entries.len() - 1]
+  (last.tick.to_u64() / shared.TICKS_PER_SECOND + 1) * shared.TICKS_PER_SECOND
+}
+
+pub fn Replay.take_input(mut replay: Replay) -> Option<shared.Input> {
+  while replay.end == .Running && replay.index < replay.entries.len() && replay.entries[replay.index].tick == replay.tick {
+    let entry = replay.entries[replay.index]
+    match entry.kind {
+      .Input => replay.input = entry.input
+      .Hash => {}
+      .Reload => replay.end = .Reloaded
+      .End => replay.end = .Complete
+    }
+    replay.index += 1
   }
-  .Some(replay.current)
+  if replay.end == .Running && replay.index == replay.entries.len() && replay.tick.to_u64() >= replay.cut_tick() { replay.end = .Cut }
+  if replay.end != .Running { return .None }
+  replay.tick += 1
+  .Some(replay.input)
 }
 
 pub fn Replay.check(mut replay: Replay, hash: u64) {
-  while replay.next < replay.entries.len() {
-    let entry = replay.entries[replay.next]
-    if entry.tick != replay.tick || entry.kind == .Input { break }
-    if entry.kind == .Hash {
-      replay.checked += 1
-      if entry.hash != hash && replay.different_at.is_none() { replay.different_at = .Some(replay.tick) }
-    }
-    replay.next += 1
+  if replay.index >= replay.entries.len() { return }
+  let entry = replay.entries[replay.index]
+  if entry.kind != .Hash || entry.tick != replay.tick { return }
+  replay.index += 1
+  if entry.hash != hash {
+    replay.end = .Different
+    return
   }
+  replay.checks += 1
+  replay.equal_tick = replay.tick
+}
+
+pub fn Replay.report(mut replay: Replay, mut data: UserData) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+  if !replay.is_reported {
+    replay.is_reported = true
+    match replay.end {
+      .Running => data.log("The replay stopped before its end, at tick ${replay.tick}")
+      .Complete => data.log("The replay is complete, at tick ${replay.tick}")
+      .Cut => data.warn("The replay file has no end. The last ticks are a guess, up to tick ${replay.tick}")
+      .Reloaded => data.warn("The code was reloaded at tick ${replay.tick}. The replay is not valid after it")
+      .Different => data.fail("The replay is different at tick ${replay.tick}. It was equal at tick ${replay.equal_tick}")
+    }
+    data.log("${replay.checks} state hashes are equal")
+  }
+  replay.end != .Different
 }

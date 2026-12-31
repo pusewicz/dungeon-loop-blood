@@ -9,14 +9,58 @@ pub const SAVE_BACKUP_FILE: str = "save.dat.backup"
 pub const LOG_FILE: str = "log.txt"
 pub const CRASH_FILE: str = "crash.txt"
 
+pub const LOG_SIZE_LIMIT: u64 = 1024 * 1024
+pub const SAVE_SIZE_LIMIT: u64 = 16 * 1024 * 1024
+
+@derive(Copy, Eq)
+pub enum Level {
+  Info
+  Warn
+  Error
+}
+
+pub fn Level.name(level: Level) -> str {
+  match level {
+    .Info => "INFO"
+    .Warn => "WARN"
+    .Error => "ERROR"
+  }
+}
+
 pub struct UserData {
   pub directory: str = ""
   pub save_locked: bool = false
+  pub log_size: u64 = 0
+  pub wall_ns: u64 = 0
 }
 
 pub struct LoadedSave {
   pub version: u32 = 0
   pub data: Vec<u8> = []
+}
+
+@derive(Copy, Eq)
+pub enum StoredStatus {
+  Missing
+  Loaded
+  LoadedBackup
+  Damaged
+  Newer
+}
+
+pub struct Stored {
+  pub status: StoredStatus = .Missing
+  pub version: u32 = 0
+  pub data: Vec<u8> = []
+  pub main_was_missing: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum StoreResult {
+  Stored
+  Newer
+  TooLarge
+  Failed
 }
 
 priv fn save_hash(version: u32, payload: [u8]) -> u64 {
@@ -39,7 +83,7 @@ pub fn save_file_decode(data: [u8]) -> Option<LoadedSave> {
   let version = reader.u32_le()?
   let size = reader.u32_le()?.to_u64()
   let hash = reader.u64_le()?
-  if reader.remaining() != size { return .None }
+  if reader.remaining() != size || size > SAVE_SIZE_LIMIT { return .None }
   let payload = reader.take(size)?
   if save_hash(version, payload) != hash { return .None }
   .Some(LoadedSave { version, data: payload.to_vec() })
@@ -49,37 +93,29 @@ pub fn UserData.is_open(data: UserData) -> bool { !data.directory.is_empty() }
 
 pub fn UserData.path(data: UserData, name: str) -> str { std.path.join(data.directory, name) }
 
-priv fn rotate(data: UserData, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn two_digits(number: u64) -> str {
+  if number < 10 { "0$number" } else { "$number" }
+}
+
+pub fn clock_text(wall_ns: u64) -> str {
+  let seconds = wall_ns / 1_000_000_000 % 86_400
+  "${two_digits(seconds / 3600)}:${two_digits(seconds / 60 % 60)}:${two_digits(seconds % 60)}"
+}
+
+priv fn renamed(source: str, target: str) -> bool needs { std.sys.Fs } {
+  (try std.sys.Fs.rename(source, target)).is_ok()
+}
+
+priv fn rotate(data: UserData, name: str) -> bool needs { std.sys.Fs } {
+  let done = true
   let older = LOGS_KEPT
   while older > 0 {
     let target = data.path("$name.$older.txt")
     let source = if older == 1 { data.path("$name.txt") } else { data.path("$name.${older - 1}.txt") }
-    if std.sys.Fs.exists(source)? { std.sys.Fs.rename(source, target)? }
+    if std.sys.Fs.exists(source) ?? false { done = renamed(source, target) && done }
     older -= 1
   }
-}
-
-pub fn UserData.rotate_crash(data: UserData) -> bool needs { std.sys.Fs } {
-  if !data.is_open() { return false }
-  try {
-    let crashed = std.sys.Fs.exists(data.path(CRASH_FILE))?
-    if crashed { rotate(data, "crash")? }
-    crashed
-  } catch {
-    std.sys.IoError { .. } => false
-  }
-}
-
-pub fn user_data_open(directory: str) -> UserData needs { std.sys.Fs } {
-  if directory.is_empty() { return UserData {} }
-  let data = UserData { directory: directory.clone() }
-  try {
-    std.sys.Fs.make_dir_all(directory)?
-    rotate(data, "log")?
-    data
-  } catch {
-    std.sys.IoError { .. } => UserData {}
-  }
+  done
 }
 
 priv fn append_line(path: str, text: str) -> bool needs { std.sys.Fs } {
@@ -94,54 +130,125 @@ priv fn append_line(path: str, text: str) -> bool needs { std.sys.Fs } {
   }
 }
 
-pub fn UserData.log(data: UserData, text: str) needs { std.sys.Fs, std.sys.Stdio } {
-  std.sys.Stdio.eprintln(text)
-  if !data.is_open() { return }
-  let _ = append_line(data.path(LOG_FILE), text)
+pub fn UserData.write(mut data: UserData, level: Level, text: str) needs { std.sys.Fs, std.sys.Stdio } {
+  std.sys.Stdio.eprintln("[${level.name()}] $text")
+  if !data.is_open() || data.log_size >= LOG_SIZE_LIMIT { return }
+  let line = "${clock_text(data.wall_ns)} ${level.name()} $text"
+  data.log_size += line.len() + 1
+  let _ = append_line(data.path(LOG_FILE), if data.log_size >= LOG_SIZE_LIMIT { "The log is full" } else { line })
 }
 
-pub fn UserData.load_settings(data: UserData) -> shared.Settings needs { std.sys.Fs } {
-  if !data.is_open() { return shared.Settings {} }
-  let text = std.sys.Fs.read_text(data.path(SETTINGS_FILE)) ?? ""
-  settings_parse(text)
+pub fn UserData.log(mut data: UserData, text: str) needs { std.sys.Fs, std.sys.Stdio } { data.write(.Info, text) }
+
+pub fn UserData.warn(mut data: UserData, text: str) needs { std.sys.Fs, std.sys.Stdio } { data.write(.Warn, text) }
+
+pub fn UserData.fail(mut data: UserData, text: str) needs { std.sys.Fs, std.sys.Stdio } { data.write(.Error, text) }
+
+pub fn UserData.rotate_crash(mut data: UserData) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+  if !data.is_open() || !(std.sys.Fs.exists(data.path(CRASH_FILE)) ?? false) { return false }
+  if !rotate(data, "crash") { data.warn("Cannot rename an old file") }
+  true
+}
+
+pub fn user_data_open(directory: str, wall_ns: u64) -> UserData needs { std.sys.Fs, std.sys.Stdio } {
+  let data = UserData { wall_ns }
+  if directory.is_empty() { return data }
+  if !(try std.sys.Fs.make_dir_all(directory)).is_ok() {
+    data.warn("The game does not keep settings, saves and logs")
+    return data
+  }
+  data.directory = directory.clone()
+  if !rotate(data, "log") { data.warn("Cannot rename an old file") }
+  data
+}
+
+pub fn UserData.load_settings(mut data: UserData) -> shared.Settings needs { std.sys.Fs, std.sys.Stdio } {
+  if !data.is_open() || !(std.sys.Fs.exists(data.path(SETTINGS_FILE)) ?? false) { return shared.Settings {} }
+  let text = std.sys.Fs.read_text(data.path(SETTINGS_FILE)) ?? {
+    data.warn("Cannot read the settings")
+    return shared.Settings {}
+  }
+  let warnings: Vec<str> = []
+  let settings = settings_parse(text, mut warnings)
+  for warning in warnings {
+    data.warn(warning)
+  }
+  settings
 }
 
 pub fn UserData.store_settings(data: UserData, settings: shared.Settings) -> bool needs { std.sys.Fs } {
   if !data.is_open() { return false }
-  try {
-    std.sys.write_text(data.path(SETTINGS_FILE), settings_format(settings))?
-    true
-  } catch {
-    std.sys.IoError { .. } => false
+  (try std.sys.write_text(data.path(SETTINGS_FILE), settings_format(settings))).is_ok()
+}
+
+priv fn read_stored(path: str) -> Stored needs { std.sys.Fs } {
+  if !(std.sys.Fs.exists(path) ?? false) { return Stored {} }
+  let bytes = std.sys.Fs.read(path) ?? return Stored { status: .Damaged }
+  let save = save_file_decode(bytes) ?? return Stored { status: .Damaged }
+  Stored { status: .Loaded, version: save.version, data: save.data.clone() }
+}
+
+pub fn backup_path(path: str) -> str { "$path.backup" }
+
+pub fn storage_load(path: str, newest: u32) -> Stored needs { std.sys.Fs } {
+  let stored = read_stored(path)
+  if stored.status != .Loaded {
+    let main = stored.status
+    stored = read_stored(backup_path(path))
+    if stored.status != .Loaded { return Stored { status: if main != .Missing { main } else { stored.status } } }
+    stored.status = .LoadedBackup
+    stored.main_was_missing = main == .Missing
   }
+  if stored.version > newest { return Stored { status: .Newer, version: stored.version } }
+  stored
 }
 
-priv fn read_save(path: str) -> Option<LoadedSave> needs { std.sys.Fs } {
-  let bytes = std.sys.Fs.read(path) ?? return .None
-  save_file_decode(bytes)
+priv fn file_replace(path: str, file: [u8], keeps_backup: bool) -> bool needs { std.sys.Fs } {
+  let staged = "$path.new"
+  if !(try std.sys.Fs.write(staged, file.to_vec())).is_ok() { return false }
+  if keeps_backup && !renamed(path, backup_path(path)) { return false }
+  renamed(staged, path)
 }
 
-pub fn UserData.load_game(mut data: UserData, states: shared.States) -> LoadedSave needs { std.sys.Fs, shared.Api } {
+pub fn storage_store(path: str, version: u32, data: [u8]) -> StoreResult needs { std.sys.Fs } {
+  let main = read_stored(path)
+  let backup = read_stored(backup_path(path))
+  let main_is_good = main.status == .Loaded
+  let backup_is_newer = backup.status == .Loaded && backup.version > version
+  if (main_is_good && main.version > version) || (!main_is_good && backup_is_newer) { return .Newer }
+  if data.len() > SAVE_SIZE_LIMIT { return .TooLarge }
+  if file_replace(path, save_file_encode(version, data), main_is_good && !backup_is_newer) { .Stored } else { .Failed }
+}
+
+pub fn UserData.load_game(mut data: UserData, states: shared.States) -> LoadedSave needs { std.sys.Fs, std.sys.Stdio, shared.Api } {
   if !data.is_open() { return LoadedSave {} }
-  for name in [SAVE_FILE, SAVE_BACKUP_FILE] {
-    let .Some(save) = read_save(data.path(name)) else { continue }
-    if save.version > shared.Api.save_version() {
+  let stored = storage_load(data.path(SAVE_FILE), shared.Api.save_version())
+  match stored.status {
+    .Missing => {}
+    .Loaded | .LoadedBackup => {
+      if stored.status == .LoadedBackup {
+        data.warn("The save is ${if stored.main_was_missing { "missing" } else { "damaged" }}. The game uses the backup")
+      }
+      if shared.Api.load(states, stored.version, stored.data) { return LoadedSave { version: stored.version, data: stored.data.clone() } }
+      data.fail("The game cannot use its save of version ${stored.version}. It stays as it is")
       data.save_locked = true
-      return LoadedSave {}
     }
-    if shared.Api.load(states, save.version, save.data) { return save }
+    .Damaged => data.fail("The save and its backup are damaged. The game starts without them")
+    .Newer => {
+      data.warn("The save has the newer version ${stored.version}. The game does not save")
+      data.save_locked = true
+    }
   }
   LoadedSave {}
 }
 
-pub fn UserData.store_game(data: UserData, states: shared.States) -> bool needs { std.sys.Fs, shared.Api } {
+pub fn UserData.store_game(mut data: UserData, states: shared.States) -> bool needs { std.sys.Fs, std.sys.Stdio, shared.Api } {
   if !data.is_open() || data.save_locked { return false }
-  let path = data.path(SAVE_FILE)
-  try {
-    if read_save(path).is_some() { std.sys.Fs.rename(path, data.path(SAVE_BACKUP_FILE))? }
-    std.sys.Fs.write(path, save_file_encode(shared.Api.save_version(), shared.Api.save(states)))?
-    true
-  } catch {
-    std.sys.IoError { .. } => false
+  match storage_store(data.path(SAVE_FILE), shared.Api.save_version(), shared.Api.save(states)) {
+    .Stored => return true
+    .Newer => data.warn("The save or its backup has a newer version. Both stay as they are")
+    .TooLarge => data.fail("The save is too large")
+    .Failed => data.fail("Cannot write the save")
   }
+  false
 }

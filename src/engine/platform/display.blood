@@ -1,0 +1,54 @@
+namespace engine.platform
+
+@derive(Copy, Eq)
+pub struct Area {
+  pub position: shared.Int2 = shared.Int2 {}
+  pub size: shared.Int2 = shared.Int2 {}
+}
+
+@derive(Copy, Eq)
+pub struct Placement {
+  pub minimum: shared.Int2
+  pub size: shared.Int2
+  pub is_moved: bool
+  pub target: shared.Int2
+}
+
+@derive(Copy, Eq)
+pub struct DisplayChange {
+  pub same_display: bool = false
+  pub content_changed: bool = false
+}
+
+pub fn display_first_size(wanted: shared.Int2, scale: WindowScale, available: shared.Int2) -> shared.Int2 {
+  let size = wanted.to_vec2().scale(scale.display).divide(scale.density)
+  let fit = std.f32.min(available.x.to_f32() / size.x, available.y.to_f32() / size.y)
+  let fitted = size.scale(std.f32.min(1.0, fit)).round()
+  shared.Int2 { x: fitted.x.to_i32(), y: fitted.y.to_i32() }
+}
+
+priv fn smallest_length(minimum: i32, scale: WindowScale, available: i32) -> i32 {
+  let steps = scale.display.ceil()
+  std.num.min((minimum.to_f32() * steps / scale.density).ceil().to_i32(), available)
+}
+
+pub fn display_smallest_size(minimum: shared.Int2, scale: WindowScale, available: shared.Int2) -> shared.Int2 {
+  shared.Int2 { x: smallest_length(minimum.x, scale, available.x), y: smallest_length(minimum.y, scale, available.y) }
+}
+
+priv fn keep_inside(position: i32, size: i32, area_position: i32, area_size: i32) -> i32 {
+  std.num.max(std.num.min(position, area_position + area_size - size), area_position)
+}
+
+pub fn display_placement(minimum: shared.Int2, scale: WindowScale, window: Area, usable: Area, change: DisplayChange) -> Placement {
+  let smallest = display_smallest_size(minimum, scale, usable.size)
+  let size = shared.Int2 {
+    x: std.num.max(std.num.min(window.size.x, usable.size.x), smallest.x),
+    y: std.num.max(std.num.min(window.size.y, usable.size.y), smallest.y),
+  }
+  let target = shared.Int2 {
+    x: keep_inside(window.position.x, size.x, usable.position.x, usable.size.x),
+    y: keep_inside(window.position.y, size.y, usable.position.y, usable.size.y),
+  }
+  Placement { minimum: smallest, size, is_moved: change.same_display && change.content_changed && target != window.position, target }
+}

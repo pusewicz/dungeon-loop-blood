@@ -1,12 +1,18 @@
 namespace host
 
-const HIDDEN_SLEEP_MS: u32 = 50
-const WINDOW_STEPS: i32 = 3
+const HIDDEN_WAIT_MS: u32 = 10
+const WINDOW_STEPS: i32 = 4
+const FRAME_LIMIT_TIMEOUT_NS: u64 = 30_000_000_000
+const DISPLAY_LOG_DELAY_NS: u64 = 500_000_000
+const DISPLAY_OPTION_TIME_NS: u64 = 1_000_000_000
+const START_FAILURE: str = "The game cannot start. Install the newest system and graphics updates, and try again."
 
-pub fn stop_with(title: str, message: str) -> i32 needs { engine.platform.Platform, std.sys.Stdio } {
-  std.sys.Stdio.eprintln("$title: $message")
-  engine.platform.Platform.show_failure(title, message)
-  1
+@derive(Copy)
+priv struct DisplayLog {
+  scale: engine.platform.WindowScale = engine.platform.WindowScale {}
+  changed: u64 = 0
+  is_known: bool = false
+  is_written: bool = false
 }
 
 priv fn prompts_for(settings: shared.Settings, device: shared.Device) -> Vec<shared.Prompt> needs { engine.platform.Platform } {
@@ -22,53 +28,82 @@ priv fn prompts_for(settings: shared.Settings, device: shared.Device) -> Vec<sha
   prompts
 }
 
-priv fn log_display(app: App) needs { engine.platform.Platform, std.sys.Fs, std.sys.Stdio } {
-  let scale = engine.platform.Platform.scale()
+pub fn display_text(scale: engine.platform.WindowScale) -> str {
   let layout = shared.picture_layout(scale.pixels, shared.PICTURE_KIND)
-  app.data.log("display: window ${scale.size.x} x ${scale.size.y}, pixels ${scale.pixels.x} x ${scale.pixels.y}")
-  app.data.log("display: density ${scale.density}, display scale ${scale.display}, full screen ${scale.full_screen}")
-  app.data.log("display: canvas ${layout.canvas.x} x ${layout.canvas.y}, steps ${shared.canvas_scale(layout, scale.pixels)}")
+  "window ${scale.size.x}x${scale.size.y}, pixels ${scale.pixels.x}x${scale.pixels.y}, density ${scale.density}, display scale ${scale.display}, canvas ${layout.canvas.x}x${layout.canvas.y}, picture scale ${shared.canvas_scale(layout, scale.pixels)}, full screen ${scale.full_screen}"
 }
 
-pub fn run(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+priv fn display_update(mut app: App, mut state: DisplayLog, now: u64, quitting: bool) -> bool needs { engine.platform.Platform, std.sys.Fs, std.sys.Stdio } {
+  let quits = false
+  if app.options.display && now > DISPLAY_OPTION_TIME_NS {
+    for line in engine.platform.Platform.display_lines() {
+      app.data.log(line)
+    }
+    quits = true
+    state.is_written = false
+  }
+  let scale = engine.platform.Platform.scale()
+  let changed = !state.is_known || scale != state.scale
+  if !changed && state.is_written { return quits }
+  let text = display_text(scale)
+  if changed {
+    state = DisplayLog { scale, changed: now, is_known: true }
+    engine.platform.Platform.crash_fact("Display", text)
+  }
+  if quits || quitting || now - state.changed > DISPLAY_LOG_DELAY_NS {
+    app.data.log("Display: $text")
+    state.is_written = true
+  }
+  quits
+}
+
+priv fn play_window(options: Options, move data: UserData) -> bool needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio } {
   let window = engine.platform.WindowDesc {
     title: GAME_WINDOW_TITLE,
-    id: GAME_ID,
+    id: GAME_BUNDLE_ID,
+    version: GAME_VERSION,
     size: shared.Int2 { x: shared.CANVAS_SMALLEST.x * WINDOW_STEPS, y: shared.CANVAS_SMALLEST.y * WINDOW_STEPS },
     minimum: shared.CANVAS_SMALLEST,
-    hidden: options.display,
   }
-  if !engine.platform.Platform.open(window) { return stop_with(GAME_NAME, engine.platform.Platform.failure()) }
+  if !engine.platform.Platform.open(window) {
+    data.fail("Cannot create the window: ${engine.platform.Platform.failure()}")
+    return false
+  }
   defer engine.platform.Platform.close()
 
-  let data_folder = if options.data.is_empty() { engine.platform.Platform.user_folder(GAME_ID) } else { options.data.clone() }
-  let app = match app_start(options, data_folder, std.time.wall_ns().to_u64(), true) {
+  let wall = engine.platform.Platform.wall_ns()
+  let app = match app_start(options, move data, wall, .Window) {
     .Ready(app) => app
-    .Failed(message) => return stop_with(GAME_NAME, message)
+    .Failed(_) => {
+      let rest = UserData { wall_ns: wall }
+      log_drain(mut rest)
+      return false
+    }
   }
-  if options.display {
-    log_display(app)
-    app.finish()
-    return 0
+  let display = DisplayLog {}
+  let _ = display_update(mut app, mut display, 0, false)
+  if options.crash != .None {
+    let _ = crash(options.crash, options.crash_to_system)
   }
-
-  let shown = engine.platform.Platform.scale()
-  engine.platform.Platform.crash_fact("Display", "${shown.pixels.x} x ${shown.pixels.y}, density ${shown.density}, scale ${shown.display}")
-  if options.crash != .None { return crash(options.crash, options.crash_to_system) }
-  if app.settings.full_screen { engine.platform.Platform.set_full_screen(true) }
-  app.data.log("gpu: ${engine.renderer.Gpu.name()}, ${engine.renderer.Gpu.driver()}")
+  if app.settings.full_screen && !engine.platform.Platform.set_full_screen(true) { app.data.warn("Cannot change the full screen mode: ${engine.platform.Platform.failure()}") }
   let sound = !options.mute && engine.audio.Audio.open_output(app.audio)
-  if !sound && !options.mute { app.data.log("sound: no device") }
+  if !sound && !options.mute { app.data.warn("There is no sound device") }
+  if !engine.platform.Platform.show() {
+    app.data.fail("Cannot show the window: ${engine.platform.Platform.failure()}")
+    app.has_failed = true
+  }
 
   let controls = engine.platform.Controls {}
   controls.set_bindings(app.settings)
   let events: Vec<engine.platform.Event> = []
-  let previous = engine.platform.Platform.ticks_ns()
+  let started = engine.platform.Platform.ticks_ns()
+  let previous = started
   let presented: u64 = 0
-  let quit = false
+  let quit = app.has_failed
 
   while !quit {
     engine.platform.Platform.crash_pump()
+    log_drain(mut app.data)
     events.clear()
     engine.platform.Platform.poll(mut events)
     for event in events {
@@ -76,36 +111,62 @@ pub fn run(options: Options) -> i32 needs { engine.platform.Platform, engine.aud
     }
     let input = controls.take()
     let now = engine.platform.Platform.ticks_ns()
-    let slept = app.clock.slept(now)
-    let seconds = if slept { 0.0 } else { (now - previous).to_f64() / 1000000000.0 }
+    let seconds = (now - previous).to_f64() / 1000000000.0
     previous = now
-    if slept { input.interrupted = true }
-    if options.bot || app.replay.loaded { input.interrupted = false }
+    app.data.wall_ns = engine.platform.Platform.wall_ns()
+    if app.clock.slept(app.data.wall_ns) { input.interrupted = true }
     if input.full_screen_changed { app.settings.full_screen = input.full_screen }
 
     let scale = engine.platform.Platform.scale()
     let full_screen = app.settings.full_screen
     let bindings = (app.settings.keys, app.settings.buttons)
     app.update(input, prompts_for(app.settings, input.device), seconds, scale.pixels)
-    if app.settings.full_screen != full_screen { engine.platform.Platform.set_full_screen(app.settings.full_screen) }
+    if app.settings.full_screen != full_screen && !engine.platform.Platform.set_full_screen(app.settings.full_screen) {
+      app.data.warn("Cannot change the full screen mode: ${engine.platform.Platform.failure()}")
+    }
     if (app.settings.keys, app.settings.buttons) != bindings { controls.set_bindings(app.settings) }
     controls.capturing = if app.frame.capturing { .Some(app.frame.capture) } else { .None }
+    quit = input.quit || app.frame.quit || app.has_failed
 
-    let visible = engine.platform.Platform.is_visible()
-    if sound { engine.audio.Audio.set_output_active(app.audio, visible) }
-    if visible {
-      if !app.present() {
-        app.finish()
-        return stop_with(GAME_NAME, "The GPU cannot draw the picture.")
+    if sound { engine.audio.Audio.set_output_active(app.audio, !controls.is_away()) }
+    let shown = if engine.platform.Platform.is_visible() { app.present() } else { Presented.Skipped }
+    match shown {
+      .Shown => presented += 1
+      .Skipped => engine.platform.Platform.sleep_ms(HIDDEN_WAIT_MS)
+      .Failed => {
+        app.data.fail("The GPU cannot draw the picture")
+        app.has_failed = true
+        quit = true
       }
-      presented += 1
-    } else {
-      engine.platform.Platform.sleep_ms(HIDDEN_SLEEP_MS)
     }
-    quit = input.quit || app.is_finished() || (options.frames != 0 && presented >= options.frames)
+    if display_update(mut app, mut display, now - started, quit) { quit = true }
+    if options.frames != 0 && !quit {
+      if presented >= options.frames {
+        app.data.log("Presented $presented frames")
+        quit = true
+      } else if now - started > FRAME_LIMIT_TIMEOUT_NS {
+        app.data.fail("Presented only $presented of ${options.frames} frames. A locked or sleeping display presents none")
+        app.has_failed = true
+        quit = true
+      }
+    }
+    if app.replay.loaded && app.replay.end != .Running {
+      if !app.replay.report(mut app.data) { app.has_failed = true }
+      quit = true
+    }
   }
+  let succeeded = !app.has_failed
+  log_drain(mut app.data)
   app.finish()
-  if app.replay.different_at.is_some() { 2 } else { 0 }
+  succeeded
+}
+
+pub fn run(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio } {
+  let folder = if options.data.is_empty() { engine.platform.Platform.user_folder(GAME_ID) } else { options.data.clone() }
+  let data = data_start(folder, engine.platform.Platform.wall_ns())
+  if play_window(options, move data) { return 0 }
+  if options.frames == 0 { engine.platform.Platform.show_failure(GAME_NAME, START_FAILURE) }
+  1
 }
 
 priv fn crash(kind: Crash, to_system: bool) -> i32 needs { engine.platform.Platform } {
@@ -125,13 +186,12 @@ priv fn crash(kind: Crash, to_system: bool) -> i32 needs { engine.platform.Platf
   }
 }
 
-pub fn start(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn start(options: Options) -> i32 needs { engine.platform.Platform, engine.audio.Audio, engine.renderer.Gpu, shared.Api, std.sys.Fs, std.sys.Stdio } {
   if options.record.is_empty() { return run(options) }
-  match app_start(options, options.data, 1, false) {
+  let wall = engine.platform.Platform.wall_ns()
+  let data = UserData { directory: options.data.clone(), log_size: LOG_SIZE_LIMIT, wall_ns: wall }
+  match app_start(options, move data, wall, .Record) {
     .Ready(app) => if record(move app) { 0 } else { 1 }
-    .Failed(message) => {
-      std.sys.Stdio.eprintln(message)
-      1
-    }
+    .Failed(_) => 1
   }
 }

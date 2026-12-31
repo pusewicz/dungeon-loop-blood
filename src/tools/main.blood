@@ -19,7 +19,7 @@ priv fn say(text: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | speed | save-sample <file> | save-check <folder>")
+  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | speed | save-sample <file> | save-check <folder> | compare <expected> <actual> <difference>")
   2
 }
 
@@ -123,6 +123,66 @@ priv fn save_sample(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
   0
 }
 
+const PICTURE_TOLERANCE: i32 = 2
+
+pub struct Compared {
+  pub different: u64 = 0
+  pub is_same_size: bool = true
+  pub picture: shared.Image = shared.Image {}
+}
+
+priv fn is_near(a: u8, b: u8) -> bool {
+  let difference = a.to_i32() - b.to_i32()
+  difference <= PICTURE_TOLERANCE && difference >= 0 - PICTURE_TOLERANCE
+}
+
+pub fn pictures_compare(expected: shared.Image, actual: shared.Image) -> Compared {
+  if expected.size != actual.size { return Compared { is_same_size: false } }
+  let result = Compared { picture: actual.clone() }
+  let at: u64 = 0
+  while at + 3 < actual.pixels.len() {
+    let near = is_near(actual.pixels[at], expected.pixels[at]) && is_near(actual.pixels[at + 1], expected.pixels[at + 1]) && is_near(actual.pixels[at + 2], expected.pixels[at + 2]) && is_near(actual.pixels[at + 3], expected.pixels[at + 3])
+    if near {
+      result.picture.pixels[at] = actual.pixels[at] / 4
+      result.picture.pixels[at + 1] = actual.pixels[at + 1] / 4
+      result.picture.pixels[at + 2] = actual.pixels[at + 2] / 4
+    } else {
+      result.picture.pixels[at] = 255
+      result.picture.pixels[at + 1] = 0
+      result.picture.pixels[at + 2] = 255
+      result.different += 1
+    }
+    result.picture.pixels[at + 3] = 255
+    at += 4
+  }
+  result
+}
+
+priv fn picture_read(path: str) -> Option<shared.Image> needs { std.sys.Fs } {
+  let bytes = std.sys.Fs.read(path) ?? return .None
+  engine.codec.png_decode(bytes)
+}
+
+priv fn compare(expected_path: str, actual_path: str, difference_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+  let expected = picture_read(expected_path) ?? {
+    say("Cannot read $expected_path")
+    return 1
+  }
+  let actual = picture_read(actual_path) ?? {
+    say("Cannot read $actual_path")
+    return 1
+  }
+  let compared = pictures_compare(expected, actual)
+  if !compared.is_same_size {
+    say("The size is ${actual.size.x}x${actual.size.y}, not ${expected.size.x}x${expected.size.y}")
+    return 1
+  }
+  if compared.different == 0 { return 0 }
+  say("${compared.different} of ${actual.pixels.len() / 4} pixels are different")
+  if !(try std.sys.Fs.write(difference_path, engine.codec.png_encode(compared.picture))).is_ok() { say("Cannot write $difference_path") }
+  1
+}
+
 pub fn save_check(folder: str) -> Vec<str> needs { std.sys.Fs } {
   let problems: Vec<str> = []
   for version in 1..module.SAVE_VERSION + 1 {
@@ -158,6 +218,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     return playtest(count ?? return usage())
   }
   if command == "save-sample" { return save_sample(arguments[1]) }
+  if command == "compare" {
+    if arguments.len() != 4 { return usage() }
+    return compare(arguments[1], arguments[2], arguments[3])
+  }
   if command == "save-check" {
     let problems = save_check(arguments[1])
     for problem in problems {

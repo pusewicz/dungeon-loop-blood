@@ -3,13 +3,18 @@ namespace host
 priv layer TestWindow: engine.platform.Platform needs { std.sys.Fs } {
   fn open(desc: engine.platform.WindowDesc) -> bool { true }
   fn close() {}
+  fn show() -> bool { true }
+  fn log_start() {}
+  fn log_take(mut lines: Vec<engine.platform.LogLine>) {}
+  fn display_lines() -> Vec<str> { [] }
+  fn wall_ns() -> u64 { 0 }
   fn poll(mut events: Vec<engine.platform.Event>) { events.push(engine.platform.Event { kind: .Quit }) }
   fn scale() -> engine.platform.WindowScale {
     let size = shared.Int2 { x: 960, y: 540 }
     engine.platform.WindowScale { size, pixels: size }
   }
   fn is_visible() -> bool { true }
-  fn set_full_screen(full_screen: bool) {}
+  fn set_full_screen(full_screen: bool) -> bool { true }
   fn key_name(code: i32) -> shared.Prompt { shared.Prompt { name: engine.platform.standard_key_name(code) } }
   fn button_name(code: i32) -> shared.Prompt { shared.Prompt { name: engine.platform.standard_button_name(code) } }
   fn ticks_ns() -> u64 { 0 }
@@ -33,7 +38,8 @@ priv layer TestWindow: engine.platform.Platform needs { std.sys.Fs } {
 }
 
 priv fn started(options: Options, data: str) -> App needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
-  match app_start(options, data, 1, false) {
+  let folder = data_start(data, 1)
+  match app_start(options, move folder, 1, .Hidden) {
     .Ready(app) => app
     .Failed(message) => {
       assert message == ""
@@ -103,7 +109,7 @@ priv layer NoGpu: engine.renderer.Gpu {
 
 test "a missing GPU stops the start with a message" {
   provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, NoGpu } {
-    let message = match app_start(Options { seed: 7 }, "", 1, false) {
+    let message = match app_start(Options { seed: 7 }, UserData {}, 1, .Hidden) {
       .Ready(_) => ""
       .Failed(message) => message
     }
@@ -136,9 +142,8 @@ test "a session of the player is written and plays again" {
 
     let again = started(Options { replay: path }, "")
     play(mut again, 400)
-    assert again.is_finished()
-    assert again.replay.checked == 3
-    assert again.replay.different_at.is_none()
+    assert again.replay.end == .Complete
+    assert again.replay.checks == 3
     assert shared.Api.status(again.states).hash == hash
     again.destroy()
   }
@@ -149,7 +154,7 @@ test "the open menu stops the rules" {
     let app = started(Options { seed: 7, paused: true }, "")
     play(mut app, 60)
     assert app.frame.paused
-    assert shared.Api.status(app.states).tick <= 1
+    assert shared.Api.status(app.states).tick == 0
     app.destroy()
   }
 }
@@ -164,7 +169,7 @@ test "a record writes a picture, the sound and the state" {
     let state = std.sys.Fs.read_text("out/state.txt")?
     assert state.starts_with("seed 7\ntick 61\n")
     let sound = std.sys.Fs.read("out/sound.wav")?
-    assert sound.len() == 44 + 61 * RECORD_AUDIO_FRAMES * 4
+    assert sound.len() == 44 + 61 * RECORD_AUDIO_FRAMES * 8
   }
 }
 
@@ -179,7 +184,7 @@ test "a video has one picture for each frame" {
 }
 
 test "the window loop ends at a quit event" {
-  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, std.sys.Clock.Fixed, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
+  provide { std.sys.MemFs, std.sys.Stdio.Null, TestWindow, module.Direct, engine.audio.Audio.Silent, engine.renderer.Gpu.Null } {
     assert run(Options { seed: 7 }) == 0
     assert std.sys.Fs.exists("player/log.txt")?
   }

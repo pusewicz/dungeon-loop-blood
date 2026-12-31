@@ -1,6 +1,7 @@
 namespace engine.codec
 
 const FORMAT_PCM: u16 = 1
+const FORMAT_FLOAT: u16 = 3
 
 @derive(Copy)
 priv struct WavFormat {
@@ -93,6 +94,28 @@ pub fn wav_encode(frames: [f32]) -> Vec<u8> {
   for sample in frames {
     let scaled = (shared.clamp_f32(sample, -1.0, 1.0) * 32767.0).round()
     data.push_u16_le(scaled.to_i16().to_u16())
+  }
+  data
+}
+
+pub fn wav_encode_float(frames: [f32]) -> Vec<u8> {
+  let size = (frames.len() * 4).to_u32()
+  let data: Vec<u8> = Vec.with_capacity(frames.len() * 4 + 44)
+  data.push_u32_le(0x46464952)
+  data.push_u32_le(36 + size)
+  data.push_u32_le(0x45564157)
+  data.push_u32_le(0x20746d66)
+  data.push_u32_le(16)
+  data.push_u16_le(FORMAT_FLOAT)
+  data.push_u16_le(2)
+  data.push_u32_le(shared.SAMPLE_RATE)
+  data.push_u32_le(shared.SAMPLE_RATE * 8)
+  data.push_u16_le(8)
+  data.push_u16_le(32)
+  data.push_u32_le(0x61746164)
+  data.push_u32_le(size)
+  for sample in frames {
+    data.push_u32_le(sample.to_bits())
   }
   data
 }

@@ -4,14 +4,31 @@ const TEXT_SIZE: u64 = 1024
 const EVENT_LIMIT: u64 = 256
 
 extern service Shim {
-  fn open(title: [u8], id: [u8], width: i32, height: i32, minimum_width: i32, minimum_height: i32, hidden: i32) -> i32 = "gt_open"
+  fn open(title: [u8], id: [u8], version: [u8], width: i32, height: i32) -> i32 = "gt_open"
   fn close() = "gt_close"
+  fn show() -> i32 = "gt_show"
+  fn log_start() = "gt_log_start"
+  fn log(level: i32, text: [u8]) = "gt_log"
+  fn log_take(mut level: i32, mut target: [u8]) -> u64 = "gt_log_take"
+  fn usable_area(mut x: i32, mut y: i32, mut width: i32, mut height: i32) -> i32 = "gt_usable_area"
+  fn position(mut x: i32, mut y: i32) = "gt_position"
+  fn is_fixed() -> i32 = "gt_is_fixed"
+  fn display_change(content: f32) -> i32 = "gt_display_change"
+  fn set_minimum(width: i32, height: i32) -> i32 = "gt_set_minimum"
+  fn set_size(width: i32, height: i32) -> i32 = "gt_set_size"
+  fn set_position(x: i32, y: i32) -> i32 = "gt_set_position"
+  fn center() -> i32 = "gt_center"
+  fn display_report(index: i32, mut target: [u8]) -> u64 = "gt_display_report"
+  fn dpi_awareness(mut target: [u8]) -> u64 = "gt_dpi_awareness"
+  fn stick(mut x: f32, mut y: f32) -> i32 = "gt_stick"
+  fn position_name(code: i32, mut target: [u8]) -> u64 = "gt_position_name"
+  fn wall_ns() -> u64 = "gt_wall_ns"
   fn next_event(mut code: i32, mut x: f32, mut y: f32) -> i32 = "gt_next_event"
   fn scale(mut width: i32, mut height: i32, mut pixel_width: i32, mut pixel_height: i32, mut density: f32, mut display: f32, mut full_screen: i32) = "gt_scale"
   fn is_visible() -> i32 = "gt_is_visible"
-  fn set_full_screen(full_screen: i32) = "gt_set_full_screen"
+  fn set_full_screen(full_screen: i32) -> i32 = "gt_set_full_screen"
   fn key_name(code: i32, mut target: [u8]) -> u64 = "gt_key_name"
-  fn button_name(code: i32, mut target: [u8]) -> u64 = "gt_button_name"
+  fn button_name(kind: i32, code: i32, mut target: [u8]) -> u64 = "gt_button_name"
   fn ticks_ns() -> u64 = "gt_ticks_ns"
   fn sleep_ms(duration: u32) = "gt_sleep_ms"
   fn user_folder(id: [u8], mut target: [u8]) -> u64 = "gt_user_folder"
@@ -44,6 +61,8 @@ pub fn event_kind(number: i32) -> Option<engine.platform.EventKind> {
     11 => .Some(.Restored)
     12 => .Some(.FullScreenEntered)
     13 => .Some(.FullScreenLeft)
+    14 => .Some(.DisplayChanged)
+    15 => .Some(.Maximized)
     _ => .None
   }
 }
@@ -53,56 +72,133 @@ priv fn text_of(buffer: Vec<u8>, length: u64) -> str {
   text ?? ""
 }
 
-priv fn prompt_of(name: str, standard: str) -> shared.Prompt {
-  if name.is_empty() { return shared.Prompt { name: standard.clone(), position_name: standard.clone() } }
-  shared.Prompt { name: name.clone(), position_name: standard.clone() }
+pub const GAMEPAD_CONNECTED: i32 = -1
+
+priv fn window_scale() -> engine.platform.WindowScale needs { Shim } {
+  let size = shared.Int2 {}
+  let pixels = shared.Int2 {}
+  let density: f32 = 1.0
+  let display: f32 = 1.0
+  let full_screen: i32 = 0
+  Shim.scale(mut size.x, mut size.y, mut pixels.x, mut pixels.y, mut density, mut display, mut full_screen)
+  engine.platform.WindowScale { size, pixels, density, display, full_screen: full_screen != 0 }
+}
+
+priv fn usable_area() -> Option<engine.platform.Area> needs { Shim } {
+  let area = engine.platform.Area {}
+  if Shim.usable_area(mut area.position.x, mut area.position.y, mut area.size.x, mut area.size.y) == 0 { return .None }
+  .Some(area)
+}
+
+priv fn display_start(wanted: shared.Int2, minimum: shared.Int2) -> bool needs { Shim } {
+  let .Some(usable) = usable_area() else { return false }
+  let scale = window_scale()
+  if scale.density <= 0.0 { return false }
+  let size = engine.platform.display_first_size(wanted, scale, usable.size)
+  let smallest = engine.platform.display_smallest_size(minimum, scale, usable.size)
+  let _ = Shim.display_change(scale.display / scale.density)
+  if Shim.set_minimum(smallest.x, smallest.y) == 0 || Shim.set_size(size.x, size.y) == 0 { return false }
+  let _ = Shim.center()
+  true
+}
+
+priv fn display_follow(minimum: shared.Int2) needs { Shim } {
+  let scale = window_scale()
+  let .Some(usable) = usable_area() else { return }
+  if scale.density <= 0.0 || Shim.is_fixed() != 0 { return }
+  let window = engine.platform.Area { size: scale.size }
+  Shim.position(mut window.position.x, mut window.position.y)
+  let bits = Shim.display_change(scale.display / scale.density)
+  let change = engine.platform.DisplayChange { same_display: bits & 1 != 0, content_changed: bits & 2 != 0 }
+  let placement = engine.platform.display_placement(minimum, scale, window, usable, change)
+  let _ = Shim.set_minimum(placement.minimum.x, placement.minimum.y)
+  if placement.size != window.size {
+    let _ = Shim.set_size(placement.size.x, placement.size.y)
+  }
+  if placement.is_moved {
+    let _ = Shim.set_position(placement.target.x, placement.target.y)
+  }
+}
+
+pub fn button_text(kind: i32, button: i32) -> str needs { Shim } {
+  let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+  let length = Shim.button_name(kind, button, mut buffer)
+  text_of(buffer, length)
 }
 
 pub layer Live: engine.platform.Platform needs { Shim } {
   fn open(desc: engine.platform.WindowDesc) -> bool {
-    let hidden: i32 = if desc.hidden { 1 } else { 0 }
-    Shim.open(std.bytes.of_str(desc.title), std.bytes.of_str(desc.id), desc.size.x, desc.size.y, desc.minimum.x, desc.minimum.y, hidden) != 0
+    if Shim.open(std.bytes.of_str(desc.title), std.bytes.of_str(desc.id), std.bytes.of_str(desc.version), desc.size.x, desc.size.y) == 0 { return false }
+    display_start(desc.size, desc.minimum)
   }
 
   fn close() { Shim.close() }
+
+  fn show() -> bool { Shim.show() != 0 }
+
+  fn log_start() { Shim.log_start() }
+
+  fn log_take(mut lines: Vec<engine.platform.LogLine>) {
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let level: i32 = 0
+    loop {
+      let length = Shim.log_take(mut level, mut buffer)
+      if length == 0 { break }
+      lines.push(engine.platform.LogLine { level, text: text_of(buffer, length) })
+    }
+  }
+
+  fn display_lines() -> Vec<str> {
+    let lines: Vec<str> = []
+    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
+    let length = Shim.dpi_awareness(mut buffer)
+    if length > 0 { lines.push("DPI awareness: ${text_of(buffer, length)}") }
+    let index: i32 = 0
+    loop {
+      length = Shim.display_report(index, mut buffer)
+      if length == 0 { break }
+      lines.push(text_of(buffer, length))
+      index += 1
+    }
+    lines
+  }
+
+  fn wall_ns() -> u64 { Shim.wall_ns() }
 
   fn poll(mut events: Vec<engine.platform.Event>) {
     let code: i32 = 0
     let x: f32 = 0.0
     let y: f32 = 0.0
+    let display_changed = false
     while events.len() < EVENT_LIMIT {
       let kind = event_kind(Shim.next_event(mut code, mut x, mut y)) ?? break
+      display_changed = display_changed || kind == .DisplayChanged || kind == .Restored || kind == .FullScreenLeft
       events.push(engine.platform.Event { kind, code, x, y })
     }
+    if display_changed { display_follow(shared.CANVAS_SMALLEST) }
+    if Shim.stick(mut x, mut y) != 0 { events.push(engine.platform.Event { kind: .Stick, x, y }) }
   }
 
-  fn scale() -> engine.platform.WindowScale {
-    let size = shared.Int2 {}
-    let pixels = shared.Int2 {}
-    let density: f32 = 1.0
-    let display: f32 = 1.0
-    let full_screen: i32 = 0
-    Shim.scale(mut size.x, mut size.y, mut pixels.x, mut pixels.y, mut density, mut display, mut full_screen)
-    engine.platform.WindowScale { size, pixels, density, display, full_screen: full_screen != 0 }
-  }
+  fn scale() -> engine.platform.WindowScale { window_scale() }
 
   fn is_visible() -> bool { Shim.is_visible() != 0 }
 
-  fn set_full_screen(full_screen: bool) {
+  fn set_full_screen(full_screen: bool) -> bool {
     let value: i32 = if full_screen { 1 } else { 0 }
-    Shim.set_full_screen(value)
+    Shim.set_full_screen(value) != 0
   }
 
   fn key_name(code: i32) -> shared.Prompt {
     let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
     let length = Shim.key_name(code, mut buffer)
-    prompt_of(text_of(buffer, length), engine.platform.standard_key_name(code))
+    let name = text_of(buffer, length)
+    length = Shim.position_name(code, mut buffer)
+    shared.prompt_make(name, text_of(buffer, length))
   }
 
   fn button_name(code: i32) -> shared.Prompt {
-    let buffer: Vec<u8> = Vec.filled(TEXT_SIZE, 0u8)
-    let length = Shim.button_name(code - engine.platform.BUTTON_OFFSET, mut buffer)
-    prompt_of(text_of(buffer, length), engine.platform.standard_button_name(code))
+    let name = button_text(GAMEPAD_CONNECTED, code - engine.platform.BUTTON_OFFSET)
+    shared.prompt_make(name, name)
   }
 
   fn ticks_ns() -> u64 { Shim.ticks_ns() }
@@ -159,6 +255,7 @@ extern service AudioShim {
   fn set_output_active(audio: u64, active: i32) = "ga_set_output_active"
   fn clear_sounds(audio: u64) = "ga_clear_sounds"
   fn add_sound(audio: u64, file: [u8]) -> i32 = "ga_add_sound"
+  fn check_sound(file: [u8]) -> i32 = "ga_check_sound"
   fn update_begin(audio: u64) = "ga_update_begin"
   fn play(audio: u64, sound: i32, group: i32, gain: f32, pan: f32, pitch: f32) = "ga_play"
   fn loop_sound(audio: u64, id: u64, sound: i32, group: i32, gain: f32, pan: f32, pitch: f32) = "ga_loop"
@@ -183,6 +280,9 @@ pub layer AudioLive: engine.audio.Audio needs { AudioShim } {
   fn set_output_active(audio: u64, active: bool) { AudioShim.set_output_active(audio, flag(active)) }
 
   fn set_sounds(audio: u64, files: Vec<Vec<u8>>) -> bool {
+    for file in files {
+      if AudioShim.check_sound(file) == 0 { return false }
+    }
     AudioShim.clear_sounds(audio)
     for file in files {
       if AudioShim.add_sound(audio, file) == 0 {

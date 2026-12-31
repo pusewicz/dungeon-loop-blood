@@ -7,6 +7,7 @@ test "vector length and normalize" {
 }
 
 test "vector round goes to the nearest whole number" {
-  assert vec2(1.5, -1.5).round() == vec2(2.0, -1.0)
+  assert vec2(1.5, -1.5).round() == vec2(2.0, -2.0)
+  assert vec2(0.4, -0.4).round() == vec2(0.0, 0.0)
   assert vec2(1.4, 2.6).floor() == vec2(1.0, 2.0)
 }

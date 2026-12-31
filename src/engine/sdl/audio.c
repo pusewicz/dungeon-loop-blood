@@ -214,6 +214,16 @@ void ga_clear_sounds(uint64_t handle) {
   unlock(audio);
 }
 
+int32_t ga_check_sound(const uint8_t *file, size_t size) {
+  ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, SAMPLE_RATE);
+  ma_decoder decoder;
+  if (ma_decoder_init_memory(file, size, &config, &decoder) != MA_SUCCESS) return 0;
+  ma_uint64 count = 0;
+  ma_result result = ma_decoder_get_length_in_pcm_frames(&decoder, &count);
+  ma_decoder_uninit(&decoder);
+  return result == MA_SUCCESS && count > 0;
+}
+
 int32_t ga_add_sound(uint64_t handle, const uint8_t *file, size_t size) {
   Audio *audio = (Audio *)(uintptr_t)handle;
   if (audio->clip_count >= MAX_CLIPS) return 0;

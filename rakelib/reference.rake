@@ -22,19 +22,28 @@ def reference_results
     abort output unless status.success?
     results["#{name} state"] = File.read("#{directory}/state.txt")[/^state (\h+)/, 1]
     results["#{name} sound"] = Digest::SHA256.file("#{directory}/sound.wav").hexdigest
-    results["#{name} picture"] = Digest::SHA256.file("#{directory}/picture.png").hexdigest
   end
   results
 end
 
-def check_references(results, expected)
+def different_pictures
+  REFERENCE_SCENES.keys.filter_map do |name|
+    directory = "#{REFERENCE_WORK_DIR}/#{name}"
+    output, status = Open3.capture2e(TOOLS_BINARY, "compare", "#{REFERENCE_DIR}/#{name}.png", "#{directory}/picture.png",
+                                     "#{directory}/difference.png")
+    "#{name} picture: #{output.strip}. See #{directory}" unless status.success?
+  end
+end
+
+def check_references(results, expected, pictures)
   names = (expected.keys | results.keys).reject { |name| expected[name] == results[name] }
   differences = names.map { |name| "#{name}: #{results[name] || "missing"}, not #{expected[name] || "in the references"}" }
+  differences += different_pictures if pictures
   if differences.any?
     abort "Different from the references:\n  #{differences.join("\n  ")}\n" \
           "Compare #{REFERENCE_WORK_DIR} with #{REFERENCE_DIR}. If this is intended, run `rake reference:update`"
   end
-  puts "#{results.size} results are equal to the references"
+  puts "#{results.size + (pictures ? REFERENCE_SCENES.size : 0)} results are equal to the references"
 end
 
 def expected_references
@@ -44,13 +53,12 @@ end
 namespace :reference do
   desc "Compare pictures, sound and states of the bot with #{REFERENCE_DIR}"
   task check: %w[build:tools build:release] do
-    check_references reference_results, expected_references
+    check_references reference_results, expected_references, true
   end
 
   desc "Compare only sound and states: pictures are different on another graphics card or driver"
   task results: %w[build:tools build:release] do
-    pictures = ->(name, _) { name.end_with?(" picture") }
-    check_references reference_results.reject(&pictures), expected_references.reject(&pictures)
+    check_references reference_results, expected_references, false
   end
 
   desc "Replace the references with the results of this version, after you looked at them"
