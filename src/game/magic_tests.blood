@@ -137,6 +137,6 @@ test "a streak grows with kills and ends with a wound" {
   state.strike_enemy(0, false)
   state.strike_enemy(1, false)
   assert state.streak == 2
-  state.wound_player(2, shared.vec2(5.0, 4.0))
+  state.wound_player(2, shared.vec2(5.0, 4.0), 1)
   assert state.streak == 0
 }

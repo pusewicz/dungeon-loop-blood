@@ -65,7 +65,7 @@ priv fn chosen_offer(state: State, taste: Taste) -> Option<shared.Int2> {
   let is_full = state.player.stats.health == state.player.full_health
   let takes_charms = taste == .Charms || taste == .Daring
   let is_weak = state.player.stats.health * 2 < state.player.full_health
-  let offers = [offer for offer in state.rooms[state.room].offers if offer.gift != .Skull && (offer.gift != .Potion || !is_full)]
+  let offers = [offer for offer in state.rooms[state.room].offers if offer.gift != .Skull && !(offer.gift is .Stranger(_)) && (offer.gift != .Potion || !is_full)]
   if offers.is_empty() {
     let is_strong = state.player.stats.health * 4 >= state.player.full_health * 3
     if taste != .Daring || !is_strong { return .None }
@@ -95,9 +95,49 @@ priv fn way_out(state: State) -> shared.Action {
   .Up
 }
 
-pub fn bot_direction(state: State) -> shared.Action { tasted_direction(state, .Daring) }
+priv fn wanted_choice(state: State, taste: Taste, encounter: Encounter) -> Choice {
+  let health = state.player.stats.health
+  let full = state.player.full_health
+  match encounter {
+    .Camp => if health * 10 < full * 7 { .Rest } else { .Train }
+    .Altar => if health * 10 >= full * 7 && taste != .Heart { .Bleed } else { .Leave }
+    .Gambler => if health * 10 >= full * 6 && (taste == .Daring || taste == .Mixed) { .Stake } else { .Leave }
+    .Smith => match taste {
+      .Shield => .ForgeShield
+      .Sword | .Charms | .Daring => .ForgeSword
+      .Mixed | .Boots | .Heart => .Leave
+    }
+    .Victory => .GoHome
+  }
+}
 
-priv fn tasted_direction(state: State, taste: Taste) -> shared.Action {
+priv fn dialog_action(state: State, taste: Taste, dialog: Dialog) -> shared.Action {
+  let wanted = wanted_choice(state, taste, dialog.encounter)
+  let choices = dialog.encounter.choices()
+  if !state.can_choose(wanted) { wanted = choices[choices.len() - 1] }
+  for index in 0..choices.len() {
+    if choices[index] != wanted { continue }
+    return if index > dialog.chosen { .Down } else if index < dialog.chosen { .Up } else { .Primary }
+  }
+  .Primary
+}
+
+priv fn safe_step(state: State) -> Option<shared.Action> {
+  let cell = state.player.cell
+  if !state.is_threatened(cell) { return .None }
+  for action in DIRECTIONS {
+    let next = add_cells(cell, action_offset(action))
+    let room = state.rooms[state.room]
+    if room.level.is_inside(next) && room.object(next) == .Nothing && !state.is_threatened(next) { return .Some(action) }
+  }
+  .None
+}
+
+pub fn bot_direction(state: State) -> shared.Action { tasted_direction(state, .Daring, true) }
+
+priv fn tasted_direction(state: State, taste: Taste, is_careful: bool) -> shared.Action {
+  if state.dialog is .Some(dialog) { return dialog_action(state, taste, dialog) }
+  if is_careful && safe_step(state) is .Some(action) { return action }
   let cell = state.player.cell
   if nearest_enemy(state) is .Some(path) {
     let is_near = path.length <= FIRE_CELLS || state.spell != .Fire
@@ -117,6 +157,7 @@ pub fn bot_input(state: State) -> shared.Input {
 }
 
 const LONGEST_RUN: u32 = 40
+const LONGEST_TICKS: u64 = 216000
 
 @derive(Copy, Eq)
 pub struct Run {
@@ -125,15 +166,18 @@ pub struct Run {
   pub ticks: u64
   pub kills: u32
   pub gifts: u32
+  pub won: bool
+  pub seals: u32
+  pub is_stuck: bool
 }
 
-pub fn run_to_death(seed: u64, taste: Taste, kills: u32) -> Run {
+pub fn run_to_death(seed: u64, taste: Taste, kills: u32, is_careful: bool) -> Run {
   let state = State.new(seed)
   state.save.kills = kills
   state.step(shared.Input { pressed: shared.Action.Primary.bit() })
-  while !state.is_over() && state.loop_number() < LONGEST_RUN {
+  while !state.is_over() && state.loop_number() < LONGEST_RUN && state.tick < LONGEST_TICKS {
     let is_waiting = !state.motions.is_empty() || state.pause > 0
-    state.step(if is_waiting { shared.Input {} } else { shared.Input { pressed: tasted_direction(state, taste).bit() } })
+    state.step(if is_waiting { shared.Input {} } else { shared.Input { pressed: tasted_direction(state, taste, is_careful).bit() } })
   }
-  Run { loops: state.loop_number(), rooms: state.swaps, ticks: state.tick, kills: state.counts.kills, gifts: state.counts.gifts }
+  Run { loops: state.loop_number(), rooms: state.swaps, ticks: state.tick, kills: state.counts.kills, gifts: state.counts.gifts, won: state.has_won, seals: state.seals, is_stuck: state.tick >= LONGEST_TICKS }
 }

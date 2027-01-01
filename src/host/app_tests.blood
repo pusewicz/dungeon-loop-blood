@@ -81,7 +81,7 @@ test "the same seed gives the same state and picture" {
     assert shared.Api.status(first.states).hash != shared.Api.status(other.states).hash
     assert !first_data.is_empty()
     assert first_data == second_data
-    assert first.frame.picture.layout.canvas == shared.CANVAS_SMALLEST
+    assert first.frame.picture.layout.canvas == shared.picture_layout(shared.Int2 { x: 1280, y: 720 }, shared.PICTURE_KIND).canvas
     first.destroy()
     second.destroy()
     other.destroy()
@@ -298,10 +298,10 @@ test "the save survives a restart with another seed" {
 }
 
 test "a tap acts, opens the menu on its button, and does nothing for the rules in the menu" {
-  let frame = shared.Frame { menu_button: shared.Zone { corner: shared.vec2(100.0, 10.0), size: shared.vec2(20.0, 20.0) } }
+  let frame = shared.Frame { buttons: [shared.Button { zone: shared.Zone { corner: shared.vec2(100.0, 10.0), size: shared.vec2(20.0, 20.0) }, action: .Menu }] }
   assert tap_action(frame, shared.vec2(50.0, 50.0)) == shared.Action.Primary.bit()
   assert tap_action(frame, shared.vec2(110.0, 20.0)) == shared.Action.Menu.bit()
   frame.paused = true
-  frame.menu_button = shared.Zone {}
+  frame.buttons.clear()
   assert tap_action(frame, shared.vec2(110.0, 20.0)) == 0
 }

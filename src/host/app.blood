@@ -236,8 +236,10 @@ priv fn App.layout(app: App, output: shared.Int2) -> shared.PictureLayout {
 }
 
 pub fn tap_action(frame: shared.Frame, tap: shared.Vec2) -> u32 {
-  if frame.menu_button.contains(tap) { return shared.Action.Menu.bit() }
-  if frame.paused { 0 } else { shared.Action.Primary.bit() }
+  for button in frame.buttons {
+    if button.zone.contains(tap) { return button.action.bit() }
+  }
+  if frame.paused || frame.is_asking { 0 } else { shared.Action.Primary.bit() }
 }
 
 pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {

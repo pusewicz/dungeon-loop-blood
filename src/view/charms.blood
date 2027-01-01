@@ -51,7 +51,7 @@ pub fn charm_effect(relic: game.Relic, language: shared.Language) -> str {
       .Ward => "first hit in each hall does nothing"
       .Cleave => "blows hit all foes beside you"
       .Charge => "double damage to unhurt foes"
-      .Ambush => "unhurt foes never strike first"
+      .Ambush => "you parry each unhurt foe"
       .Pride => "clear a hall unhurt: attack +${game.PRIDE_ATTACK}"
     }
     .German => match relic {
@@ -61,7 +61,7 @@ pub fn charm_effect(relic: game.Relic, language: shared.Language) -> str {
       .Ward => "erster Treffer je Halle ist egal"
       .Cleave => "trifft alle Feinde neben dir"
       .Charge => "doppelt gegen heile Feinde"
-      .Ambush => "heile Feinde sind nie zuerst dran"
+      .Ambush => "heile Feinde treffen dich nie"
       .Pride => "Halle ohne Treffer: Angriff +${game.PRIDE_ATTACK}"
     }
   }
@@ -151,7 +151,12 @@ pub fn draw_captions(rules: game.State, prompt: shared.Prompt, language: shared.
   let lines = captions(rules, prompt, language)
   let top = places.scene_end.y - lines.len().to_f32() * CAPTION_HEIGHT
   let width = places.scene_end.x - places.scene_start.x
-  if !lines.is_empty() { draw_box(mut frame, shared.vec2(places.scene_start.x, top - 1.0), shared.vec2(width, places.scene_end.y - top + 1.0), shared.Color { a: 0.85, ..DARK }) }
+  let widest: f32 = 0.0
+  for line in lines {
+    widest = std.f32.max(widest, small_width(line))
+  }
+  widest = std.f32.min(widest + 8.0, width)
+  if !lines.is_empty() { draw_box(mut frame, shared.vec2((places.scene_start.x + (width - widest) / 2.0).floor(), top - 1.0), shared.vec2(widest, places.scene_end.y - top + 1.0), shared.Color { a: 0.7, ..DARK }) }
   for line in lines {
     draw_small_centered(mut frame, line, shared.vec2((places.scene_start.x + width / 2.0).floor(), top + 1.0), LIGHT)
     top += CAPTION_HEIGHT

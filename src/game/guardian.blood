@@ -1,0 +1,219 @@
+namespace game
+
+pub const SEALS: u32 = 3
+pub const GUARDIAN_ROOM: u64 = 4
+const GUARDIAN_REST: u32 = 3
+const ORC_REST: u32 = 3
+const ANGRY_REST: u32 = 2
+const SUMMONED: u64 = 2
+pub const HEAVY_TIMES: i32 = 3
+const GUARDIANS: [Kind; 4] = [.Ogre, .Broodmother, .Warlock, .LichKing]
+
+const AROUND: [shared.Int2; 8] = [
+  shared.Int2 { x: -1, y: -1 },
+  shared.Int2 { x: 0, y: -1 },
+  shared.Int2 { x: 1, y: -1 },
+  shared.Int2 { x: -1, y: 0 },
+  shared.Int2 { x: 1, y: 0 },
+  shared.Int2 { x: -1, y: 1 },
+  shared.Int2 { x: 0, y: 1 },
+  shared.Int2 { x: 1, y: 1 },
+]
+
+const CROSSED: [shared.Int2; 5] = [
+  shared.Int2 { x: 0, y: 0 },
+  shared.Int2 { x: -1, y: -1 },
+  shared.Int2 { x: 1, y: -1 },
+  shared.Int2 { x: -1, y: 1 },
+  shared.Int2 { x: 1, y: 1 },
+]
+
+@derive(Copy, Eq)
+pub enum Plan {
+  Nothing
+  Club(shared.Int2)
+  Smash
+  Rush(shared.Int2)
+  Blast(shared.Int2)
+}
+
+pub fn Kind.is_guardian(kind: Kind) -> bool {
+  match kind {
+    .Ogre | .Broodmother | .Warlock | .LichKing => true
+    .Knight | .Bandit | .Bat | .Ghost | .Orc | .Spider | .Slime | .Slimelet | .Skeleton | .Mage => false
+  }
+}
+
+pub fn Kind.first_loop(kind: Kind) -> u32 {
+  match kind {
+    .Knight | .Bandit | .Bat | .Slime | .Slimelet | .Spider | .Ogre => 1
+    .Skeleton | .Orc | .Broodmother => 2
+    .Mage | .Ghost | .Warlock => 3
+    .LichKing => 4
+  }
+}
+
+priv fn Kind.summons(kind: Kind) -> Option<Kind> {
+  match kind {
+    .Broodmother => .Some(.Spider)
+    .Warlock => .Some(.Bat)
+    .LichKing => .Some(.Skeleton)
+    .Ogre | .Knight | .Bandit | .Bat | .Ghost | .Orc | .Spider | .Slime | .Slimelet | .Skeleton | .Mage => .None
+  }
+}
+
+pub fn guardian_of(loop_number: u32) -> Kind {
+  assert loop_number > 0
+  GUARDIANS[(loop_number.to_u64() - 1) % GUARDIANS.len()]
+}
+
+pub fn State.guardian(state: State) -> Option<Fighter> {
+  for enemy in state.rooms[state.room].enemies {
+    if enemy.kind.is_guardian() && !enemy.is_dead() { return .Some(enemy) }
+  }
+  .None
+}
+
+priv fn Fighter.is_angry(fighter: Fighter) -> bool { fighter.stats.health * 2 <= fighter.full_health }
+
+pub fn Fighter.has_plan(fighter: Fighter) -> bool { fighter.plan != .Nothing }
+
+pub fn Room.planned_cells(room: Room, fighter: Fighter) -> Vec<shared.Int2> {
+  let cells: Vec<shared.Int2> = []
+  match fighter.plan {
+    .Nothing => {}
+    .Club(cell) => cells.push(cell)
+    .Smash => {
+      for offset in AROUND {
+        cells.push(add_cells(fighter.cell, offset))
+      }
+    }
+    .Rush(direction) => {
+      let cell = add_cells(fighter.cell, direction)
+      while room.level.is_inside(cell) && room.level.piece(cell).is_free() {
+        cells.push(cell)
+        cell = add_cells(cell, direction)
+      }
+    }
+    .Blast(center) => {
+      for offset in CROSSED {
+        cells.push(add_cells(center, offset))
+      }
+    }
+  }
+  [cell for cell in cells if room.level.is_inside(cell) && room.level.piece(cell).is_free()]
+}
+
+pub fn State.is_threatened(state: State, cell: shared.Int2) -> bool {
+  let room = state.rooms[state.room]
+  for enemy in room.enemies {
+    if enemy.is_dead() || enemy.frozen > 0 { continue }
+    if room.planned_cells(enemy).contains(cell) { return true }
+    if enemy.is_aiming() && aim_at(room, enemy.cell, cell) == enemy.aim { return true }
+  }
+  false
+}
+
+pub fn State.heavy_blow(state: State, enemy: Fighter) -> i32 {
+  if state.ward_ready && state.has(.Ward) { 0 } else { damage_of(enemy.stats, state.player.stats) * HEAVY_TIMES }
+}
+
+priv fn State.chosen_plan(state: State, enemy: Fighter) -> Plan {
+  let player = state.player.cell
+  let away = shared.Int2 { x: (enemy.cell.x - player.x).abs(), y: (enemy.cell.y - player.y).abs() }
+  let is_beside = away.x + away.y == 1
+  let is_around = shared.max_i32(away.x, away.y) == 1
+  let line = aim_at(state.rooms[state.room], enemy.cell, player)
+  match enemy.kind {
+    .Orc => if is_beside { .Club(player) } else { .Nothing }
+    .Ogre => if is_around { .Smash } else { .Nothing }
+    .Broodmother => if line != NO_DIRECTION { .Rush(line) } else { .Nothing }
+    .Warlock => .Blast(player)
+    .LichKing => if is_around { .Smash } else if line != NO_DIRECTION && !enemy.is_angry() { .Rush(line) } else { .Blast(player) }
+    .Knight | .Bandit | .Bat | .Ghost | .Spider | .Slime | .Slimelet | .Skeleton | .Mage => .Nothing
+  }
+}
+
+pub fn State.makes_plan(mut state: State, index: u64) -> bool {
+  let enemy = state.rooms[state.room].enemies[index]
+  if enemy.rest > 0 {
+    enemy.rest -= 1
+    state.rooms[state.room].enemies[index] = enemy
+    return false
+  }
+  enemy.plan = state.chosen_plan(enemy)
+  if !enemy.has_plan() { return false }
+  enemy.rest = if enemy.kind == .Orc { ORC_REST } else if enemy.is_angry() { ANGRY_REST } else { GUARDIAN_REST }
+  state.rooms[state.room].enemies[index] = enemy
+  state.counts.plans += 1
+  true
+}
+
+priv fn State.summon(mut state: State, index: u64) {
+  let enemy = state.rooms[state.room].enemies[index]
+  let .Some(kind) = enemy.kind.summons() else { return }
+  if enemy.has_called || !enemy.is_angry() || enemy.is_dead() { return }
+  state.rooms[state.room].enemies[index].has_called = true
+  let called: u64 = 0
+  for offset in AROUND {
+    let cell = add_cells(enemy.cell, offset)
+    if called == SUMMONED { return }
+    if cell == state.player.cell || !state.rooms[state.room].level.is_inside(cell) || state.rooms[state.room].object(cell) != .Nothing { continue }
+    let stats = stats_of(kind, state.loop_number(), mut state.random)
+    state.rooms[state.room].enemies.push(Fighter { has_risen: true, ..Fighter.new(kind, cell, stats) })
+    state.mark(.Rise, cell.to_vec2(), cell.to_vec2(), 0, kind)
+    called += 1
+  }
+}
+
+pub fn State.summon_all(mut state: State) {
+  for index in 0..state.rooms[state.room].enemies.len() {
+    state.summon(index)
+  }
+}
+
+pub fn State.carry_out(mut state: State, actor: Actor) {
+  let .Enemy(index) = actor else { return }
+  let enemy = state.fighter(actor)
+  let cells = state.rooms[state.room].planned_cells(enemy)
+  let plan = enemy.plan
+  enemy.plan = .Nothing
+  enemy.is_winded = true
+  state.set_fighter(actor, enemy)
+  if enemy.is_dead() || plan == .Nothing { return }
+  state.counts.slams += 1
+  let place = enemy.cell.to_vec2()
+  let last = enemy.cell
+  let hits_player = false
+  for cell in cells {
+    if plan is .Rush(_) && state.rooms[state.room].object(cell) is .Enemy(_) { break }
+    state.mark(.Slam, cell.to_vec2(), place, 0, enemy.kind)
+    if cell == state.player.cell {
+      hits_player = true
+      if plan is .Rush(_) { break }
+    }
+    last = cell
+    if plan is .Rush(_) { continue }
+    for other in 0..state.rooms[state.room].enemies.len() {
+      let victim = state.rooms[state.room].enemies[other]
+      if other == index || victim.cell != cell || victim.is_dead() { continue }
+      state.wound_enemy(other, damage_of(enemy.stats, victim.stats) * HEAVY_TIMES, place, false)
+    }
+  }
+  if plan is .Rush(_) && last != enemy.cell { state.move_actor(actor, last, .Nothing, false) }
+  if hits_player { state.wound_player(index, place, HEAVY_TIMES) }
+}
+
+pub fn State.break_seal(mut state: State) {
+  let number = state.loop_number()
+  let place = state.player.cell.to_vec2()
+  if number <= SEALS {
+    state.seals = number
+    state.mark(.Seal, place, place, number.to_i32(), .Knight)
+  } else if !state.has_won {
+    state.has_won = true
+    state.save.wins += 1
+    state.save_revision += 1
+    state.mark(.Victory, place, place, 0, .Knight)
+  }
+}

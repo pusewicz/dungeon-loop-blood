@@ -61,6 +61,21 @@ pub fn tilt_uniforms(picture: shared.Picture, steps: i32) -> Vec<f32> {
     picture.background.r, picture.background.g, picture.background.b, 1.0,
     effects.view_start.x, effects.view_start.y, effects.view_end.x, effects.view_end.y,
   ]
+  let sky = effects.sky
+  for color in [sky.top, sky.low, sky.ridge, sky.moon, sky.land, sky.road] {
+    for value in [color.r, color.g, color.b, color.a] {
+      data.push(value)
+    }
+  }
+  data[data.len() - 21] = sky.stars
+  data[data.len() - 17] = sky.seed
+  data[data.len() - 13] = sky.lantern.x
+  data[data.len() - 9] = sky.lantern.y
+  data[data.len() - 5] = sky.moon_size
+  data[data.len() - 1] = sky.lantern_light
+  for value in [sky.moon_place.x, sky.moon_place.y, shared.HORIZON, effects.seconds] {
+    data.push(value)
+  }
   push_rows(mut data, effects.walls)
   data
 }

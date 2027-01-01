@@ -61,7 +61,7 @@ test "standing sprites are drawn from the far ones to the near ones" {
   standing_vertices(picture, mut data)
   assert data.len() == 4 * VERTICES_PER_SPRITE * VERTEX_FLOATS
   assert data[6] == 16.0 && data[7] > data[data.len() - 1]
-  assert tilt_uniforms(picture, 4).len() == 28 + 12
+  assert tilt_uniforms(picture, 4).len() == 28 + 28 + 12
 }
 
 test "a quad has six corners that go from its top to its foot" {

@@ -43,11 +43,13 @@ pub fn particle_tiles() -> Vec<u32> {
 
 priv fn flesh(kind: game.Kind) -> shared.Color {
   match kind {
-    .Knight | .Bandit | .Bat | .Orc | .Spider => BLOOD
+    .Knight | .Bandit | .Bat | .Orc | .Spider | .Ogre => BLOOD
+    .Broodmother => SLIME
+    .LichKing => ICE
     .Ghost => ICE
     .Slime | .Slimelet => SLIME
     .Skeleton => LIGHT
-    .Mage => shared.Color { r: 0.75, g: 0.3, b: 0.62 }
+    .Mage | .Warlock => shared.Color { r: 0.75, g: 0.3, b: 0.62 }
   }
 }
 
@@ -74,7 +76,10 @@ priv fn burst_of(mark: game.Mark) -> Option<Burst> {
     .Death => .Some(Burst { count: 36, life: 35, speed: 1.9, lift: 1.7, fall: 0.06, first: RED, second: BLOOD })
     .Step => .Some(Burst { count: 4, life: 18, speed: 0.5, lift: 0.4, fall: 0.0, size: 1.0, first: DUST, second: DUST })
     .Jackpot => .Some(Burst { count: 44, life: 35, speed: 2.6, lift: 2.8, fall: 0.08, first: GOLD, second: LIGHT })
-    .Magic(_) | .Bolt | .Roll => .None
+    .Slam => .Some(Burst { count: 12, life: 24, speed: 1.4, lift: 1.3, first: GOLD, second: DUST })
+    .Seal => .Some(Burst { count: 48, life: 35, speed: 2.8, lift: 2.6, fall: 0.06, first: ICE, second: GOLD })
+    .Victory => .Some(Burst { count: 60, life: 35, speed: 3.2, lift: 3.2, fall: 0.07, first: GOLD, second: LIGHT })
+    .Magic(_) | .Bolt | .Roll | .Lost => .None
   }
 }
 
@@ -160,7 +165,9 @@ pub fn draw_particles(rules: game.State, mark: game.Mark, age: u64, corner: shar
     .Magic(.Frost) => draw_ring(mark, age, LIGHT, ICE, 90.0, corner, mut frame)
     .Magic(.Storm) => draw_ring(mark, age, LIGHT, ICE, 24.0, corner, mut frame)
     .Lightning => draw_lightning(mark, age, corner, mut frame)
-    .Blow | .Kill | .Hurt | .Gift | .Locked | .Bolt | .Rise | .Charm | .Dare | .Ward | .Unlock | .Spikes | .Boom | .Clear | .Death | .Step | .Jackpot => {}
+    .Blow | .Kill | .Hurt | .Gift | .Locked | .Bolt | .Rise | .Charm | .Dare | .Ward | .Unlock | .Spikes | .Boom | .Clear | .Death | .Step | .Jackpot | .Slam | .Lost => {}
+    .Seal => draw_ring(mark, age, ICE, GOLD, 90.0, corner, mut frame)
+    .Victory => draw_ring(mark, age, GOLD, LIGHT, 100.0, corner, mut frame)
     .Roll => draw_die(mark, age, corner, mut frame)
   }
 }

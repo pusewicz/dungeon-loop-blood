@@ -1,11 +1,14 @@
 namespace view
 
 const LEVEL_HEIGHT: f32 = 12.0
-const SCENERY_LEFT: i32 = -6
-const SCENERY_RIGHT: i32 = 17
-const SCENERY_TOP: i32 = -7
+const SCENERY_LEFT: i32 = -14
+const SCENERY_RIGHT: i32 = 25
+const SCENERY_TOP: i32 = -8
+const SCENERY_BOTTOM: i32 = 15
+const SCENERY_MARGIN: f32 = 24.0
 const ROAD_FIRST: i32 = 4
 const ROAD_LAST: i32 = 6
+const FLAT_LIGHT: f32 = 0.5
 const CUT_OUT: f32 = 0.0
 const BLOCK: f32 = 1.0
 const GLOWING: f32 = 2.0
@@ -39,6 +42,8 @@ priv struct Site {
   corner: shared.Vec2
   light: shared.Color
   time: u64
+  lantern: shared.Vec2
+  shine: f32
 }
 
 pub fn scenery_tiles() -> Vec<u32> {
@@ -90,7 +95,14 @@ priv fn shade(color: shared.Color, amount: f32, solid: f32) -> shared.Color {
   shared.Color { r: color.r * amount, g: color.g * amount, b: color.b * amount, a: solid }
 }
 
-priv fn distance_light(y: i32) -> f32 { shared.clamp_f32(1.0 + (y + 1).to_f32() * 0.1, 0.35, 1.0) }
+priv fn distance_light(y: i32) -> f32 { shared.clamp_f32(1.0 + (y + 1).to_f32() * 0.05, 0.6, 1.0) }
+
+priv fn lantern_color(site: Site, x: i32, y: i32, color: shared.Color) -> shared.Color {
+  let away = cell_middle(shared.Vec2 {}, shared.vec2(x.to_f32(), y.to_f32())).subtract(site.lantern).length()
+  let near = shared.clamp_f32(1.0 - away / LANTERN_RADIUS, 0.0, 1.0)
+  let part = near * near * (3.0 - 2.0 * near) * site.shine
+  shared.Color { r: color.r + (1.1 - color.r) * part, g: color.g + (0.95 - color.g) * part, b: color.b + (0.75 - color.b) * part, a: color.a }
+}
 
 priv fn draw_front(site: Site, x: i32, y: i32, level: i32, tile: u32, color: shared.Color, mut picture: shared.Picture) {
   let foot = site.corner.add(shared.vec2(x.to_f32(), y.to_f32() + 1.0).multiply(TILE_EXTENT))
@@ -215,48 +227,74 @@ priv fn draw_block(site: Site, castles: [Castle; 2], seed: u64, x: i32, y: i32, 
   }
 }
 
+priv fn wild_tile(biome: game.Biome, kind: u64) -> u32 {
+  match biome {
+    .Forest => SCENERY_TREES[kind]
+    .Marsh => MARSH_TREES[kind]
+    .Graveyard => GRAVE_TREES[kind]
+  }
+}
+
+pub fn draw_flat_land(rules: game.State, places: Places, mut frame: shared.Frame) {
+  let biome = rules.rooms[rules.room].level.biome
+  let scene = places.scene_end.subtract(places.scene_start)
+  draw_box(mut frame, places.scene_start, scene, shade(land_of(biome), FLAT_LIGHT, 1.0))
+  let first = shared.Vec2 {}.subtract(places.room.subtract(places.scene_start).divide(TILE_EXTENT.x).floor())
+  let last = places.scene_end.subtract(places.room).divide(TILE_EXTENT.x).floor()
+  for y in first.y.to_i32()..last.y.to_i32() {
+    for x in first.x.to_i32()..last.x.to_i32() {
+      if x >= 0 && y >= 0 && x < game.ROOM_CELLS && y < game.ROOM_CELLS { continue }
+      let number = mix_number(rules.seed + rules.room, (x + 64).to_u64(), (y + 64).to_u64())
+      if number % 10 > 7 { continue }
+      draw_tile(mut frame, wild_tile(biome, (number >> 8) % 6), places.room.add(shared.vec2(x.to_f32(), y.to_f32()).multiply(TILE_EXTENT)), shade(shared.WHITE, FLAT_LIGHT, 1.0))
+    }
+  }
+}
+
 priv fn draw_wild(site: Site, biome: game.Biome, seed: u64, x: i32, y: i32, mut picture: shared.Picture) {
   let number = mix_number(seed, (x - SCENERY_LEFT).to_u64(), (y - SCENERY_TOP).to_u64())
-  let color = shade(site.light, 0.6 * distance_light(shared.min_i32(y, -1)), CUT_OUT)
-  let is_road = x >= ROAD_FIRST && x <= ROAD_LAST && y < 0
+  let color = lantern_color(site, x, y, shade(site.light, 0.6 * distance_light(shared.min_i32(y, -1)), CUT_OUT))
+  let is_road = x >= ROAD_FIRST && x <= ROAD_LAST && (y < 0 || y >= game.ROOM_CELLS)
   if is_road {
     if x == ROAD_FIRST + 1 { draw_flat(site, x, y, 0.0, ROAD_TILE, color, mut picture) }
     return
   }
   let kind = (number >> 8) % 6
-  if number % 10 < 6 {
-    let tile = match biome {
-      .Forest => SCENERY_TREES[kind]
-      .Marsh => MARSH_TREES[kind]
-      .Graveyard => GRAVE_TREES[kind]
-    }
-    draw_facing(site, x, y, 0.0, tile, color, mut picture)
+  if number % 10 < 6 && y != game.ROOM_CELLS {
+    draw_facing(site, x, y, 0.0, wild_tile(biome, kind), color, mut picture)
   } else if number % 10 < 9 {
     draw_flat(site, x, y, 0.0, GROUND_TILES[kind % 4], color, mut picture)
   }
 }
 
-priv fn scenery_columns() -> Vec<i32> {
-  let columns: Vec<i32> = []
-  for x in SCENERY_LEFT..ROAD_FIRST + 1 {
-    columns.push(x)
-  }
-  for step in 0..SCENERY_RIGHT - ROAD_FIRST {
-    columns.push(SCENERY_RIGHT - step)
-  }
-  columns
+priv fn draw_place(site: Site, castles: [Castle; 2], biome: game.Biome, seed: u64, x: i32, y: i32, mut picture: shared.Picture) {
+  if y >= 0 && y < game.ROOM_CELLS && x >= 0 && x < game.ROOM_CELLS { return }
+  if y < 0 && height_at(castles, x, y) > 0 { draw_block(site, castles, seed, x, y, mut picture) } else { draw_wild(site, biome, seed, x, y, mut picture) }
 }
 
 pub fn draw_scenery(rules: game.State, corner: shared.Vec2, light: shared.Color, mut picture: shared.Picture) {
   let level = rules.rooms[rules.room].level
   let seed = mix_number(rules.seed, rules.room, 5)
   let castles = [castle_of(seed, true, level.biome), castle_of(seed, false, level.biome)]
-  let site = Site { corner, light, time: rules.tick }
-  let columns = scenery_columns()
-  for y in SCENERY_TOP..game.ROOM_CELLS {
-    for x in columns {
-      if y >= 0 && x >= 0 && x < game.ROOM_CELLS { continue }
-      if height_at(castles, x, y) > 0 { draw_block(site, castles, seed, x, y, mut picture) } else { draw_wild(site, level.biome, seed, x, y, mut picture) }
+  let site = Site { corner, light, time: rules.tick, lantern: picture.effects.sky.lantern, shine: picture.effects.sky.lantern_light }
+  let camera = picture.effects.camera
+  let first = picture.effects.view_start
+  let last = picture.effects.view_end
+  for y in SCENERY_TOP..SCENERY_BOTTOM {
+    let start = camera.project(corner.add(shared.vec2(0.5, y.to_f32() + 1.0).multiply(TILE_EXTENT)))
+    if start.y > last.y + SCENERY_MARGIN { break }
+    let step = camera.size_at(corner.add(shared.vec2(0.0, y.to_f32() + 1.0).multiply(TILE_EXTENT))) * TILE_EXTENT.x
+    let left = (first.x - SCENERY_MARGIN - start.x) / step
+    let right = (last.x + SCENERY_MARGIN - start.x) / step
+    let from = shared.max_i32(SCENERY_LEFT, left.ceil().to_i32())
+    let to = shared.min_i32(SCENERY_RIGHT, right.floor().to_i32())
+    for x in from..shared.min_i32(ROAD_FIRST, to) + 1 {
+      draw_place(site, castles, level.biome, seed, x, y, mut picture)
+    }
+    let x = to
+    while x > ROAD_FIRST {
+      draw_place(site, castles, level.biome, seed, x, y, mut picture)
+      x -= 1
     }
   }
 }

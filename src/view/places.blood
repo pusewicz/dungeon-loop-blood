@@ -18,12 +18,11 @@ pub fn view_corner(canvas: shared.Vec2) -> shared.Vec2 { canvas.subtract(VIEW_SI
 pub fn places_of(layout: shared.PictureLayout) -> Places {
   let canvas = layout.canvas.to_vec2()
   if canvas.x >= canvas.y {
-    let room = view_corner(canvas)
+    let width = canvas.x - (VIEW_SIZE.x - ROOM_EXTENT)
     return Places {
-      room,
-      scene_start: room,
-      scene_end: room.add(shared.vec2(ROOM_EXTENT, ROOM_EXTENT)),
-      panel: room.add(shared.vec2(ROOM_EXTENT, 0.0)),
+      room: shared.vec2(width, canvas.y).subtract(shared.vec2(ROOM_EXTENT, ROOM_EXTENT)).divide(2.0).floor(),
+      scene_end: shared.vec2(width, canvas.y),
+      panel: shared.vec2(width, ((canvas.y - VIEW_SIZE.y) / 2.0).floor()),
       panel_size: shared.vec2(VIEW_SIZE.x - ROOM_EXTENT, VIEW_SIZE.y),
     }
   }
@@ -36,4 +35,8 @@ pub fn places_of(layout: shared.PictureLayout) -> Places {
     panel: shared.vec2(0.0, top),
     panel_size: shared.vec2(canvas.x, height),
   }
+}
+
+pub fn title_places(canvas: shared.Vec2) -> Places {
+  Places { portrait: canvas.y > canvas.x, room: canvas.subtract(shared.vec2(ROOM_EXTENT, ROOM_EXTENT)).divide(2.0).floor(), scene_end: canvas, panel: canvas, panel_size: shared.Vec2 {} }
 }

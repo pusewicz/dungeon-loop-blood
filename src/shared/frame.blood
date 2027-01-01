@@ -45,6 +45,12 @@ pub fn Zone.contains(zone: Zone, point: Vec2) -> bool {
   point.x >= zone.corner.x && point.y >= zone.corner.y && point.x < zone.corner.x + zone.size.x && point.y < zone.corner.y + zone.size.y
 }
 
+@derive(Copy, Eq)
+pub struct Button {
+  pub zone: Zone
+  pub action: Action
+}
+
 pub struct Frame {
   pub picture: Picture = Picture {}
   pub sounds: Vec<SoundRequest> = []
@@ -53,7 +59,8 @@ pub struct Frame {
   pub quit: bool = false
   pub capturing: bool = false
   pub capture: Action = .Up
-  pub menu_button: Zone = Zone {}
+  pub buttons: Vec<Button> = []
+  pub is_asking: bool = false
 }
 
 pub fn Frame.clear(mut frame: Frame, layout: PictureLayout) {
@@ -63,7 +70,8 @@ pub fn Frame.clear(mut frame: Frame, layout: PictureLayout) {
   frame.paused = false
   frame.quit = false
   frame.capturing = false
-  frame.menu_button = Zone {}
+  frame.buttons.clear()
+  frame.is_asking = false
 }
 
 pub fn Frame.sound(mut frame: Frame, request: SoundRequest) {

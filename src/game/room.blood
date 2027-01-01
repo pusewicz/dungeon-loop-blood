@@ -8,13 +8,15 @@ const MOST_ENEMIES: u64 = 6
 const SAFE_STEPS: i32 = 2
 const SLIME_PIECES: u64 = 2
 const GIFT_COLUMNS: [i32; 9] = [4, 6, 3, 7, 5, 2, 8, 1, 9]
-const GROWTH_PERCENT: i32 = 30
+const GROWTH_PERCENT: i32 = 75
+const HEALTH_PERCENT: i32 = 125
+const ATTACK_PERCENT: i32 = 130
 const LATE_GROWTH_PERCENT: i32 = 4
-pub const TRIAL_PERCENT: i32 = 50
+pub const TRIAL_PERCENT: i32 = 35
 pub const TRIAL_PICKS: u32 = 2
 const SCROLL_ODDS: u64 = 4
 const CHEST_ODDS: u64 = 3
-const HEART_GROWTH: i32 = 25
+const HEART_GROWTH: i32 = 45
 pub const NO_DIRECTION: shared.Int2 = shared.Int2 { x: 0, y: 0 }
 
 @derive(Copy, Eq)
@@ -29,9 +31,13 @@ pub enum Kind {
   Slimelet
   Skeleton
   Mage
+  Ogre
+  Broodmother
+  Warlock
+  LichKing
 }
 
-pub const KINDS: [Kind; 10] = [.Knight, .Bandit, .Bat, .Ghost, .Orc, .Spider, .Slime, .Slimelet, .Skeleton, .Mage]
+pub const KINDS: [Kind; 14] = [.Knight, .Bandit, .Bat, .Ghost, .Orc, .Spider, .Slime, .Slimelet, .Skeleton, .Mage, .Ogre, .Broodmother, .Warlock, .LichKing]
 pub const SPAWNED_KINDS: [Kind; 8] = [.Bandit, .Bat, .Ghost, .Orc, .Spider, .Slime, .Skeleton, .Mage]
 
 pub fn Kind.index(kind: Kind) -> u64 {
@@ -46,6 +52,10 @@ pub fn Kind.index(kind: Kind) -> u64 {
     .Slimelet => 7
     .Skeleton => 8
     .Mage => 9
+    .Ogre => 10
+    .Broodmother => 11
+    .Warlock => 12
+    .LichKing => 13
   }
 }
 
@@ -61,6 +71,7 @@ pub fn Kind.cost(kind: Kind) -> u32 {
     .Slimelet => 1
     .Skeleton => 3
     .Mage => 3
+    .Ogre | .Broodmother | .Warlock | .LichKing => 0
   }
 }
 
@@ -75,6 +86,7 @@ pub enum Gift {
   Chest
   Relic(Relic)
   Scroll(Spell)
+  Stranger(Encounter)
 }
 
 pub const PLAIN_GIFTS: [Gift; 7] = [.Heart, .Sword, .Shield, .Boots, .Potion, .Skull, .Chest]
@@ -82,12 +94,12 @@ const STAT_GIFTS: [Gift; 3] = [.Sword, .Shield, .Boots]
 
 pub fn Gift.amount(gift: Gift) -> i32 {
   match gift {
-    .Heart => 50
+    .Heart => 80
     .Sword => 12
     .Shield => 3
     .Boots => 3
     .Potion => 25
-    .Skull | .Chest | .Relic(_) | .Scroll(_) => 0
+    .Skull | .Chest | .Relic(_) | .Scroll(_) | .Stranger(_) => 0
   }
 }
 
@@ -116,6 +128,10 @@ pub struct Fighter {
   pub has_risen: bool = false
   pub aim: shared.Int2 = NO_DIRECTION
   pub frozen: u32 = 0
+  pub plan: Plan = .Nothing
+  pub rest: u32 = 0
+  pub has_called: bool = false
+  pub is_winded: bool = false
 }
 
 pub struct Room {
@@ -158,10 +174,10 @@ priv fn grown(value: i32, loop_number: u32) -> i32 {
 priv fn first_stats(kind: Kind, mut random: Random) -> Stats {
   match kind {
     .Knight => Stats {
-      health: roll(mut random, 80, 70),
-      attack: roll(mut random, 35, 30),
-      defense: roll(mut random, 5, 10),
-      initiative: roll(mut random, 5, 10),
+      health: roll(mut random, 100, 31),
+      attack: roll(mut random, 42, 15),
+      defense: roll(mut random, 7, 7),
+      initiative: roll(mut random, 7, 7),
     }
     .Bandit => Stats { health: 50, attack: 15, defense: 4, initiative: roll(mut random, 5, 10) }
     .Bat => Stats { health: 30, attack: 13, defense: 0, initiative: roll(mut random, 8, 10) }
@@ -172,17 +188,22 @@ priv fn first_stats(kind: Kind, mut random: Random) -> Stats {
     .Slimelet => Stats { health: 20, attack: 11, defense: 0, initiative: roll(mut random, 4, 5) }
     .Skeleton => Stats { health: 44, attack: 16, defense: 5, initiative: roll(mut random, 5, 8) }
     .Mage => Stats { health: 34, attack: 24, defense: 0, initiative: roll(mut random, 3, 5) }
+    .Ogre => Stats { health: 260, attack: 22, defense: 4, initiative: 5 }
+    .Broodmother => Stats { health: 250, attack: 20, defense: 4, initiative: 9 }
+    .Warlock => Stats { health: 240, attack: 20, defense: 4, initiative: 8 }
+    .LichKing => Stats { health: 330, attack: 20, defense: 6, initiative: 10 }
   }
 }
 
 pub fn stats_of(kind: Kind, loop_number: u32, mut random: Random) -> Stats {
   let first = first_stats(kind, mut random)
-  Stats { health: grown(first.health, loop_number), attack: grown(first.attack, loop_number), initiative: first.initiative + loop_number.to_i32() - 1, ..first }
+  if kind == .Knight { return first }
+  Stats { health: grown(first.health * HEALTH_PERCENT / 100, loop_number), attack: grown(first.attack * ATTACK_PERCENT / 100, loop_number), initiative: first.initiative + loop_number.to_i32() - 1, ..first }
 }
 
 pub fn is_entrance(cell: shared.Int2) -> bool { cell.y >= FIRST_ENTRANCE_ROW }
 
-pub fn Room.reset(mut room: Room, loop_number: u32, is_trial: bool, mut random: Random) {
+pub fn Room.reset(mut room: Room, number: u64, loop_number: u32, is_trial: bool, mut random: Random) {
   room.entrance_open = false
   room.exit_open = false
   room.offers.clear()
@@ -190,7 +211,8 @@ pub fn Room.reset(mut room: Room, loop_number: u32, is_trial: bool, mut random: 
   room.spikes.clear()
   room.remains.clear()
   if room.level.is_hall {
-    room.add_enemies(loop_number, mut random)
+    if number == GUARDIAN_ROOM { room.add_guardian(loop_number, mut random) }
+    room.add_enemies(number, loop_number, mut random)
     room.add_spikes(loop_number, mut random)
   } else {
     room.fill_shrines()
@@ -198,6 +220,7 @@ pub fn Room.reset(mut room: Room, loop_number: u32, is_trial: bool, mut random: 
       let place = random.index(room.offers.len())
       room.offers[place].gift = .Chest
     }
+    room.add_encounter(number, mut random)
   }
   if !is_trial { return }
   for index in 0..room.enemies.len() {
@@ -239,10 +262,23 @@ pub fn Room.free_cells(room: Room) -> Vec<shared.Int2> {
   cells
 }
 
-priv fn Room.add_enemies(mut room: Room, loop_number: u32, mut random: Random) {
-  let budget = FIRST_BUDGET + loop_number + random.index(BUDGET_SPREAD).to_u32()
+priv fn Room.add_guardian(mut room: Room, loop_number: u32, mut random: Random) {
+  let cells = room.free_cells()
+  assert !cells.is_empty()
+  let best = cells[0]
+  for cell in cells {
+    let distance = (cell.x - ROAD_COLUMN).abs() + (cell.y - ROOM_CELLS / 2).abs()
+    if distance < (best.x - ROAD_COLUMN).abs() + (best.y - ROOM_CELLS / 2).abs() { best = cell }
+  }
+  let kind = guardian_of(loop_number)
+  room.enemies.push(Fighter.new(kind, best, stats_of(kind, loop_number, mut random)))
+}
+
+priv fn Room.add_enemies(mut room: Room, number: u64, loop_number: u32, mut random: Random) {
+  let whole = FIRST_BUDGET + loop_number + random.index(BUDGET_SPREAD).to_u32()
+  let budget = if number == GUARDIAN_ROOM { whole / 2 } else { whole }
   while room.enemies.len() < MOST_ENEMIES {
-    let kinds = [kind for kind in SPAWNED_KINDS if kind.cost() <= budget]
+    let kinds = [kind for kind in SPAWNED_KINDS if kind.cost() <= budget && kind.first_loop() <= loop_number]
     let cells = room.free_cells()
     if kinds.is_empty() || cells.is_empty() { return }
     let kind = kinds[random.index(kinds.len())]

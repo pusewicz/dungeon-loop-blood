@@ -41,9 +41,9 @@ test "the rage raises the attack below half of the health" {
 test "the thorns wound who hurts the knight, and can kill" {
   let state = hall([.Thorns])
   add_foe(mut state, 4, 3, 13)
-  state.wound_player(0, shared.vec2(4.0, 3.0))
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
   assert state.player.stats.health == 90 && foe(state, 0).stats.health == 1
-  state.wound_player(0, shared.vec2(4.0, 3.0))
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
   assert foe(state, 0).is_dead() && state.counts.kills == 1
 }
 
@@ -51,9 +51,9 @@ test "the ward stops one blow in each hall" {
   let state = hall([.Ward])
   add_foe(mut state, 4, 3, 100)
   assert state.enemy_blow(foe(state, 0)) == 0
-  state.wound_player(0, shared.vec2(4.0, 3.0))
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
   assert state.player.stats.health == 100 && !state.was_hurt && state.enemy_blow(foe(state, 0)) == 10
-  state.wound_player(0, shared.vec2(4.0, 3.0))
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
   assert state.player.stats.health == 90 && state.was_hurt
 }
 
@@ -128,7 +128,7 @@ test "the skull makes the next hall stronger one time and gives two gifts" {
   state.next_room()
   assert !state.is_dared && state.is_trial
   let plain = Room { level: state.rooms[2].level.clone() }
-  plain.reset(1, false, mut random)
+  plain.reset(2, 1, false, mut random)
   for index in 0..plain.enemies.len() {
     let enemy = state.rooms[2].enemies[index]
     assert enemy.stats.health == plain.enemies[index].stats.health * (100 + TRIAL_PERCENT) / 100
@@ -182,7 +182,7 @@ test "kills of all runs open more charms, and a death keeps them" {
   assert Relic.Cleave.is_unlocked(state.save) && state.counts.unlocks == 1 && next_relic(state.save) == .Some(.Charge)
   let revision = state.save_revision
   state.player.stats.health = 1
-  state.wound_player(1, shared.vec2(4.0, 5.0))
+  state.wound_player(1, shared.vec2(4.0, 5.0), 1)
   assert state.is_over() && state.slayer == .Foe(.Bandit) && state.save_revision > revision
   state.pause = 0
   state.step(shared.Input { pressed: shared.Action.Primary.bit() })

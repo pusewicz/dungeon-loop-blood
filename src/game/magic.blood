@@ -54,7 +54,7 @@ pub struct Remain {
 pub fn Kind.flies(kind: Kind) -> bool {
   match kind {
     .Bat | .Ghost => true
-    .Knight | .Bandit | .Orc | .Spider | .Slime | .Slimelet | .Skeleton | .Mage => false
+    .Knight | .Bandit | .Orc | .Spider | .Slime | .Slimelet | .Skeleton | .Mage | .Ogre | .Broodmother | .Warlock | .LichKing => false
   }
 }
 
@@ -84,6 +84,7 @@ pub fn State.cast_spell(mut state: State) {
       .Frost => {
         enemy.frozen = FROST_TURNS
         enemy.aim = NO_DIRECTION
+        enemy.plan = .Nothing
         state.rooms[state.room].enemies[index] = enemy
       }
       .Storm => {
@@ -133,7 +134,7 @@ pub fn State.spring_spikes(mut state: State) {
   }
 }
 
-pub fn State.open_chest(mut state: State) {
+pub fn State.roll_die(mut state: State) {
   let place = state.player.cell.to_vec2()
   state.die = state.random.index(DIE_FACES.to_u64()).to_u32() + 1
   state.pause = ROLL_PAUSE
@@ -155,6 +156,10 @@ priv fn State.chest_charm(mut state: State) -> Gift { if state.offered_relic() i
 pub fn State.settle_die(mut state: State) {
   let face = state.die
   state.die = 0
+  if state.is_staked {
+    state.settle_stake(face)
+    return
+  }
   match face {
     1 => state.explode()
     2 => state.receive(.Sword)

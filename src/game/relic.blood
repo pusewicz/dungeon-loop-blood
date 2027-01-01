@@ -118,6 +118,7 @@ pub fn State.wound_enemy(mut state: State, index: u64, damage: i32, from: shared
   state.counts.hits += 1
   state.pause = std.num.max(state.pause, if enemy.is_dead() { KILL_PAUSE } else { HIT_PAUSE })
   let is_kill = enemy.is_dead() && !enemy.will_rise()
+  if is_kill && enemy.kind.is_guardian() { state.break_seal() }
   if is_kill { state.streak += 1 }
   state.marks.push(Mark { kind: if is_kill { .Kill } else { .Blow }, position: enemy.cell.to_vec2(), from, amount: damage, tick: state.tick, who: enemy.kind, is_critical, streak: if is_kill { state.streak } else { 0 } })
   if !is_kill { return }
@@ -164,9 +165,9 @@ pub fn State.hurt_player(mut state: State, damage: i32, from: shared.Vec2, slaye
   true
 }
 
-pub fn State.wound_player(mut state: State, index: u64, from: shared.Vec2) {
+pub fn State.wound_player(mut state: State, index: u64, from: shared.Vec2, times: i32) {
   let enemy = state.rooms[state.room].enemies[index]
-  let was_hit = state.hurt_player(damage_of(enemy.stats, state.player.stats), from, .Foe(enemy.kind))
+  let was_hit = state.hurt_player(damage_of(enemy.stats, state.player.stats) * times, from, .Foe(enemy.kind))
   if !was_hit || state.player.is_dead() || !state.has(.Thorns) || enemy.is_dead() { return }
   state.wound_enemy(index, state.thorn_damage(), state.player.cell.to_vec2(), false)
 }

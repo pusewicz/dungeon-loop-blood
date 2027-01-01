@@ -19,7 +19,9 @@ It is a new version of the [DragonRuby game](https://pusewicz.itch.io/dungeon-lo
 | Cast the spell, start, try again, select in the menu | Space or Enter | bottom button |
 | Menu | Escape | Start |
 
-Walk into an enemy to attack it. The faster fighter strikes first, and only that strike counts. The exit opens when no enemy is left.
+**The goal:** break three seals and slay the Lich King. A guardian waits in the last hall of each loop: the Ogre, the Broodmother and the Warlock have a seal each, and the Lich King comes in loop 4. Then go home as a hero, or fight on without an end.
+
+Walk into an enemy to attack it. Your blow always hits. The blow of an enemy can be parried: more initiative makes that more probable. The exit opens when no enemy is left.
 
 Hold a direction to walk on. A held key never attacks and does not walk while enemies are in the room: each step of a fight is one press.
 When a hall is clear, take one of three gifts: a heart, a stat or a spell, and a charm. Each loop makes the enemies stronger.
@@ -29,7 +31,9 @@ Between the halls, a road winds through forests, marshes and graveyards. Its dea
 - **Magic:** you start with one of three spells. It needs four mana, one for each kill, and does not take a turn.
   Fire burns what is within two cells, frost stops all enemies for three turns, and the storm hits all at half power.
 - **Spikes** come out at every third turn of a fight, and blink one turn before. They hurt everyone who stands there, also the enemies. Bats and ghosts fly over them.
-- **The skull** is a dare: the enemies of the next hall are 50 % stronger, and it gives two gifts. It never lies on a shortest way.
+- **Guardians** show red cells one turn before a heavy blow, which does three times the damage: step out of them. Then the guardian is tired for a turn, and below half of its health it calls help one time.
+- **Strangers** wait on the first road: an altar sells a charm for health, a gambler rolls for a charm and a heart, a smith trades shield and sword. A camp fire before the guardian gives a rest or a sharper sword.
+- **The skull** is a dare: the enemies of the next hall are 35 % stronger, and it gives two gifts. It never lies on a shortest way.
 - **A chest** rolls a die: 1 is a bomb, which never kills, 2 to 4 are a sword, a shield or boots, 5 is a charm, and 6 is the jackpot.
 
 | Charm | What it does | Kills needed |
@@ -40,7 +44,7 @@ Between the halls, a road winds through forests, marshes and graveyards. Its dea
 | Ward | the first hit in each hall does nothing | 0 |
 | Cleave | your blow hits all enemies beside you | 25 |
 | Charge | double damage to an unhurt enemy | 75 |
-| Ambush | an unhurt enemy never strikes first | 150 |
+| Ambush | you parry each blow of an unhurt enemy | 150 |
 | Pride | a hall without a wound gives attack +5 | 250 |
 
 The kills of all runs count, so each run brings the next charm closer. Charms, spells and stats are lost with a death.
@@ -55,11 +59,11 @@ The kills of all runs count, so each run brings the next charm closer. Charms, s
 
 ## The panel
 
-- The line of rooms shows the way through this loop: boxes are halls with fights, lines are roads.
+- The line of rooms shows the way through this loop: boxes are halls with fights, lines are roads, and the red box is the guardian. The four gems are the three seals and the Lich King.
 - The orange end of the health bar is what the strongest blow in the room would take.
 - Sword, shield and boots are attack, defense and initiative.
-- The nearest enemies, three beside the room and more below it: the orange marks count the hits that you need without a critical one, `-7` is what its hit takes, and the percent under `1st` is your chance to strike first.
-  `Dodge!` is a mage that aims.
+- The nearest enemies, three beside the room and more below it: the orange marks count the hits that you need without a critical one, `-7` is what its hit takes, and the percent under `Parry` is your chance to parry it.
+  `Dodge!` is an enemy that aims, and `Tired` one that rests for a turn.
 - After the fight, each gift shows its value now and after you take it.
 
 ## Portrait
@@ -85,7 +89,7 @@ All rooms are ready before the first one is shown.
 ## Rules from the original
 
 - One press is one step of seven ticks.
-- `u^(1/initiative)` decides who strikes. The damage is attack minus defense, at least 1.
+- `u^(1/initiative)` decides if a blow is parried. The damage is attack minus defense, at least 1.
 - An enemy acts after the player when it is at most three cells away and a path exists.
 
 ## Different from the original
@@ -94,12 +98,13 @@ All rooms are ready before the first one is shown.
 - All enemies move at the same time, and then attack one after another. A defeated enemy does nothing more.
 - Damage falls when the attacker arrives, and the movement stops for a moment.
 - The rooms are generated, not drawn by hand, and the world has three halls with fights and three roads.
-- There are eight kinds of enemies, mixed in each hall. A hall has a budget that grows with the loop, and `Kind.cost` is the price of each kind.
+- There are eight kinds of enemies and four guardians, and a new loop brings new kinds. They are mixed in each hall. A hall has a budget that grows with the loop, and `Kind.cost` is the price of each kind.
 - Enemies grow by `GROWTH_PERCENT` in each loop, and by `LATE_GROWTH_PERCENT` with the square of the loops, so each run ends.
-- Charms, spells, critical hits, spikes, the skull and chests are new.
-- A tilted 2.5D camera shows walls, standing figures, a focus on the knight, and castles behind each room that come from the seed. The menu item "Light and glow" turns off all shader effects, and then the picture is flat.
-- A run starts with at least 80 health. A test lets the bot play 100 runs: the middle one must end in loop 4 to 8. `rake balance` compares seven ways to choose gifts, and `KILLS=1000 rake balance` does it with all charms open.
-- After a death, a new run can start. The best loop and the number of kills are saved.
+- The blow of the knight always hits. In the original, the faster fighter struck and only that strike counted.
+- The goal, guardians, seals, strangers, charms, spells, critical hits, spikes, the skull and chests are new.
+- A tilted 2.5D camera shows walls, standing figures, a focus on the knight, and castles, land, mountains and a sky around each room that come from the seed. Each loop has its own sky, and the sun rises after the victory. The menu item "Light and glow" turns off all shader effects, and then the picture is flat.
+- A run starts with at least 100 health. `rake balance` compares seven ways to choose gifts, and `KILLS=1000 rake balance` does it with all charms open. `SKILL=greedy` is a bot that does not step out of the way.
+- After a death, a new run can start. The best loop, the kills and the victories are saved.
 - It has the menu, settings, German, replays and the bot of the template.
 - The debug drawings (paths, mouse cell) are not here.
 

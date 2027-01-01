@@ -1,0 +1,186 @@
+namespace game
+
+priv fn duel(kind: Kind, at: shared.Int2, player: shared.Int2) -> State {
+  let state = State.new(1)
+  for index in 0..state.rooms.len() {
+    state.rooms[index] = Room { level: plain_level(index % 2 == 0) }
+  }
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  state.player.stats = Stats { health: 400, attack: 50, defense: 0, initiative: 1 }
+  state.player.full_health = 500
+  state.player.cell = player
+  state.player.position = player.to_vec2()
+  state.rooms[0].enemies.push(Fighter.new(kind, at, Stats { health: 1000, attack: 10, defense: 0, initiative: 1 }))
+  state
+}
+
+priv fn at(x: i32, y: i32) -> shared.Int2 { shared.Int2 { x, y } }
+
+priv fn calm(mut state: State) {
+  let limit = state.tick + 400
+  while (!state.motions.is_empty() || state.pause > 0) && state.tick < limit {
+    state.step(shared.Input {})
+    assert state.is_valid()
+  }
+  state.step(shared.Input {})
+}
+
+priv fn push(mut state: State, action: shared.Action) {
+  state.step(shared.Input { pressed: action.bit() })
+  calm(mut state)
+}
+
+test "the smash of the ogre hits who stays, and not who steps away" {
+  let stays = duel(.Ogre, at(4, 4), at(4, 5))
+  stays.enemies_act()
+  assert stays.rooms[0].enemies[0].plan == .Smash && stays.is_threatened(at(4, 5)) && !stays.is_threatened(at(4, 6))
+  let shown = stays.heavy_blow(stays.rooms[0].enemies[0])
+  push(mut stays, .Up)
+  assert stays.player.stats.health == 400 - shown && shown == 30
+  let steps = duel(.Ogre, at(4, 4), at(4, 5))
+  steps.enemies_act()
+  push(mut steps, .Down)
+  assert steps.player.stats.health == 400 && steps.rooms[0].enemies[0].is_winded
+}
+
+test "a guardian is winded for a turn after its heavy blow" {
+  let state = duel(.Ogre, at(4, 4), at(4, 5))
+  state.enemies_act()
+  push(mut state, .Down)
+  push(mut state, .Up)
+  assert state.player.cell == at(4, 5) && state.player.stats.health == 400
+  assert !state.rooms[0].enemies[0].has_plan() && !state.rooms[0].enemies[0].is_winded
+}
+
+test "the rush goes along its line and stops before the player" {
+  let state = duel(.Broodmother, at(3, 3), at(3, 7))
+  state.enemies_act()
+  assert state.rooms[0].enemies[0].plan == .Rush(at(0, 1))
+  state.enemies_act()
+  calm(mut state)
+  assert state.rooms[0].enemies[0].cell == at(3, 6) && state.player.stats.health == 370
+  let steps = duel(.Broodmother, at(3, 3), at(3, 7))
+  steps.enemies_act()
+  push(mut steps, .Right)
+  assert steps.rooms[0].enemies[0].cell == at(3, 7) && steps.player.stats.health == 400
+}
+
+test "each step beside the middle of a blast is safe" {
+  for action in DIRECTIONS {
+    let state = duel(.Warlock, at(3, 3), at(6, 5))
+    state.enemies_act()
+    assert state.rooms[0].enemies[0].plan == .Blast(at(6, 5))
+    let next = add_cells(at(6, 5), action_offset(action))
+    if state.rooms[0].object(next) == .Nothing { assert !state.is_threatened(next) }
+  }
+}
+
+test "a heavy blow hits other foes too" {
+  let state = duel(.Ogre, at(4, 4), at(4, 5))
+  state.rooms[0].enemies.push(Fighter.new(.Bandit, at(3, 4), Stats { health: 100, attack: 1, defense: 0, initiative: 1 }))
+  state.rooms[0].enemies[1].frozen = 9
+  state.enemies_act()
+  push(mut state, .Down)
+  for enemy in state.rooms[0].enemies {
+    if enemy.kind == .Bandit { assert enemy.stats.health == 70 }
+  }
+}
+
+test "a hurt guardian calls help one time" {
+  let state = duel(.LichKing, at(4, 4), at(7, 7))
+  state.rooms[0].enemies[0].stats.health = 500
+  state.step(shared.Input {})
+  assert state.rooms[0].enemies.len() == 3
+  state.rooms[0].enemies.retain { enemy => enemy.kind == .LichKing }
+  state.step(shared.Input {})
+  assert state.rooms[0].enemies.len() == 1
+}
+
+test "three guardians break three seals, and the king ends the run" {
+  let state = duel(.Ogre, at(4, 4), at(4, 5))
+  for number in 1..SEALS + 2 {
+    state.room = GUARDIAN_ROOM
+    state.swaps = (number - 1) * 6 + 4
+    state.rooms[state.room].enemies.clear()
+    state.rooms[state.room].enemies.push(Fighter.new(guardian_of(number), at(4, 4), Stats { health: 1, attack: 1, defense: 0, initiative: 1 }))
+    assert state.seals == number - 1 && !state.has_won
+    push(mut state, .Up)
+    calm(mut state)
+    assert state.picks == TRIAL_PICKS
+  }
+  assert state.seals == SEALS && state.has_won && state.save.wins == 1
+  let .Some(dialog) = state.dialog else { assert false; return }
+  assert dialog.encounter == .Victory
+  let other = state.clone()
+  for _ in 0..30 {
+    state.step(shared.Input {})
+    other.step(shared.Input {})
+  }
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert state.is_home && state.is_over()
+  other.step(shared.Input { pressed: shared.Action.Down.bit() })
+  other.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert !other.is_over() && other.dialog.is_none() && other.has_won
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert !state.is_over() && state.seals == 0 && !state.has_won && state.save.wins == 1
+}
+
+priv fn meet(encounter: Encounter) -> State {
+  let state = duel(.Bandit, at(4, 4), at(5, 9))
+  state.rooms[0].enemies.clear()
+  state.room = ENCOUNTER_ROOM
+  state.player.stats.defense = 5
+  state.rooms[state.room].offers.push(Offer { gift: .Stranger(encounter), cell: at(5, 8) })
+  push(mut state, .Up)
+  for _ in 0..DIALOG_WAIT {
+    state.step(shared.Input {})
+  }
+  assert state.dialog.is_some() && state.player.cell == at(5, 9)
+  state
+}
+
+test "each stranger has choices that do what they show" {
+  for encounter in [Encounter.Camp, .Altar, .Gambler, .Smith] {
+    let choices = encounter.choices()
+    for index in 0..choices.len() {
+      let state = meet(encounter)
+      for _ in 0..index {
+        state.step(shared.Input { pressed: shared.Action.Down.bit() })
+      }
+      let before = state.player.stats
+      let gain = state.choice_gain(choices[index])
+      let cost = state.choice_cost(choices[index])
+      state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+      assert state.dialog.is_none() && state.rooms[state.room].offers.is_empty()
+      let now = state.player.stats
+      match choices[index] {
+        .Rest => assert now.health == before.health + gain
+        .Train => assert now.attack == before.attack + gain
+        .Bleed | .Stake => assert now.health == before.health - cost
+        .ForgeSword => assert now.attack == before.attack + gain && now.defense == before.defense - cost
+        .ForgeShield => assert now.defense == before.defense + gain && now.attack == before.attack - cost
+        .Leave | .GoHome | .GoOn => assert now == before
+      }
+      calm(mut state)
+      assert state.is_valid()
+    }
+  }
+}
+
+test "who cannot pay cannot choose" {
+  let state = meet(.Altar)
+  state.player.stats.health = 1
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert state.dialog.is_some() && state.player.stats.health == 1 && state.counts.refusals == 1
+}
+
+test "each road has its stranger on the way" {
+  for seed in 1..40u64 {
+    let state = State.new(seed)
+    for index in [ENCOUNTER_ROOM, CAMP_ROOM] {
+      let strangers = [offer for offer in state.rooms[index].offers if offer.gift is .Stranger(_)]
+      assert strangers.len() == 1 && state.rooms[index].level.piece(strangers[0].cell).is_free()
+      assert strangers[0].cell != START_CELL
+    }
+  }
+}

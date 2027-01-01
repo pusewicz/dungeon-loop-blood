@@ -99,12 +99,14 @@ priv fn box_contains(outer: Box, inner: Box) -> bool {
 
 priv fn is_glyph(sprite: shared.Sprite) -> bool { sprite.extent == GLYPH_EXTENT && sprite.source.y >= GLYPH_ORIGIN.y }
 
+priv fn glyph_scale(sprite: shared.Sprite) -> f32 { sprite.size.y / GLYPH_EXTENT.y }
+
 priv fn is_shadow(picture: shared.Picture, index: u64, length: u64) -> bool {
   let next = index + length
   if next >= picture.sprites.len() { return false }
   let first = picture.sprites[index]
   let above = picture.sprites[next]
-  is_glyph(above) && above.source == first.source && above.position == first.position.subtract(shared.vec2(1.0, 1.0))
+  is_glyph(above) && above.source == first.source && above.position == first.position.subtract(shared.vec2(1.0, 1.0).scale(glyph_scale(first)))
 }
 
 priv fn text_length(picture: shared.Picture, index: u64) -> u64 {
@@ -112,7 +114,7 @@ priv fn text_length(picture: shared.Picture, index: u64) -> u64 {
   let length: u64 = 1
   while index + length < picture.sprites.len() {
     let next = picture.sprites[index + length]
-    let offset = shared.vec2(length.to_f32() * GLYPH_ADVANCE, 0.0)
+    let offset = shared.vec2(length.to_f32() * GLYPH_ADVANCE * glyph_scale(first), 0.0)
     if !is_glyph(next) || next.color != first.color || next.position != first.position.add(offset) { break }
     length += 1
   }
@@ -202,7 +204,7 @@ priv fn text_fault(picture: shared.Picture) -> str {
     }
     let length = text_length(picture, index)
     if !is_shadow(picture, index, length) {
-      texts.push(Box { position: shared.vec2(first.position.x + GLYPH_OVERHANG, first.position.y), size: shared.vec2(length.to_f32() * GLYPH_ADVANCE, GLYPH_EXTENT.y) })
+      texts.push(Box { position: shared.vec2(first.position.x + GLYPH_OVERHANG * glyph_scale(first), first.position.y), size: shared.vec2(length.to_f32() * GLYPH_ADVANCE, GLYPH_EXTENT.y).scale(glyph_scale(first)) })
     }
     index += length
   }
@@ -278,50 +280,56 @@ priv fn check_new(scene: Scene, language: shared.Language, layout: shared.Pictur
   Check { rules, state: State.new(rules), settings: shared.Settings { language, ..shared.Settings {} }, layout, atlas: atlas_size() }
 }
 
-test "each scene and menu page fits the picture" {
+priv fn check_scenes(language: shared.Language) {
   let layouts = all_layouts()
   assert layouts.len() >= OUTPUTS.len()
   for scene in SCENES {
-    for language in shared.LANGUAGES {
-      for layout in layouts {
-        let check = check_new(scene, language, layout)
-        assert check_frame(mut check, 0, 0.0) == ""
-        for page in PAGES {
-          assert check_page(mut check, page) == ""
-        }
+    for layout in layouts {
+      let check = check_new(scene, language, layout)
+      assert check_frame(mut check, 0, 0.0) == ""
+      for page in PAGES {
+        assert check_page(mut check, page) == ""
       }
     }
   }
 }
 
-test "each scene and menu page fits the picture with touch" {
+test "each scene and menu page fits the picture" { check_scenes(.English) }
+
+test "each scene and menu page fits the picture in German" { check_scenes(.German) }
+
+priv fn check_scenes_with_touch(language: shared.Language) {
   for scene in SCENES {
-    for language in shared.LANGUAGES {
-      for layout in all_layouts() {
-        let check = check_new(scene, language, layout)
-        check.device = .Touch
-        assert check_frame(mut check, 0, 0.0) == ""
-        for page in PAGES {
-          assert check_page(mut check, page) == ""
-        }
+    for layout in all_layouts() {
+      let check = check_new(scene, language, layout)
+      check.device = .Touch
+      assert check_frame(mut check, 0, 0.0) == ""
+      for page in PAGES {
+        assert check_page(mut check, page) == ""
       }
     }
   }
 }
 
-test "each tick of a bot game fits the picture" {
-  for language in shared.LANGUAGES {
-    for layout in all_layouts() {
-      let check = check_new(.Intro, language, layout)
-      check.settings.effects = language == .German
-      while !game.bot_finished(check.rules) && check.rules.tick < BOT_LIMIT_TICKS {
-        check.rules.step(game.bot_input(check.rules))
-        assert check_frame(mut check, 0, (check.rules.tick % 4).to_f32() / 4.0) == ""
-      }
-      assert game.bot_finished(check.rules)
+test "each scene and menu page fits the picture with touch" { check_scenes_with_touch(.English) }
+
+test "each scene and menu page fits the picture with touch in German" { check_scenes_with_touch(.German) }
+
+priv fn check_bot_game(language: shared.Language) {
+  for layout in all_layouts() {
+    let check = check_new(.Intro, language, layout)
+    check.settings.effects = language == .German
+    while !game.bot_finished(check.rules) && check.rules.tick < BOT_LIMIT_TICKS {
+      check.rules.step(game.bot_input(check.rules))
+      assert check_frame(mut check, 0, (check.rules.tick % 4).to_f32() / 4.0) == ""
     }
+    assert game.bot_finished(check.rules)
   }
 }
+
+test "each tick of a bot game fits the picture" { check_bot_game(.English) }
+
+test "each tick of a bot game fits the picture in German" { check_bot_game(.German) }
 
 priv fn readable(output: shared.Int2, display: f32, text: i32) -> bool {
   let result = true
@@ -469,3 +477,52 @@ test "a portrait picture keeps room and panel out of the unsafe parts" {
     assert places.scene_start.x == 0.0 && places.scene_end.x == layout.canvas.x.to_f32() && places.scene_end.y == places.panel.y
   }
 }
+
+priv fn goal_scenes() -> Vec<game.State> {
+  let scenes: Vec<game.State> = []
+  for encounter in [game.Encounter.Camp, .Altar, .Gambler, .Smith, .Victory] {
+    for chosen in 0..encounter.choices().len() {
+      let rules = scene_rules(.Play)
+      rules.tick = 500
+      rules.dialog = .Some(game.Dialog { encounter, cell: shared.Int2 { x: 5, y: 5 }, chosen, since: 400 })
+      scenes.push(rules)
+    }
+  }
+  for loop_index in 0..4u32 {
+    for passed in [20u64, 400] {
+      let rules = scene_rules(.Play)
+      rules.swaps = loop_index * rules.rooms.len().to_u32() + game.GUARDIAN_ROOM.to_u32()
+      rules.room = game.GUARDIAN_ROOM
+      rules.seals = loop_index
+      rules.tick = 1000
+      rules.entered = 1000 - passed
+      let guardian = game.Fighter.new(game.guardian_of(loop_index + 1), shared.Int2 { x: 5, y: 4 }, game.Stats { health: 999, attack: 99, defense: 9, initiative: 9 })
+      guardian.is_winded = loop_index == 2
+      rules.rooms[rules.room].enemies = [guardian]
+      scenes.push(rules)
+    }
+  }
+  let home = scene_rules(.Play)
+  home.seals = game.SEALS
+  home.has_won = true
+  home.is_home = true
+  home.save = game.Save { best_loop: 9999, kills: 99999, wins: 9999 }
+  scenes.push(home)
+  scenes
+}
+
+priv fn check_goal_scenes(language: shared.Language) {
+  for rules in goal_scenes() {
+    for layout in all_layouts() {
+      for device in [shared.Device.Keyboard, .Touch] {
+        let check = Check { rules: rules.clone(), state: State.new(rules), settings: shared.Settings { language, ..shared.Settings {} }, layout, device, atlas: atlas_size() }
+        assert check_frame(mut check, 0, 0.0) == ""
+        assert panel_fault(check.frame.picture) == ""
+      }
+    }
+  }
+}
+
+test "dialogs, guardians and the victory fit the picture" { check_goal_scenes(.English) }
+
+test "dialogs, guardians and the victory fit the picture in German" { check_goal_scenes(.German) }

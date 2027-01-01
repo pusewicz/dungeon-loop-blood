@@ -57,7 +57,7 @@ test "the start hint names the key" {
 
 test "the game texts have only small letters" {
   for language in shared.LANGUAGES {
-    for text in [Text.Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .Seed, .TakeOne, .Locked, .Start, .TryAgain] {
+    for text in [Text.Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .Winded, .SealBroken, .Victory, .Lost, .Wins, .Seed, .TakeOne, .Locked, .Start, .TryAgain, .PlayAgain] {
       assert small_has(text_get(language, text))
     }
   }
@@ -300,9 +300,9 @@ test "the whole menu works with taps, in both shapes of the picture" {
     let state = State.new(rules)
     let settings = shared.Settings {}
     let first = touch(mut state, rules, mut settings, 0, .None, layout)
-    assert !first.paused && first.menu_button.corner.y >= layout.safe_top.to_f32()
+    assert !first.paused && first.buttons[0].zone.corner.y >= layout.safe_top.to_f32()
     let open = touch(mut state, rules, mut settings, shared.Action.Menu.bit(), .None, layout)
-    assert open.paused && open.menu_button == shared.Zone {}
+    assert open.paused && open.buttons.is_empty()
     assert touch(mut state, rules, mut settings, 0, .Some(shared.vec2(0.0, 0.0)), layout).paused && state.menu.page == .Main
     let _ = touch(mut state, rules, mut settings, 0, .Some(middle_of(state.menu.row(1, layout))), layout)
     assert state.menu.page == .Settings
@@ -332,4 +332,77 @@ test "a change to touch keeps the chosen item of the open menu" {
   assert page_items(.Settings, true)[state.menu.item] == .Back
   let _ = press(mut state, rules, mut settings, .Menu)
   assert state.menu.page == .Main
+}
+
+test "a door stands upright when it is closed and when it is open" {
+  for number in 0..40u64 {
+    let rules = game.State.new(number)
+    for room in rules.rooms {
+      for cell in [room.entrance(), shared.Int2 { x: room.entrance().x, y: 0 }] {
+        if room.level.piece(cell) != .Door { continue }
+        let other = room.clone()
+        other.entrance_open = true
+        other.exit_open = true
+        assert piece_stands(room, cell) && piece_stands(other, cell)
+      }
+    }
+  }
+}
+
+test "the fonts have each letter of the dialogs, the goal and the guardians" {
+  let rules = game.State.new(7)
+  for language in shared.LANGUAGES {
+    for encounter in game.ENCOUNTERS {
+      assert font_has(encounter_name(encounter, language))
+      assert small_has(encounter_line(encounter, language))
+      for choice in encounter.choices() {
+        assert font_has(choice_text(rules, choice, language))
+      }
+    }
+    assert small_has(whole_goal(language))
+    for kind in game.KINDS {
+      assert font_has(guardian_name(kind, language)) && small_has(guardian_name(kind, language))
+    }
+    for room in 0..rules.rooms.len() {
+      for swaps in 0..5u32 {
+        for has_won in [false, true] {
+          let state = rules.clone()
+          state.room = room
+          state.swaps = swaps * 6
+          state.has_won = has_won
+          assert small_has(distance_text(state, language))
+          if banner_lines(state, language) is .Some(lines) { assert font_has(lines.0) && small_has(lines.1) }
+        }
+      }
+    }
+  }
+}
+
+test "a tap on a row of a dialog chooses it, and a second tap takes it" {
+  for encounter in game.ENCOUNTERS {
+    let count = encounter.choices().len()
+    for first in 0..count {
+      for wanted in 0..count {
+        let rules = game.State.new(7)
+        rules.scene = .Play
+        rules.tick = 400
+        rules.dialog = .Some(game.Dialog { encounter, cell: shared.Int2 { x: 5, y: 5 }, chosen: first, since: 300 })
+        let taps: u64 = 0
+        while taps < 3 {
+          let frame = shared.Frame {}
+          frame.clear(shared.picture_layout(shared.CANVAS_PORTRAIT, shared.PICTURE_KIND))
+          let places = places_of(frame.picture.layout)
+          draw_dialog(rules, true, .English, places, mut frame)
+          assert frame.is_asking && frame.buttons.len() == count
+          let action = frame.buttons[wanted].action
+          taps += 1
+          if action == .Primary { break }
+          rules.step(shared.Input { pressed: action.bit() })
+        }
+        assert taps <= 2
+        let .Some(open) = rules.dialog else { assert false; return }
+        assert open.chosen == wanted
+      }
+    }
+  }
 }

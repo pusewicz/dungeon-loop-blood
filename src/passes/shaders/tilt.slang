@@ -1,6 +1,6 @@
 static const int CELLS = 11;
 static const float CELL = 16.0;
-static const int MARCH_STEPS = 40;
+static const int MARCH_STEPS = 16;
 
 struct Tilt {
   float4 frame;
@@ -10,6 +10,13 @@ struct Tilt {
   float4 focus;
   float4 back;
   float4 view;
+  float4 sky_top;
+  float4 sky_low;
+  float4 ridge;
+  float4 moon;
+  float4 land;
+  float4 road;
+  float4 heaven;
   float4 walls[3];
 }
 
@@ -21,6 +28,7 @@ struct Hit {
   float height;
   float depth;
   int face;
+  bool is_sky;
 }
 
 bool is_wall(float2 place) {
@@ -54,6 +62,20 @@ Hit trace(float2 canvas) {
   hit.height = 0.0;
   hit.depth = last;
   hit.face = 0;
+  hit.is_sky = false;
+  float horizon = tilt.world.y - tilt.heaven.z;
+  float end = (tilt.camera.y + tilt.lens.y * tilt.lens.w - horizon) / max(tilt.lens.w + slope.y * tilt.lens.z, 0.01);
+  if (fall <= 0.01 || end < last) {
+    float3 at = ray_place(slope, end);
+    hit.place = at.xy;
+    hit.height = at.z;
+    hit.depth = end;
+    hit.is_sky = true;
+    return hit;
+  }
+  float2 from = ray_place(slope, first).xy - tilt.world.xy;
+  float2 to = hit.place - tilt.world.xy;
+  if (any(max(from, to) < 0.0) || any(min(from, to) > tilt.world.z)) return hit;
   float before = first;
   for (int index = 0; index <= MARCH_STEPS; index++) {
     float depth = lerp(first, last, float(index) / float(MARCH_STEPS));

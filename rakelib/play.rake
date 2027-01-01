@@ -91,7 +91,7 @@ FLASH_AREA = 0.25
 FLASHES_PER_SECOND = 3
 
 def world_brightness(video)
-  filter = "crop=ih:ih:0:0,scale=#{FLASH_SIDE}:#{FLASH_SIDE}:flags=area,format=gray"
+  filter = "crop='min(iw,ih)':'min(iw,ih)':0:'if(gt(ih,iw),ih*2/3-iw,0)',scale=#{FLASH_SIDE}:#{FLASH_SIDE}:flags=area,format=gray"
   output, status = Open3.capture2("ffmpeg", "-loglevel", "error", "-i", video, "-vf", filter, "-f", "rawvideo", "-", binmode: true)
   abort "ffmpeg cannot read #{video}" unless status.success?
   output.bytes.each_slice(FLASH_SIDE * FLASH_SIDE).map { |frame| frame.map { |value| (value / 255.0)**2.2 } }
@@ -106,6 +106,52 @@ def flash_frames(frames)
     flashes << index if flashes.empty? || index - flashes.last >= FLASH_FRAMES
   end
   flashes
+end
+
+EMPTY_BLOCK = 24
+EMPTY_COLOR = [23, 23, 38].freeze
+EMPTY_JUMP = 4
+EMPTY_LIMIT = 0.01
+WORLD_SHAPES = {
+  "phone" => [1206, 2622], "tablet" => [2064, 2752], "tablet-wide" => [2752, 2064], "wide" => [1280, 720], "odd" => [1111, 777]
+}.freeze
+WORLD_MOMENTS = [[5, 3.9], [5, 4.1], [5, 12], [12, 16], [29, 24], [61, 9]].freeze
+
+def empty_block?(pixels, stride, left, top)
+  (0...EMPTY_BLOCK).step(3).all? do |line|
+    row = pixels.byteslice(((top + line) * stride) + (left * 3), EMPTY_BLOCK * 3)
+    row.bytes.each_slice(3).all? { |color| color.zip(EMPTY_COLOR).all? { |value, wanted| (value - wanted).abs <= EMPTY_JUMP } }
+  end
+end
+
+def empty_part(picture, width, height)
+  area = height > width ? [width, (height * 2 / 3) - EMPTY_BLOCK] : [(width * 0.72).to_i, height]
+  columns, rows = area.map { |side| side / EMPTY_BLOCK }
+  filter = "crop=#{columns * EMPTY_BLOCK}:#{rows * EMPTY_BLOCK}:0:0,format=rgb24"
+  pixels, status = Open3.capture2("ffmpeg", "-loglevel", "error", "-i", picture, "-vf", filter, "-f", "rawvideo", "-", binmode: true)
+  abort "ffmpeg cannot read #{picture}" unless status.success?
+  stride = columns * EMPTY_BLOCK * 3
+  count = rows.times.sum { |row| columns.times.count { |column| empty_block?(pixels, stride, column * EMPTY_BLOCK, row * EMPTY_BLOCK) } }
+  count.to_f / (rows * columns)
+end
+
+def empty_view(name, width, height, index)
+  seed, from = WORLD_MOMENTS[index]
+  directory = "#{RECORD_DIR}/empty/#{name}-#{index}"
+  size = ["-width:#{width}", "-height:#{height}"]
+  command = [host_binary(:release), "-record:#{directory}", "-data:#{directory}/data", "-bot", "-seed:#{seed}", "-from:#{from}", *size]
+  abort "No picture of #{name}" unless system(*command, out: File::NULL)
+  [empty_part("#{directory}/picture.png", width, height), "#{name}, seed #{seed}, second #{from}"]
+end
+
+desc "Fail if a part of the view outside the panel is empty, in all shapes of the window; needs ffmpeg"
+task empty: "build:release" do
+  views = WORLD_SHAPES.flat_map do |name, (width, height)|
+    WORLD_MOMENTS.each_index.map { |index| Thread.new { empty_view(name, width, height, index) } }.map(&:value)
+  end
+  part, place = views.max
+  puts "At most #{(part * 100).round(1)} % of the view is empty: #{place}"
+  abort "The world does not fill the view" if part > EMPTY_LIMIT
 end
 
 desc "Fail if a bot game flashes a large part of the picture too often; needs ffmpeg (SEED, SECONDS)"

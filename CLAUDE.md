@@ -11,6 +11,12 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - The numbers of the enemies and gifts are in `room.blood`. After a change, the test of 100 bot runs in `game_tests.blood` checks how long a run lasts.
 - `relic.blood` has the charms and each wound, and `magic.blood` the spells, critical hits, spikes and the die. Every wound goes through `State.wound_enemy` or `State.hurt_player`.
   After a change of a number, run `rake balance` and `KILLS=1000 rake balance`: no taste may be the best on all seeds, and every run must end.
+- `guardian.blood` has the goal: `SEALS`, the guardian of each loop, and `Plan`, the cells that an enemy will hit in the next turn. The view draws `Room.planned_cells` in red, and the bot steps out of them with `State.is_threatened`.
+- `encounter.blood` has the dialogs: an `Encounter` with its `Choice`s. While `State.dialog` is open, nothing else acts. A new one needs its choices, cost and gain there, an answer in `bot.blood`, and its texts in `src/view/dialog.blood`.
+- A blow of the knight always hits, and `first_chance` is the chance to parry a blow.
+- `src/view/goal.blood` draws the banner, the seals and the bar of the guardian, and `src/view/sky.blood` has the `Mood` of each loop: light, sky, moon. The sky and the land outside the room are in `ground.frag.slang`.
+- No part of the view may be empty: `rake empty` measures it in five shapes of the window.
+- A piece must look the same way in all its states: a door stands upright, open or closed.
 - `src/view/particles.blood` draws the particles. It has no state: each place comes from the tick, the age of a mark and `mix_number`. A new `MarkKind` needs its case there, in `view.blood` and in `salt`.
 - `src/view/charms.blood` has the tiles, names and captions of charms and spells. A caption has at most `CAPTION_WIDTH`, only ASCII.
 - `src/view/panel.blood` draws the panel. Its numbers come from `State.enemy_blow`, `hits_needed`, `first_chance`, `attack_now` and `gift_gain` of the rules: never calculate them again in the view.
@@ -59,7 +65,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `rake shot SEED=7 AT=4`: save a picture without a window. The same seed and time give the same bytes on the same graphics driver. It also saves `sound.wav`, from the start to that time.
 - `rake record SEED=7 SECONDS=10`: save a video with sound. The game gives the frames to ffmpeg through a pipe, so it needs ffmpeg.
 - `rake playtest SEEDS=500`: the bot must finish each seed, and `is_valid` must accept each state. It prints a hash of the last states.
-- `rake balance`: play 200 runs to the death with each taste in gifts. `SEEDS` and `KILLS` change it.
+- `rake balance`: play 200 runs to the death with each taste in gifts. `SEEDS`, `KILLS` and `SKILL` change it.
 - `rake reference:check`: compare pictures, sound and states with `references`. Only a person decides about `reference:update`.
   `reference:results` leaves out the pictures, which are different on another graphics card or driver. CI uses it.
 - `rake check`: doctor, lint, the tests with the address and the thread sanitizer and at full speed, bot games and references. Run it before a release.
@@ -139,7 +145,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
   The sprites before `lit_sprites` get light, water and glow. The later ones (panel, numbers, menu) are drawn over them without effects.
 - The passes with effects: sprites, `light`, two times `blur`, the later sprites, and `present`, which adds the glow at the size of the window. Without effects, only the sprites.
 - `light_uniforms` in `src/passes/screen.blood` and `Scene` in `light.frag.slang` have the same order. Use only `float4` there, because Metal and Vulkan pack other types differently.
-- Do not let an effect flash a large part of the picture more than three times in a second. `rake flashes SEED=61` measures it in a bot game.
+- Do not let an effect flash a large part of the picture more than three times in a second. `rake flashes SEED=61` measures it in a bot game, and `PHONE=1` in portrait.
 - The 2.5D camera is on with `Settings.effects`, and without it the picture is flat. It is `src/shared/camera.blood`, `src/passes/tilt.blood` and `tilt.slang`. The rules and the light stay flat. `ground.frag` traces the floor and the walls,
   `stand.frag` draws the sprites that stand, from far to near, and `focus.frag` blurs what is far from the knight in depth.
   The view draws the ground first, calls `Picture.lay_ground`, and then `Picture.stand` with the foot of each sprite. `Tilt` in `tilt.slang` and `tilt_uniforms` have the same order.

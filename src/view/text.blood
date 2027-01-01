@@ -8,6 +8,7 @@ pub enum Text {
   Foes
   First
   Dodge
+  Winded
   Potions
   ExitOpen
   Full
@@ -21,6 +22,11 @@ pub enum Text {
   Cleared
   Magic
   Jackpot
+  SealBroken
+  Victory
+  Lost
+  Free
+  Wins
   TakeOne
   Locked
   Seed
@@ -29,6 +35,8 @@ pub enum Text {
   Tap
   StartTouch
   TryAgainTouch
+  PlayAgain
+  PlayAgainTouch
   Paused
   Continue
   Settings
@@ -55,8 +63,8 @@ pub enum Text {
   ResetControls
 }
 
-pub const TEXTS: [Text; 51] = [
-  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .TakeOne, .Locked, .Seed, .Start, .TryAgain, .Tap, .StartTouch, .TryAgainTouch,
+pub const TEXTS: [Text; 59] = [
+  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Winded, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .SealBroken, .Victory, .Lost, .Free, .Wins, .TakeOne, .Locked, .Seed, .Start, .TryAgain, .Tap, .StartTouch, .TryAgainTouch, .PlayAgain, .PlayAgainTouch,
   .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
   .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
@@ -68,8 +76,9 @@ priv fn english(text: Text) -> str {
     .Best => "Best %d"
     .Defeated => "Defeated %d"
     .Foes => "Foes %d"
-    .First => "1st"
+    .First => "Parry"
     .Dodge => "Dodge!"
+    .Winded => "Tired"
     .Potions => "Potions"
     .ExitOpen => "Exit open"
     .Full => "Full"
@@ -83,6 +92,11 @@ priv fn english(text: Text) -> str {
     .Cleared => "Cleared!"
     .Magic => "Magic"
     .Jackpot => "JACKPOT!"
+    .SealBroken => "Seal broken!"
+    .Victory => "Victory!"
+    .Lost => "Lost!"
+    .Free => "You are free"
+    .Wins => "Victories %d"
     .TakeOne => "Take %d"
     .Locked => "Locked"
     .Seed => "Seed"
@@ -91,6 +105,8 @@ priv fn english(text: Text) -> str {
     .Tap => "Tap"
     .StartTouch => "Tap to start"
     .TryAgainTouch => "Tap to try again"
+    .PlayAgain => "Press @ to play again"
+    .PlayAgainTouch => "Tap to play again"
     .Paused => "PAUSED"
     .Continue => "Continue"
     .Settings => "Settings"
@@ -124,8 +140,9 @@ priv fn german(text: Text) -> str {
     .Best => "Rekord %d"
     .Defeated => "Besiegt %d"
     .Foes => "Feinde %d"
-    .First => "1."
+    .First => "Wehr"
     .Dodge => "Weg da!"
+    .Winded => "Matt"
     .Potions => "Heilung"
     .ExitOpen => "Weg frei"
     .Full => "Voll"
@@ -139,6 +156,11 @@ priv fn german(text: Text) -> str {
     .Cleared => "Geschafft!"
     .Magic => "Magie"
     .Jackpot => "JACKPOT!"
+    .SealBroken => "Siegel zerbrochen!"
+    .Victory => "Sieg!"
+    .Lost => "Verloren!"
+    .Free => "Du bist frei"
+    .Wins => "Siege %d"
     .TakeOne => "Nimm %d"
     .Locked => "Zu"
     .Seed => "Code"
@@ -147,6 +169,8 @@ priv fn german(text: Text) -> str {
     .Tap => "Tippen"
     .StartTouch => "Tippen zum Starten"
     .TryAgainTouch => "Tippen: neuer Versuch"
+    .PlayAgain => "Neues Spiel mit @"
+    .PlayAgainTouch => "Tippen: neues Spiel"
     .Paused => "PAUSE"
     .Continue => "Weiter"
     .Settings => "Einstellungen"

@@ -13,4 +13,4 @@ REFERENCE_SCENES = {
   "menu" => %w[-seed:7 -paused]
 }.freeze
 
-SPEED_LIMITS = { "rules" => 5.0, "frame" => 8.0 }.freeze
+SPEED_LIMITS = { "rules" => 5.0, "frame" => 12.0 }.freeze

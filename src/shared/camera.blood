@@ -5,6 +5,7 @@ pub const CAMERA_COS: f32 = 0.6896552
 pub const CAMERA_DISTANCE: f32 = 260.0
 pub const CAMERA_LENS: f32 = 292.0
 pub const WALL_HEIGHT: f32 = 9.0
+pub const HORIZON: f32 = 136.0
 
 @derive(Copy, Eq)
 pub struct Camera {

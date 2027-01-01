@@ -1,0 +1,133 @@
+namespace view
+
+const BANNER_TICKS: u64 = 130
+const BANNER_FADE: f32 = 14.0
+const BANNER_HEIGHT: f32 = 36.0
+const LOW_BANNER_HEIGHT: f32 = 24.0
+const GEM: f32 = 5.0
+const GEM_STEP: f32 = 7.0
+const BOSS_BAR_WIDTH: f32 = 104.0
+
+pub fn guardian_name(kind: game.Kind, language: shared.Language) -> str {
+  match kind {
+    .Ogre => match language { .English => "Ogre", .German => "Oger" }
+    .Broodmother => match language { .English => "Broodmother", .German => "Brutmutter" }
+    .Warlock => match language { .English => "Warlock", .German => "Hexer" }
+    .LichKing => match language { .English => "Lich King", .German => "Lichherr" }
+    .Knight | .Bandit | .Bat | .Ghost | .Orc | .Spider | .Slime | .Slimelet | .Skeleton | .Mage => ""
+  }
+}
+
+priv fn loop_name(number: u32, language: shared.Language) -> str {
+  match (number - 1) % 4 {
+    0 => match language { .English => "Dusk", .German => "Abend" }
+    1 => match language { .English => "Night", .German => "Nacht" }
+    2 => match language { .English => "Blood moon", .German => "Blutmond" }
+    _ => match language { .English => "Witch light", .German => "Hexenlicht" }
+  }
+}
+
+pub fn whole_goal(language: shared.Language) -> str {
+  match language {
+    .English => "Break 3 seals. Slay the Lich King."
+    .German => "Brich 3 Siegel. Besiege den Lichherr."
+  }
+}
+
+pub fn next_guardian(rules: game.State) -> game.Kind {
+  game.guardian_of(if rules.room <= game.GUARDIAN_ROOM { rules.loop_number() } else { rules.loop_number() + 1 })
+}
+
+pub fn rooms_to_guardian(rules: game.State) -> u64 { (game.GUARDIAN_ROOM + rules.rooms.len() - rules.room) % rules.rooms.len() }
+
+pub fn distance_text(rules: game.State, language: shared.Language) -> str {
+  let count = rooms_to_guardian(rules)
+  match language {
+    .English => if count == 0 { if rules.guardian().is_some() { "is here!" } else { "is dead!" } } else if count == 1 { "next room" } else { "in $count rooms" }
+    .German => if count == 0 { if rules.guardian().is_some() { "ist hier!" } else { "ist tot!" } } else if count == 1 { "im naechsten" } else { "in $count Orten" }
+  }
+}
+
+pub fn draw_gems(rules: game.State, place: shared.Vec2, mut frame: shared.Frame) {
+  for index in 0..game.SEALS + 1 {
+    let left = place.add(shared.vec2(index.to_f32() * GEM_STEP, 0.0))
+    let is_king = index == game.SEALS
+    let is_done = if is_king { rules.has_won } else { rules.seals > index }
+    let color = if is_done { if is_king { GOLD } else { ICE } } else if is_king { RED } else { DIM }
+    draw_box(mut frame, left.add(shared.vec2(2.0, 0.0)), shared.vec2(1.0, GEM), color)
+    draw_box(mut frame, left.add(shared.vec2(1.0, 1.0)), shared.vec2(3.0, GEM - 2.0), color)
+    draw_box(mut frame, left.add(shared.vec2(0.0, 2.0)), shared.vec2(GEM, 1.0), color)
+    if !is_done { draw_box(mut frame, left.add(shared.vec2(2.0, 1.0)), shared.vec2(1.0, 3.0), DARK) }
+  }
+}
+
+pub fn enlarge(first: u64, center: shared.Vec2, scale: f32, mut frame: shared.Frame) {
+  for index in first..frame.picture.sprites.len() {
+    let sprite = frame.picture.sprites[index]
+    frame.picture.sprites[index].position = center.add(sprite.position.subtract(center).scale(scale)).floor()
+    frame.picture.sprites[index].size = sprite.size.scale(scale)
+  }
+}
+
+pub fn draw_title_text(text: str, center: shared.Vec2, scale: f32, color: shared.Color, mut frame: shared.Frame) {
+  let first = frame.picture.sprites.len()
+  let left = shared.vec2(center.x - (text_width(text) / 2.0).floor(), center.y)
+  draw_text(mut frame, text, left, color)
+  enlarge(first, center, scale, mut frame)
+}
+
+priv fn banner_lines(rules: game.State, language: shared.Language) -> Option<(str, str)> {
+  let number = rules.loop_number()
+  if rules.room == 0 {
+    let second = if number == 1 { whole_goal(language) } else {
+      match language {
+        .English => if number <= game.SEALS { "${rules.seals} of ${game.SEALS} seals broken" } else if rules.has_won { "No end, no mercy" } else { "All seals are broken" }
+        .German => if number <= game.SEALS { "${rules.seals} von ${game.SEALS} Siegeln gebrochen" } else if rules.has_won { "Kein Ende, keine Gnade" } else { "Alle Siegel sind gebrochen" }
+      }
+    }
+    return .Some((loop_name(number, language), second))
+  }
+  if rules.room != game.GUARDIAN_ROOM { return .None }
+  let line = match language {
+    .English => if number <= game.SEALS { "guards seal $number" } else { "Slay him and be free" }
+    .German => if number <= game.SEALS { "bewacht Siegel $number" } else { "Besiege ihn und sei frei" }
+  }
+  .Some((guardian_name(game.guardian_of(number), language), line))
+}
+
+pub fn scene_top(places: Places, frame: shared.Frame) -> f32 { std.f32.max(places.scene_start.y, frame.picture.layout.safe_top.to_f32()) }
+
+pub fn draw_banner(rules: game.State, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let age = rules.tick - rules.entered
+  if age >= BANNER_TICKS || rules.is_over() || rules.dialog.is_some() { return }
+  let .Some(lines) = banner_lines(rules, language) else { return }
+  let start = shared.clamp_f32(age.to_f32() / BANNER_FADE, 0.0, 1.0)
+  let end = shared.clamp_f32((BANNER_TICKS - age).to_f32() / BANNER_FADE, 0.0, 1.0)
+  let alpha = std.f32.min(start, end)
+  let width = places.scene_end.x - places.scene_start.x
+  let middle = (places.scene_start.x + width / 2.0).floor()
+  let top = scene_top(places, frame) + if places.portrait { 22.0 } else { 0.0 }
+  let height = if places.portrait { BANNER_HEIGHT } else { LOW_BANNER_HEIGHT }
+  draw_box(mut frame, shared.vec2(places.scene_start.x, top), shared.vec2(width, height), shared.Color { a: 0.72 * alpha, ..DARK })
+  for edge in [top, top + height - 1.0] {
+    let wide = (width * start).floor()
+    draw_box(mut frame, shared.vec2(middle - (wide / 2.0).floor(), edge), shared.vec2(wide, 1.0), shared.Color { a: alpha, ..ACCENT })
+  }
+  draw_title_text(lines.0, shared.vec2(middle, top + if places.portrait { 1.0 } else { 0.0 }), if places.portrait { 2.0 } else { 1.0 }, shared.Color { a: alpha, ..GOLD }, mut frame)
+  draw_small_centered(mut frame, lines.1, shared.vec2(middle, top + height - 9.0), shared.Color { a: alpha, ..LIGHT })
+}
+
+pub fn draw_guardian_bar(rules: game.State, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let .Some(guardian) = rules.guardian() else { return }
+  if rules.tick - rules.entered < BANNER_TICKS || rules.is_over() { return }
+  let middle = ((places.scene_start.x + places.scene_end.x) / 2.0).floor()
+  let top = scene_top(places, frame) + 3.0
+  let left = middle - BOSS_BAR_WIDTH / 2.0
+  let name = guardian_name(guardian.kind, language)
+  draw_box(mut frame, shared.vec2(left - 2.0, top), shared.vec2(BOSS_BAR_WIDTH + 4.0, 22.0), shared.Color { a: 0.72, ..DARK })
+  draw_text(mut frame, name, shared.vec2(middle - (text_width(name) / 2.0).floor(), top), LIGHT)
+  draw_box(mut frame, shared.vec2(left, top + 15.0), shared.vec2(BOSS_BAR_WIDTH, 5.0), shared.Color { a: 1.0 })
+  let filled = (health_part(guardian) * BOSS_BAR_WIDTH).ceil()
+  if filled > 0.0 { draw_box(mut frame, shared.vec2(left, top + 15.0), shared.vec2(filled, 5.0), if guardian.frozen > 0 { ICE } else { RED }) }
+  draw_box(mut frame, shared.vec2(middle, top + 15.0), shared.vec2(1.0, 5.0), DARK)
+}

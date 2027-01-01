@@ -72,6 +72,22 @@ pub struct Wave {
   pub strength: f32
 }
 
+@derive(Copy, Eq)
+pub struct Sky {
+  pub top: Color = Color {}
+  pub low: Color = Color {}
+  pub ridge: Color = Color {}
+  pub moon: Color = Color {}
+  pub land: Color = Color {}
+  pub road: Color = Color {}
+  pub moon_place: Vec2 = Vec2 {}
+  pub moon_size: f32 = 0.0
+  pub lantern: Vec2 = Vec2 {}
+  pub lantern_light: f32 = 0.0
+  pub stars: f32 = 0.0
+  pub seed: f32 = 0.0
+}
+
 pub struct Effects {
   pub enabled: bool = false
   pub seconds: f32 = 0.0
@@ -95,6 +111,7 @@ pub struct Effects {
   pub waves: Vec<Wave> = []
   pub lit_sprites: u64 = 0
   pub camera: Camera = Camera {}
+  pub sky: Sky = Sky {}
   pub walls: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   pub ground_sprites: u64 = 0
   pub feet: Vec<f32> = []
@@ -126,9 +143,8 @@ pub fn canvas_smallest(output: Int2) -> Int2 {
 pub fn picture_layout(output: Int2, kind: PictureKind) -> PictureLayout {
   let smallest = canvas_smallest(output)
   if kind == .Fixed {
-    if smallest == CANVAS_SMALLEST { return PictureLayout { pixels: CANVAS_SMALLEST, canvas: CANVAS_SMALLEST, scale: 1 } }
-    let steps = whole_steps(output, smallest)
-    let canvas = Int2 { x: output.x / steps, y: output.y / steps }
+    let steps = max_i32(whole_steps(output, smallest), 1)
+    let canvas = Int2 { x: max_i32((output.x + steps - 1) / steps, smallest.x), y: max_i32((output.y + steps - 1) / steps, smallest.y) }
     return PictureLayout { pixels: canvas, canvas, scale: 1 }
   }
   let pixels = Int2 { x: max_i32(output.x, smallest.x), y: max_i32(output.y, smallest.y) }

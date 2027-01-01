@@ -1,0 +1,130 @@
+namespace view
+
+const MOON_HEIGHT: f32 = 58.0
+const LEAST_OPEN: f32 = 0.45
+
+@derive(Copy)
+pub struct Mood {
+  pub shadow: shared.Color
+  pub bright: shared.Color
+  pub top: shared.Color
+  pub low: shared.Color
+  pub ridge: shared.Color
+  pub moon: shared.Color
+  pub moon_size: f32
+  pub stars: f32
+}
+
+const DUSK: Mood = Mood {
+  shadow: shared.Color { r: 0.66, g: 0.56, b: 0.92 },
+  bright: shared.Color { r: 1.0, g: 0.93, b: 0.86 },
+  top: shared.Color { r: 0.14, g: 0.12, b: 0.34 },
+  low: shared.Color { r: 0.86, g: 0.42, b: 0.34 },
+  ridge: shared.Color { r: 0.24, g: 0.15, b: 0.32 },
+  moon: shared.Color { r: 1.0, g: 0.86, b: 0.64 },
+  moon_size: 11.0,
+  stars: 0.5,
+}
+
+const NIGHT: Mood = Mood {
+  shadow: shared.Color { r: 0.42, g: 0.64, b: 0.98 },
+  bright: shared.Color { r: 0.88, g: 0.98, b: 1.0 },
+  top: shared.Color { r: 0.05, g: 0.08, b: 0.22 },
+  low: shared.Color { r: 0.2, g: 0.4, b: 0.6 },
+  ridge: shared.Color { r: 0.09, g: 0.14, b: 0.3 },
+  moon: shared.Color { r: 0.86, g: 0.95, b: 1.0 },
+  moon_size: 13.0,
+  stars: 1.0,
+}
+
+const BLOOD_MOON: Mood = Mood {
+  shadow: shared.Color { r: 0.92, g: 0.44, b: 0.58 },
+  bright: shared.Color { r: 1.06, g: 0.86, b: 0.82 },
+  top: shared.Color { r: 0.14, g: 0.04, b: 0.12 },
+  low: shared.Color { r: 0.62, g: 0.17, b: 0.2 },
+  ridge: shared.Color { r: 0.24, g: 0.07, b: 0.14 },
+  moon: shared.Color { r: 1.0, g: 0.36, b: 0.28 },
+  moon_size: 17.0,
+  stars: 0.4,
+}
+
+const WITCH_LIGHT: Mood = Mood {
+  shadow: shared.Color { r: 0.5, g: 0.84, b: 0.66 },
+  bright: shared.Color { r: 0.94, g: 1.0, b: 0.84 },
+  top: shared.Color { r: 0.04, g: 0.1, b: 0.14 },
+  low: shared.Color { r: 0.3, g: 0.62, b: 0.42 },
+  ridge: shared.Color { r: 0.07, g: 0.18, b: 0.17 },
+  moon: shared.Color { r: 0.76, g: 1.0, b: 0.7 },
+  moon_size: 15.0,
+  stars: 0.7,
+}
+
+const DAWN: Mood = Mood {
+  shadow: shared.Color { r: 0.94, g: 0.82, b: 0.88 },
+  bright: shared.Color { r: 1.08, g: 1.0, b: 0.88 },
+  top: shared.Color { r: 0.3, g: 0.5, b: 0.82 },
+  low: shared.Color { r: 1.0, g: 0.76, b: 0.5 },
+  ridge: shared.Color { r: 0.4, g: 0.34, b: 0.52 },
+  moon: shared.Color { r: 1.0, g: 0.95, b: 0.7 },
+  moon_size: 15.0,
+  stars: 0.0,
+}
+
+const MOODS: [Mood; 4] = [DUSK, NIGHT, BLOOD_MOON, WITCH_LIGHT]
+
+pub fn mood_of(rules: game.State) -> Mood {
+  if rules.has_won && rules.loop_number() == game.SEALS + 1 { return DAWN }
+  MOODS[(rules.loop_number() - 1).to_u64() % MOODS.len()]
+}
+
+pub fn land_of(biome: game.Biome) -> shared.Color {
+  match biome {
+    .Forest => shared.Color { r: 0.2, g: 0.33, b: 0.22 }
+    .Marsh => shared.Color { r: 0.17, g: 0.3, b: 0.31 }
+    .Graveyard => shared.Color { r: 0.3, g: 0.27, b: 0.34 }
+  }
+}
+
+pub fn road_of(biome: game.Biome) -> shared.Color {
+  match biome {
+    .Forest => shared.Color { r: 0.36, g: 0.27, b: 0.21 }
+    .Marsh => shared.Color { r: 0.3, g: 0.27, b: 0.24 }
+    .Graveyard => shared.Color { r: 0.37, g: 0.31, b: 0.32 }
+  }
+}
+
+priv fn entered_part(rules: game.State) -> f32 { shared.clamp_f32((rules.tick - rules.entered).to_f32() / IRIS_TICKS, 0.0, 1.0) }
+
+pub fn opened_part(rules: game.State) -> f32 {
+  let opened = entered_part(rules)
+  LEAST_OPEN + (1.0 - LEAST_OPEN) * opened * opened
+}
+
+priv fn lit_land(color: shared.Color, mood: Mood, light: f32) -> shared.Color {
+  shared.Color {
+    r: color.r * (mood.shadow.r * 0.5 + mood.bright.r * 0.3) * light,
+    g: color.g * (mood.shadow.g * 0.5 + mood.bright.g * 0.3) * light,
+    b: color.b * (mood.shadow.b * 0.5 + mood.bright.b * 0.3) * light,
+  }
+}
+
+pub fn sky_of(rules: game.State) -> shared.Sky {
+  let mood = mood_of(rules)
+  let biome = rules.rooms[rules.room].level.biome
+  let light = opened_part(rules) * (0.85 - 0.4 * death_part(rules))
+  let number = mix_number(rules.seed, rules.room, 401)
+  shared.Sky {
+    top: mood.top,
+    low: mood.low,
+    ridge: mood.ridge,
+    moon: mood.moon,
+    land: lit_land(land_of(biome), mood, light),
+    road: lit_land(road_of(biome), mood, light),
+    moon_place: shared.vec2(40.0 + 96.0 * part_of(number), MOON_HEIGHT + 10.0 * part_of(number >> 12)),
+    moon_size: mood.moon_size,
+    lantern: cell_middle(shared.Vec2 {}, rules.player.position),
+    lantern_light: entered_part(rules) * (1.0 - death_part(rules)),
+    stars: mood.stars,
+    seed: part_of(number >> 24) * 50.0,
+  }
+}

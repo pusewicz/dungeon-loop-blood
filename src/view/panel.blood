@@ -15,7 +15,7 @@ const MOST_ROWS: u64 = 3
 const ROW_TEXT: f32 = 24.0
 const ROW_WIDTH: f32 = 33.0
 const MOST_PIPS: i32 = 8
-const BEST_TOP: f32 = 150.0
+const GOAL_TOP: f32 = 143.0
 const SEED_TOP: f32 = 157.0
 const ROUTE_STEP: f32 = 9.0
 const LOW_HEALTH: f32 = 0.3
@@ -49,7 +49,7 @@ priv fn draw_route(rules: game.State, place: shared.Vec2, mut frame: shared.Fram
     let left = index.to_f32() * ROUTE_STEP
     if rules.rooms[index].level.is_hall {
       draw_box(mut frame, place.add(shared.vec2(left, 0.0)), shared.vec2(7.0, 5.0), color)
-      if index >= rules.room { draw_box(mut frame, place.add(shared.vec2(left + 1.0, 1.0)), shared.vec2(5.0, 3.0), if index == rules.room { LIGHT } else { DARK }) }
+      if index >= rules.room { draw_box(mut frame, place.add(shared.vec2(left + 1.0, 1.0)), shared.vec2(5.0, 3.0), if index == rules.room { LIGHT } else if index == game.GUARDIAN_ROOM { RED } else { DARK }) }
     } else {
       draw_box(mut frame, place.add(shared.vec2(left - 1.0, 2.0)), shared.vec2(8.0, 1.0), color)
       if index == rules.room { draw_box(mut frame, place.add(shared.vec2(left + 2.0, 1.0)), shared.vec2(3.0, 3.0), LIGHT) }
@@ -60,7 +60,7 @@ priv fn draw_route(rules: game.State, place: shared.Vec2, mut frame: shared.Fram
 priv fn worst_blow(rules: game.State) -> i32 {
   let worst: i32 = 0
   for enemy in rules.rooms[rules.room].enemies {
-    if !enemy.is_dead() { worst = shared.max_i32(worst, rules.enemy_blow(enemy)) }
+    if !enemy.is_dead() { worst = shared.max_i32(worst, if enemy.has_plan() { rules.heavy_blow(enemy) } else { rules.enemy_blow(enemy) }) }
   }
   worst
 }
@@ -140,12 +140,12 @@ priv fn draw_enemies(rules: game.State, enemies: Vec<game.Fighter>, language: sh
     draw_region(panel, top, REGION_HEIGHT, mut frame)
     draw_tile(mut frame, kind_tile(enemy.kind), panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
     draw_hits(rules.hits_needed(enemy), panel.add(shared.vec2(ROW_TEXT, top + 2.0)), mut frame)
-    if enemy.is_aiming() {
+    if enemy.is_aiming() || enemy.has_plan() {
       draw_small(mut frame, text_get(language, .Dodge), panel.add(shared.vec2(ROW_TEXT, top + 10.0)), if rules.tick / 15 % 2 == 0 { LIGHT } else { ACCENT })
       continue
     }
-    draw_small(mut frame, "-${rules.enemy_blow(enemy)}", panel.add(shared.vec2(ROW_TEXT, top + 10.0)), LIGHT)
-    draw_small_right(mut frame, "${rules.first_chance(enemy)}%", panel.add(shared.vec2(ROW_TEXT + ROW_WIDTH - 1.0, top + 10.0)), LIGHT)
+    draw_small(mut frame, blow_text(rules, enemy, language), panel.add(shared.vec2(ROW_TEXT, top + 10.0)), LIGHT)
+    if !enemy.is_winded { draw_small_right(mut frame, "${rules.first_chance(enemy)}%", panel.add(shared.vec2(ROW_TEXT + ROW_WIDTH - 1.0, top + 10.0)), LIGHT) }
   }
   if enemies.len() > MOST_ROWS {
     let more = "+${enemies.len() - MOST_ROWS}"
@@ -160,17 +160,17 @@ priv fn stat_of(rules: game.State, gift: game.Gift) -> i32 {
     .Sword => rules.attack_now()
     .Shield => stats.defense
     .Boots => stats.initiative
-    .Skull | .Chest | .Relic(_) | .Scroll(_) => 0
+    .Skull | .Chest | .Relic(_) | .Scroll(_) | .Stranger(_) => 0
   }
 }
 
-pub fn gifts_of(room: game.Room) -> Vec<game.Gift> { [offer.gift for offer in room.offers if offer.gift != .Skull && offer.gift != .Chest] }
+pub fn gifts_of(room: game.Room) -> Vec<game.Gift> { [offer.gift for offer in room.offers if offer.gift != .Skull && offer.gift != .Chest && !(offer.gift is .Stranger(_))] }
 
 pub fn gift_title(gift: game.Gift, language: shared.Language) -> Option<str> {
   match gift {
     .Relic(relic) => .Some(charm_name(relic, language))
     .Scroll(spell) => .Some(spell_name(spell, language))
-    .Heart | .Sword | .Shield | .Boots | .Potion | .Skull | .Chest => .None
+    .Heart | .Sword | .Shield | .Boots | .Potion | .Skull | .Chest | .Stranger(_) => .None
   }
 }
 
@@ -234,13 +234,21 @@ pub fn draw_status(rules: game.State, language: shared.Language, places: Places,
     return
   }
   let panel = places.panel
-  draw_panel(mut frame, panel, places.panel_size)
+  draw_panel(mut frame, shared.vec2(panel.x, 0.0), shared.vec2(places.panel_size.x, frame.picture.canvas().y))
   draw_small(mut frame, text_with_number(text_get(language, .Loop), rules.loop_number().to_i64()), panel.add(shared.vec2(PANEL_TEXT, LOOP_TOP)), LIGHT)
+  draw_gems(rules, panel.add(shared.vec2(PANEL_TEXT + PANEL_WIDTH - 26.0, LOOP_TOP)), mut frame)
   draw_route(rules, panel.add(shared.vec2(PANEL_TEXT, ROUTE_TOP)), mut frame)
   draw_health(rules, panel, mut frame)
   draw_stats(rules, panel, mut frame)
   let enemies = nearest_enemies(rules)
   if enemies.is_empty() { draw_calm(rules, language, panel, mut frame) } else { draw_enemies(rules, enemies, language, panel, mut frame) }
-  draw_small(mut frame, text_with_number(text_get(language, .Best), rules.save.best_loop.to_i64()), panel.add(shared.vec2(PANEL_TEXT, BEST_TOP)), DIM)
+  draw_small(mut frame, guardian_name(next_guardian(rules), language), panel.add(shared.vec2(PANEL_TEXT, GOAL_TOP)), ACCENT)
+  draw_small(mut frame, distance_text(rules, language), panel.add(shared.vec2(PANEL_TEXT, GOAL_TOP + SMALL_EXTENT.y + 1.0)), LIGHT)
   draw_seed(rules.seed, language, panel, mut frame)
+}
+
+pub fn blow_text(rules: game.State, enemy: game.Fighter, language: shared.Language) -> str {
+  if enemy.is_winded { return text_get(language, .Winded) }
+  let blow = rules.enemy_blow(enemy)
+  if blow == 0 { "0" } else { "-$blow" }
 }

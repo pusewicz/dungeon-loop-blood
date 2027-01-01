@@ -1,0 +1,127 @@
+namespace view
+
+const DIALOG_WIDTH: f32 = 176.0
+const DIALOG_HEAD: f32 = 42.0
+const DIALOG_ROW: f32 = 17.0
+const DIALOG_TOUCH_ROW: f32 = 23.0
+const DIALOG_OPEN_TICKS: f32 = 10.0
+const DIALOG_SIDE: f32 = 7.0
+
+pub fn encounter_name(encounter: game.Encounter, language: shared.Language) -> str {
+  match language {
+    .English => match encounter {
+      .Camp => "Camp fire"
+      .Altar => "Blood altar"
+      .Gambler => "The gambler"
+      .Smith => "The smith"
+      .Victory => "The king is dead!"
+    }
+    .German => match encounter {
+      .Camp => "Lagerfeuer"
+      .Altar => "Blutaltar"
+      .Gambler => "Der Spieler"
+      .Smith => "Der Schmied"
+      .Victory => "Der König ist tot!"
+    }
+  }
+}
+
+pub fn encounter_line(encounter: game.Encounter, language: shared.Language) -> str {
+  match language {
+    .English => match encounter {
+      .Camp => "The guardian waits ahead."
+      .Altar => "It gives a charm for blood."
+      .Gambler => "${game.WINNING_FACE} or more: a charm, a heart!"
+      .Smith => "I trade steel for steel."
+      .Victory => "The sun rises. You are free."
+    }
+    .German => match encounter {
+      .Camp => "Der Gegner wartet schon."
+      .Altar => "Ein Talisman kostet Blut."
+      .Gambler => "Ab ${game.WINNING_FACE}: Talisman und Herz!"
+      .Smith => "Ich tausche Stahl um."
+      .Victory => "Die Sonne geht auf."
+    }
+  }
+}
+
+pub fn choice_text(rules: game.State, choice: game.Choice, language: shared.Language) -> str {
+  let gain = rules.choice_gain(choice)
+  let cost = rules.choice_cost(choice)
+  match language {
+    .English => match choice {
+      .Rest => "Rest: +$gain health"
+      .Train => "Sharpen: +$gain sword"
+      .Bleed => "Give $cost health"
+      .Stake => "Roll for $cost health"
+      .ForgeSword => "+$gain sword -$cost shield"
+      .ForgeShield => "+$gain shield -$cost sword"
+      .Leave => "Walk on"
+      .GoHome => "Go home a hero"
+      .GoOn => "Fight on, no end"
+    }
+    .German => match choice {
+      .Rest => "Rasten: +$gain Leben"
+      .Train => "Schleifen: +$gain Angriff"
+      .Bleed => "$cost Leben geben"
+      .Stake => "Wurf für $cost Leben"
+      .ForgeSword => "+$gain Angriff -$cost Schild"
+      .ForgeShield => "+$gain Schild -$cost Angriff"
+      .Leave => "Weitergehen"
+      .GoHome => "Als Held nach Hause"
+      .GoOn => "Endlos weiter"
+    }
+  }
+}
+
+priv fn dialog_rows(touch: bool) -> f32 { if touch { DIALOG_TOUCH_ROW } else { DIALOG_ROW } }
+
+pub fn dialog_box(dialog: game.Dialog, places: Places, touch: bool) -> shared.Zone {
+  let scene = places.scene_end.subtract(places.scene_start)
+  let size = shared.vec2(std.f32.min(DIALOG_WIDTH, scene.x - 6.0), DIALOG_HEAD + dialog.encounter.choices().len().to_f32() * dialog_rows(touch) + 5.0)
+  let corner = shared.vec2(places.scene_start.x + ((scene.x - size.x) / 2.0).floor(), places.scene_end.y - size.y - 8.0)
+  shared.Zone { corner, size }
+}
+
+pub fn dialog_row(dialog: game.Dialog, places: Places, touch: bool, index: u64) -> shared.Zone {
+  let box = dialog_box(dialog, places, touch)
+  let height = dialog_rows(touch)
+  shared.Zone { corner: box.corner.add(shared.vec2(4.0, DIALOG_HEAD + index.to_f32() * height)), size: shared.vec2(box.size.x - 8.0, height) }
+}
+
+priv fn row_action(dialog: game.Dialog, index: u64, count: u64) -> shared.Action {
+  if index == dialog.chosen { return .Primary }
+  if index == 0 { return .Left }
+  if index + 1 == count { return .Right }
+  if index > dialog.chosen { .Down } else { .Up }
+}
+
+pub fn draw_dialog(rules: game.State, touch: bool, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let .Some(dialog) = rules.dialog else { return }
+  let passed = shared.clamp_f32((rules.tick - dialog.since).to_f32() / DIALOG_OPEN_TICKS, 0.0, 1.0)
+  let lift = ((1.0 - passed) * (1.0 - passed) * 24.0).floor()
+  let box = dialog_box(dialog, places, touch)
+  let corner = box.corner.subtract(shared.vec2(0.0, lift))
+  draw_box(mut frame, places.scene_start, places.scene_end.subtract(places.scene_start), shared.Color { a: 0.4 * passed })
+  draw_panel(mut frame, corner, box.size)
+  let art = corner.add(shared.vec2(DIALOG_SIDE, 5.0))
+  draw_box(mut frame, art, shared.vec2(34.0, 34.0), DARK)
+  let source = tile_source(encounter_tile(dialog.encounter))
+  let bob = if rules.tick / 24 % 2 == 0 { 0.0f32 } else { 1.0 }
+  frame.picture.sprite(shared.Sprite { position: art.add(shared.vec2(1.0, 1.0 + bob)), size: TILE_EXTENT.scale(2.0), source, extent: TILE_EXTENT, color: shared.WHITE })
+  draw_text(mut frame, encounter_name(dialog.encounter, language), corner.add(shared.vec2(46.0, 8.0)), ACCENT)
+  draw_small(mut frame, encounter_line(dialog.encounter, language), corner.add(shared.vec2(46.0, 26.0)), LIGHT)
+  let choices = dialog.encounter.choices()
+  frame.is_asking = true
+  for index in 0..choices.len() {
+    let zone = dialog_row(dialog, places, touch, index)
+    let row = zone.corner.subtract(shared.vec2(0.0, lift))
+    let is_chosen = index == dialog.chosen
+    let can = rules.can_choose(choices[index])
+    draw_box(mut frame, row.add(shared.vec2(0.0, 1.0)), zone.size.subtract(shared.vec2(0.0, 2.0)), if is_chosen { shared.Color { r: 0.42, g: 0.27, b: 0.24 } } else { DARK })
+    if is_chosen { draw_box(mut frame, row.add(shared.vec2(0.0, 1.0)), shared.vec2(2.0, zone.size.y - 2.0), ACCENT) }
+    let top = ((zone.size.y - GLYPH_EXTENT.y) / 2.0).floor()
+    draw_text(mut frame, choice_text(rules, choices[index], language), row.add(shared.vec2(8.0, top)), if !can { DIM } else if is_chosen { LIGHT } else { shared.Color { r: 0.75, g: 0.7, b: 0.72 } })
+    frame.buttons.push(shared.Button { zone, action: row_action(dialog, index, choices.len()) })
+  }
+}

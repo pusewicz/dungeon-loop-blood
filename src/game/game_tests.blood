@@ -250,7 +250,7 @@ test "a dead enemy leaves the room also when the player attacks without a pause"
   assert ticks < 6000
 }
 
-test "the faster fighter strikes more often" {
+test "the faster fighter wins more often" {
   let random = Random { state: 5 }
   let wins: u64 = 0
   for _ in 0..10000u64 {
@@ -336,26 +336,35 @@ test "a heart raises the full health and does not give more than it" {
 test "enemies grow with each loop" {
   let random = Random { state: 5 }
   for kind in SPAWNED_KINDS {
-    let first = stats_of(kind, 1, mut random)
-    let sixth = stats_of(kind, 6, mut random)
-    assert sixth.health == first.health * 7 / 2 && sixth.attack == first.attack * 7 / 2
+    let last = stats_of(kind, 1, mut random)
+    for number in 2..8u32 {
+      let next = stats_of(kind, number, mut random)
+      assert next.health > last.health && next.attack > last.attack && next.defense == last.defense
+      last = next
+    }
   }
 }
 
-test "a run of the bot ends, and most runs see the third loop" {
-  for taste in [Taste.Charms, .Daring] {
-    let loops = [run_to_death(seed, taste, 0).loops for seed in 1..101u64]
-    loops.sort()
-    assert loops[15] >= 2
-    assert loops[50] >= 4 && loops[50] <= 8
-    assert loops[99] < LONGEST_RUN
+priv fn wins_of(runs: [Run]) -> u64 {
+  let wins: u64 = 0
+  for run in runs {
+    if run.won { wins += 1 }
   }
+  wins
 }
 
-test "a full collection does not make a run endless" {
-  let loops = [run_to_death(seed, .Daring, 100000).loops for seed in 1..41u64]
-  loops.sort()
-  assert loops[20] >= 6 && loops[39] < LONGEST_RUN
+test "almost each run meets the first guardian, and care wins more often than haste" {
+  let greedy = [run_to_death(seed, .Charms, 0, false) for seed in 1..101u64]
+  let careful = [run_to_death(seed, .Charms, 0, true) for seed in 1..101u64]
+  for run in greedy {
+    assert !run.is_stuck
+  }
+  for run in careful {
+    assert !run.is_stuck
+  }
+  assert [run for run in greedy if run.seals > 0].len() >= 90
+  assert wins_of(greedy) >= 10 && wins_of(greedy) <= 50
+  assert wins_of(careful) >= wins_of(greedy) + 10 && wins_of(careful) <= 85
 }
 
 test "a save comes back equal" {
@@ -449,7 +458,7 @@ test "a shrine heals a hurt player one time, and each loop fills it again" {
   let state = started(1)
   state.rooms[1].level.pieces[cell_index(cell(4, 5))] = .Shrine
   let random = Random { state: 3 }
-  state.rooms[1].reset(1, false, mut random)
+  state.rooms[1].reset(5, 1, false, mut random)
   assert state.rooms[1].offers.len() == 1
   state.rooms[1].offers[0].gift = .Potion
   state.room = 1
@@ -460,7 +469,7 @@ test "a shrine heals a hurt player one time, and each loop fills it again" {
   state.take_gift()
   assert state.player.stats.health == state.player.full_health
   assert state.counts.gifts == 1 && state.rooms[1].offers.is_empty()
-  state.rooms[1].reset(2, false, mut random)
+  state.rooms[1].reset(5, 2, false, mut random)
   assert state.rooms[1].offers.len() == 1
 }
 
@@ -476,7 +485,11 @@ test "a new run after a death keeps the world" {
 test "each hall has enemies on free cells, and each kind appears" {
   let seen: Vec<Kind> = []
   for seed in 1..80u64 {
-    for room in State.new(seed).rooms {
+    let state = State.new(seed)
+    for index in 0..state.rooms.len() {
+      state.rooms[index].reset(index, 1 + (seed % 4).to_u32(), false, mut state.random)
+    }
+    for room in state.rooms {
       assert room.enemies.is_empty() != room.level.is_hall
       for enemy in room.enemies {
         if !seen.contains(enemy.kind) { seen.push(enemy.kind) }
@@ -484,15 +497,17 @@ test "each hall has enemies on free cells, and each kind appears" {
       }
     }
   }
-  assert seen.len() == SPAWNED_KINDS.len()
+  for kind in KINDS {
+    assert seen.contains(kind) == (kind != .Knight && kind != .Slimelet)
+  }
 }
 
-test "the shown chance to strike first is the one of the rules" {
+test "the shown chance to parry is the one of the rules" {
   let random = Random { state: 5 }
   for pair in [(12i32, 4i32), (5, 5), (3, 17)] {
     let wins: i32 = 0
     for _ in 0..20000u64 {
-      if is_faster(mut random, pair.0, pair.1) { wins += 1 }
+      if is_faster(mut random, pair.0, pair.1 * PARRY_WEIGHT) { wins += 1 }
     }
     let shown = first_percent(Stats { initiative: pair.0 }, Stats { initiative: pair.1 })
     assert (wins / 200 - shown).abs() <= 2

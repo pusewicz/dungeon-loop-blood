@@ -172,7 +172,8 @@ float4 fragment_main(float4 position : SV_Position) : SV_Target0 {
   lit += hue * max(shade - 0.4, 0.0) * 0.09;
   float luminance = dot(color, float3(0.3, 0.55, 0.15));
   float glow_out = saturate(shade - 0.55) * luminance;
-  float mist = scene.bright.w;
+  float2 border = min(raw - scene.world.xy, scene.world.xy + scene.world.z - raw);
+  float mist = scene.bright.w * saturate((min(border.x, border.y) - 4.0) / 28.0);
   if (mist > 0.0) {
     float cloud = noise(raw * float2(0.022, 0.05) + float2(seconds * 0.22, 0.0)) * 0.65 + noise(raw * float2(0.06, 0.11) - float2(seconds * 0.3, seconds * 0.05)) * 0.35;
     float veil = floor(saturate((cloud - 0.42) * 2.4) * mist * 4.0 + threshold) / 4.0;
@@ -184,6 +185,6 @@ float4 fragment_main(float4 position : SV_Position) : SV_Target0 {
   lit = lerp(lit, float3(0.36, 0.08, 0.16), step(threshold, rim * danger));
   lit = lerp(lit, dot(lit, float3(0.3, 0.55, 0.15)) * scene.shadow.rgb, scene.mood.z);
   float open = scene.iris.z - length(raw - scene.iris.xy) + (threshold - 0.5) * 12.0;
-  if (open < 0.0) return float4(0.09, 0.09, 0.149, 0.0);
+  if (open < 0.0) return float4(color * scene.shadow.rgb * 0.45, 0.0);
   return float4(lit, glow_out);
 }

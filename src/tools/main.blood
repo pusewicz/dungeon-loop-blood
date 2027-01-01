@@ -19,7 +19,7 @@ priv fn say(text: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | tastes | balance <taste> <seeds> <kills before> | speed | save-sample <folder> | save-check <folder> | compare <expected> <actual> <difference>")
+  std.sys.Stdio.eprintln("usage: tools playtest <seeds> | tastes | balance <taste> <seeds> <kills before> <greedy|careful> | speed | save-sample <folder> | save-check <folder> | compare <expected> <actual> <difference>")
   2
 }
 
@@ -64,10 +64,10 @@ priv fn playtest(count: u64) -> u8 needs { std.sys.Stdio } {
   if finished == count { 0 } else { 1 }
 }
 
-priv fn balance(taste: str, count: u64, kills: u32) -> u8 needs { std.sys.Stdio } {
+priv fn balance(taste: str, count: u64, kills: u32, is_careful: bool) -> u8 needs { std.sys.Stdio } {
   for seed in 1..count + 1 {
-    let .Some(run) = module.run_to_death(seed, taste, kills) else { return usage() }
-    say("$taste $seed ${run.loops} ${run.rooms} ${run.ticks} ${run.kills} ${run.gifts}")
+    let .Some(run) = module.run_to_death(seed, taste, kills, is_careful) else { return usage() }
+    say("$taste $seed ${run.loops} ${run.rooms} ${run.ticks} ${run.kills} ${run.gifts} ${if run.won { "1" } else { "0" }} ${run.seals} ${if run.is_stuck { "1" } else { "0" }}")
   }
   0
 }
@@ -241,10 +241,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
   }
   if arguments.len() < 2 { return usage() }
   if command == "balance" {
-    if arguments.len() != 4 { return usage() }
+    if arguments.len() != 5 { return usage() }
     let count: Option<u64> = try arguments[2].parse_u64()
     let kills: Option<u64> = try arguments[3].parse_u64()
-    return balance(arguments[1], count ?? return usage(), (kills ?? return usage()).to_u32())
+    return balance(arguments[1], count ?? return usage(), (kills ?? return usage()).to_u32(), arguments[4] == "careful")
   }
   if command == "playtest" {
     let count: Option<u64> = try arguments[1].parse_u64()
@@ -252,7 +252,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
   }
   if command == "save-sample" { return save_sample(arguments[1]) }
   if command == "compare" {
-    if arguments.len() != 4 { return usage() }
+    if arguments.len() != 5 { return usage() }
     return compare(arguments[1], arguments[2], arguments[3])
   }
   if command == "save-check" {

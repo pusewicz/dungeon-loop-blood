@@ -3,7 +3,7 @@
 [[vk::binding(0, 2)]]
 Sampler2D<float4> picture;
 
-static const int TAPS = 48;
+static const int TAPS = 28;
 static const float TURN = 2.3999632;
 
 [shader("fragment")]

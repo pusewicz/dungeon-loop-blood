@@ -13,6 +13,7 @@ const BURST_TICKS: u64 = 20
 const BOLT_TICKS: u64 = 12
 const CAMERA_FOLLOW: f32 = 0.6
 const CAMERA_LOWER: f32 = 12.0
+const WIDE_ZOOM: f32 = 0.8
 const IRIS_TICKS: f32 = 26.0
 const IRIS_RADIUS: f32 = 210.0
 const SHARDS: i32 = 4
@@ -23,19 +24,6 @@ const LANTERN: shared.Color = shared.Color { r: 1.12, g: 0.96, b: 0.76 }
 const SPIRIT: shared.Color = shared.Color { r: 0.6, g: 0.86, b: 1.2 }
 const CURSE: shared.Color = shared.Color { r: 1.2, g: 0.4, b: 0.8 }
 const FIREFLY: shared.Color = shared.Color { r: 0.85, g: 1.15, b: 0.5 }
-
-@derive(Copy)
-priv struct Mood {
-  shadow: shared.Color
-  bright: shared.Color
-}
-
-const MOODS: [Mood; 4] = [
-  Mood { shadow: shared.Color { r: 0.5, g: 0.5, b: 0.86 }, bright: shared.Color { r: 1.0, g: 0.93, b: 0.86 } },
-  Mood { shadow: shared.Color { r: 0.3, g: 0.66, b: 0.78 }, bright: shared.Color { r: 0.84, g: 1.0, b: 0.98 } },
-  Mood { shadow: shared.Color { r: 0.78, g: 0.34, b: 0.52 }, bright: shared.Color { r: 1.06, g: 0.86, b: 0.82 } },
-  Mood { shadow: shared.Color { r: 0.44, g: 0.68, b: 0.42 }, bright: shared.Color { r: 0.94, g: 1.0, b: 0.8 } },
-]
 
 pub fn mix_number(seed: u64, first: u64, second: u64) -> u64 {
   let hash = shared.hash_number(shared.hash_number(shared.hash_number(shared.HASH_SEED, seed), first), second)
@@ -55,7 +43,7 @@ priv fn light_level(rules: game.State, corner: shared.Vec2, mut effects: shared.
       let bit = 1u32 << x.to_u32()
       let is_open = piece == .Door && room.is_open(cell)
       if stops_light(piece) && !is_open { effects.solid[y.to_u64()] |= bit }
-      if is_wall(piece) && !is_open { effects.walls[y.to_u64()] |= bit }
+      if is_wall(piece) && piece != .Door { effects.walls[y.to_u64()] |= bit }
       if is_water(piece) { effects.water[y.to_u64()] |= bit }
       if piece == .Torch { effects.light(shared.Light { position: cell_middle(corner, cell.to_vec2()), radius: TORCH_RADIUS, strength: 0.95, color: FLAME }) }
       let is_way_out = piece == .Door && !game.is_entrance(cell) && room.enemies.is_empty()
@@ -68,6 +56,7 @@ priv fn light_level(rules: game.State, corner: shared.Vec2, mut effects: shared.
   for enemy in room.enemies {
     if enemy.is_dead() { continue }
     let position = cell_middle(corner, enemy.position)
+    if enemy.has_plan() { effects.light(shared.Light { position, radius: 46.0, strength: 0.9, color: shared.Color { r: 1.3, g: 0.3, b: 0.3 } }) }
     if enemy.kind == .Ghost { effects.light(shared.Light { position, radius: 26.0, strength: 0.7, color: SPIRIT }) }
     if enemy.kind == .Mage { effects.light(shared.Light { position, radius: if enemy.is_aiming() { 42.0 } else { 22.0 }, strength: 0.8, color: CURSE }) }
   }
@@ -94,7 +83,7 @@ priv fn light_marks(rules: game.State, corner: shared.Vec2, mut effects: shared.
       let left = 1.0 - age.to_f32() / BOLT_TICKS.to_f32()
       effects.light(shared.Light { position: cell_middle(corner, mark.from.mix(mark.position, part)), radius: 54.0, strength: 1.2 * left, color: CURSE })
     }
-    let is_burst = mark.kind == .Kill || mark.kind == .Gift || mark.kind == .Rise || mark.kind == .Charm || mark.kind == .Dare || mark.kind == .Unlock || mark.kind == .Boom || mark.kind == .Death || mark.kind == .Clear || mark.kind == .Jackpot
+    let is_burst = mark.kind == .Kill || mark.kind == .Gift || mark.kind == .Rise || mark.kind == .Charm || mark.kind == .Dare || mark.kind == .Unlock || mark.kind == .Boom || mark.kind == .Death || mark.kind == .Clear || mark.kind == .Jackpot || mark.kind == .Seal || mark.kind == .Victory
     if is_burst && age < BURST_TICKS {
       let left = 1.0 - age.to_f32() / BURST_TICKS.to_f32()
       let color = if mark.kind == .Rise || mark.kind == .Dare { SPIRIT } else { FLAME }
@@ -113,7 +102,7 @@ priv fn light_marks(rules: game.State, corner: shared.Vec2, mut effects: shared.
 }
 
 priv fn death_part(rules: game.State) -> f32 {
-  if !rules.is_over() { return 0.0 }
+  if !rules.player.is_dead() { return 0.0 }
   let part = 1.0f32
   for mark in rules.marks {
     let age = (rules.tick - mark.tick).to_f32()
@@ -123,9 +112,8 @@ priv fn death_part(rules: game.State) -> f32 {
 }
 
 pub fn scenery_light(rules: game.State) -> shared.Color {
-  let mood = MOODS[(rules.loop_number() - 1).to_u64() % MOODS.len()]
-  let opened = shared.clamp_f32((rules.tick - rules.entered).to_f32() / IRIS_TICKS, 0.0, 1.0)
-  let left = opened * opened * (1.0 - 0.7 * death_part(rules))
+  let mood = mood_of(rules)
+  let left = opened_part(rules) * (1.0 - 0.6 * death_part(rules))
   shared.Color { r: mood.shadow.r * left, g: mood.shadow.g * left, b: mood.shadow.b * left, a: left }
 }
 
@@ -138,7 +126,10 @@ priv fn camera_punch(rules: game.State) -> f32 {
       .Hurt => 0.02
       .Magic(_) | .Boom => 0.07
       .Death => 0.14
-      .Gift | .Locked | .Bolt | .Rise | .Charm | .Dare | .Ward | .Unlock | .Lightning | .Spikes | .Clear | .Step | .Roll => 0.0
+      .Gift | .Locked | .Bolt | .Rise | .Charm | .Dare | .Ward | .Unlock | .Lightning | .Spikes | .Clear | .Step | .Roll | .Lost => 0.0
+      .Slam => 0.05
+      .Seal => 0.1
+      .Victory => 0.14
       .Jackpot => 0.05
     }
     let left = shared.clamp_f32(1.0 - (rules.tick - mark.tick).to_f32() / PUNCH_TICKS, 0.0, 1.0)
@@ -149,7 +140,8 @@ priv fn camera_punch(rules: game.State) -> f32 {
 
 pub fn room_camera(rules: game.State, places: Places) -> shared.Camera {
   let half = ROOM_EXTENT / 2.0
-  let zoom = (places.scene_end.x - places.scene_start.x) / ROOM_EXTENT
+  let scene = places.scene_end.subtract(places.scene_start)
+  let zoom = std.f32.min(scene.x, scene.y) / ROOM_EXTENT * if places.portrait { 1.0 } else { WIDE_ZOOM }
   let player = cell_middle(places.room, rules.player.position)
   let camera = shared.Camera {
     enabled: true,
@@ -163,7 +155,7 @@ pub fn room_camera(rules: game.State, places: Places) -> shared.Camera {
 
 pub fn room_effects(rules: game.State, corner: shared.Vec2, mut effects: shared.Effects) {
   let room_level = rules.rooms[rules.room].level
-  let mood = MOODS[(rules.loop_number() - 1).to_u64() % MOODS.len()]
+  let mood = mood_of(rules)
   let health = health_part(rules.player)
   effects.enabled = true
   effects.seconds = (rules.tick % EFFECT_LOOP_TICKS).to_f32() / 60.0
@@ -171,8 +163,9 @@ pub fn room_effects(rules: game.State, corner: shared.Vec2, mut effects: shared.
   effects.extent = ROOM_EXTENT
   effects.shadow = mood.shadow
   effects.bright = mood.bright
-  effects.ambient = if room_level.is_hall { 0.14f32 } else { 0.3 }
+  effects.ambient = if room_level.is_hall { 0.24f32 } else { 0.42 }
   effects.mist = if room_level.is_hall { 0.0 } else if room_level.biome == .Forest { 0.35 } else { 1.0 }
+  effects.sky = sky_of(rules)
   effects.fade = death_part(rules)
   effects.danger = shared.clamp_f32((0.4 - health) * 2.5, 0.0, 1.0)
   effects.light(shared.Light { position: cell_middle(corner, rules.player.position), radius: LANTERN_RADIUS, strength: 0.95, color: LANTERN })
@@ -189,22 +182,6 @@ pub fn room_effects(rules: game.State, corner: shared.Vec2, mut effects: shared.
     effects.iris_center = cell_middle(corner, rules.player.position)
     effects.iris_radius = 14.0 + IRIS_RADIUS * part * part
   }
-}
-
-pub fn intro_effects(rules: game.State, corner: shared.Vec2, canvas: shared.Vec2, mut effects: shared.Effects) {
-  let seconds = (rules.tick % EFFECT_LOOP_TICKS).to_f32() / 60.0
-  let rise = shared.clamp_f32(rules.tick.to_f32() / 90.0, 0.0, 1.0)
-  effects.enabled = true
-  effects.seconds = seconds
-  effects.shadow = MOODS[0].shadow
-  effects.bright = MOODS[0].bright
-  effects.ambient = 0.3 + 0.35 * rise
-  let glide = (seconds * 0.35) % 1.0
-  let blade = corner.add(shared.vec2(77.0, 10.0 + 50.0 * glide))
-  effects.light(shared.Light { position: blade, radius: 34.0, strength: 1.1 * shared.real_sin(glide * FULL_TURN / 2.0), color: LANTERN })
-  effects.light(shared.Light { position: corner.add(shared.vec2(150.0, 90.0)), radius: 120.0, strength: 0.75 * rise, color: FLAME })
-  effects.light(shared.Light { position: corner.add(shared.vec2(60.0, 130.0)), radius: 100.0, strength: 0.55 * rise, color: CURSE })
-  effects.iris_center = canvas.divide(2.0)
 }
 
 priv fn is_in_world(place: shared.Vec2, size: shared.Vec2, corner: shared.Vec2) -> bool {
@@ -282,6 +259,39 @@ pub fn draw_bolt(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shar
     let number = mix_number(mark.tick, step, age / 2)
     let shift = shared.vec2(part_of(number) * 4.0 - 2.0, part_of(number >> 10) * 4.0 - 2.0)
     draw_speck(place.add(if step == 0 { shared.vec2(-1.5, -1.5) } else { shift }), if step < 3 { 3.0 } else { 1.0 }, corner, if step < 5 { LIGHT } else { RED }, mut frame)
+  }
+}
+
+priv fn draw_danger(rules: game.State, cell: shared.Int2, corner: shared.Vec2, mut frame: shared.Frame) {
+  let place = corner.add(cell.to_vec2().multiply(TILE_EXTENT))
+  let beat = 0.5 + 0.5 * shared.real_sin((rules.tick % 63).to_f32() * 0.2)
+  draw_box(mut frame, place, TILE_EXTENT, shared.Color { r: 0.9, g: 0.1, b: 0.12, a: 0.22 + 0.2 * beat })
+  if !frame.picture.effects.camera.enabled { return }
+  let color = shared.Color { r: 1.0, g: 0.25 + 0.5 * beat, b: 0.2, a: 2.0 }
+  let sides: [(shared.Vec2, shared.Vec2); 4] = [
+    (shared.vec2(0.0, 0.0), shared.vec2(16.0, 1.5)),
+    (shared.vec2(0.0, 14.5), shared.vec2(16.0, 1.5)),
+    (shared.vec2(0.0, 0.0), shared.vec2(1.5, 16.0)),
+    (shared.vec2(14.5, 0.0), shared.vec2(1.5, 16.0)),
+  ]
+  for side in sides {
+    frame.picture.quad(shared.Quad {
+      place: place.add(side.0),
+      height: 0.2,
+      across: shared.vec2(side.1.x, 0.0),
+      down: shared.vec2(0.0, side.1.y),
+      fall: 0.0,
+      source: SOLID_SOURCE,
+      extent: shared.vec2(0.5, 0.5),
+      color,
+    })
+  }
+}
+
+pub fn draw_plan(rules: game.State, enemy: game.Fighter, corner: shared.Vec2, mut frame: shared.Frame) {
+  if enemy.is_dead() || enemy.frozen > 0 { return }
+  for cell in rules.rooms[rules.room].planned_cells(enemy) {
+    draw_danger(rules, cell, corner, mut frame)
   }
 }
 

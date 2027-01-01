@@ -18,10 +18,15 @@ const MENU_BUTTON: f32 = 21.0
 const DEATH_WAIT: u64 = 34
 const HOP_PIXELS: f32 = 3.0
 const ENEMY_BAR: shared.Vec2 = shared.Vec2 { x: 14.0, y: 3.0 }
+const GUARDIAN_SIZE: f32 = 1.75
+const TITLE_CAMERA: f32 = 1.1
+const TITLE_SHADE: f32 = 0.3
 const SPARK_TILE: u32 = 939
 const BONES_TILE: u32 = 879
 const FLASH: shared.Color = shared.Color { r: 1.0, g: 0.5, b: 0.5 }
 const SLIMELET_SIZE: f32 = 10.0
+const FLOOR_COLOR: shared.Color = shared.Color { r: 0.16, g: 0.15, b: 0.24 }
+const WALL_COLOR: shared.Color = shared.Color { r: 0.25, g: 0.23, b: 0.34 }
 const WATER_COLOR: shared.Color = shared.Color { r: 0.16, g: 0.24, b: 0.38 }
 const SMOKE_TILES: [u32; 3] = [987, 988, 989]
 const MUSIC: u64 = 1
@@ -32,10 +37,12 @@ const BREATH_TICKS: u64 = 48
 pub struct State {
   pub counts: game.Counts = game.Counts {}
   pub is_over: bool = false
+  pub seals: u32 = 0
+  pub has_won: bool = false
   pub menu: Menu = Menu {}
 }
 
-pub fn State.new(rules: game.State) -> State { State { counts: rules.counts, is_over: rules.is_over() } }
+pub fn State.new(rules: game.State) -> State { State { counts: rules.counts, is_over: rules.is_over(), seals: rules.seals, has_won: rules.has_won } }
 
 priv fn cell_place(corner: shared.Vec2, position: shared.Vec2) -> shared.Vec2 {
   corner.add(position.multiply(TILE_EXTENT).round())
@@ -52,7 +59,7 @@ priv fn is_loss(kind: game.MarkKind) -> bool {
     .Locked => false
     .Bolt => false
     .Rise => false
-    .Charm | .Dare | .Ward | .Unlock | .Magic(_) | .Lightning | .Spikes | .Clear | .Death | .Step | .Roll | .Jackpot => false
+    .Charm | .Dare | .Ward | .Unlock | .Magic(_) | .Lightning | .Spikes | .Clear | .Death | .Step | .Roll | .Jackpot | .Slam | .Seal | .Victory | .Lost => false
     .Boom => true
   }
 }
@@ -97,7 +104,7 @@ priv fn draw_fighter(rules: game.State, fighter: game.Fighter, corner: shared.Ve
     frame.picture.sprite(shared.Sprite { position: place.add(inset), size: shared.vec2(SLIMELET_SIZE, SLIMELET_SIZE), source: tile_source(tile), extent: TILE_EXTENT, color })
     return
   }
-  let size = squash(rules, fighter)
+  let size = squash(rules, fighter).scale(if fighter.kind.is_guardian() { GUARDIAN_SIZE } else { 1.0 }).round()
   let left = place.add(shared.vec2(((TILE_EXTENT.x - size.x) / 2.0).round(), TILE_EXTENT.y - size.y))
   let source = tile_source(tile)
   frame.picture.sprite(shared.Sprite {
@@ -136,7 +143,7 @@ priv fn draw_piece(room: game.Room, cell: shared.Int2, place: shared.Vec2, mut f
 
 priv fn piece_stands(room: game.Room, cell: shared.Int2) -> bool {
   let piece = room.level.piece(cell)
-  is_upright(piece) || (piece == .Door && room.is_open(cell))
+  is_upright(piece) || piece == .Door
 }
 
 priv fn draw_pieces(room: game.Room, corner: shared.Vec2, moved: shared.Vec2, standing: bool, mut frame: shared.Frame) {
@@ -151,6 +158,21 @@ priv fn draw_pieces(room: game.Room, corner: shared.Vec2, moved: shared.Vec2, st
   }
 }
 
+priv fn draw_soil(room: game.Room, corner: shared.Vec2, mut frame: shared.Frame) {
+  for y in 0..game.ROOM_CELLS {
+    for x in 0..game.ROOM_CELLS {
+      let cell = shared.Int2 { x, y }
+      let color = match room.level.piece(cell).zone() {
+        .Inside | .Door => FLOOR_COLOR
+        .Wall => WALL_COLOR
+        .Wild => land_of(room.level.biome)
+        .Road => road_of(room.level.biome)
+      }
+      draw_box(mut frame, cell_place(corner, cell.to_vec2()), TILE_EXTENT, color)
+    }
+  }
+}
+
 priv fn draw_foot_shadow(fighter: game.Fighter, corner: shared.Vec2, mut frame: shared.Frame) {
   if fighter.is_dead() { return }
   draw_box(mut frame, cell_place(corner, fighter.position).add(shared.vec2(2.0, 12.0)), shared.vec2(12.0, 4.0), shared.Color { a: 0.5 })
@@ -158,11 +180,13 @@ priv fn draw_foot_shadow(fighter: game.Fighter, corner: shared.Vec2, mut frame: 
 
 priv fn draw_ground(rules: game.State, corner: shared.Vec2, moved: shared.Vec2, mut frame: shared.Frame) {
   let room = rules.rooms[rules.room]
+  draw_soil(room, corner, mut frame)
   draw_pieces(room, corner, moved, false, mut frame)
   draw_remains(room, corner, mut frame)
   draw_spike_holes(rules, corner, mut frame)
   for enemy in room.enemies {
     draw_aim(rules, enemy, corner, mut frame)
+    draw_plan(rules, enemy, corner, mut frame)
   }
   if frame.picture.effects.camera.enabled {
     for enemy in room.enemies {
@@ -220,7 +244,7 @@ priv fn follow_camera(first: u64, places: Places, place: shared.Vec2, mut frame:
 
 priv fn draw_health_bars(rules: game.State, places: Places, corner: shared.Vec2, mut frame: shared.Frame) {
   for enemy in rules.rooms[rules.room].enemies {
-    if enemy.is_dead() || enemy.stats.health == enemy.full_health { continue }
+    if enemy.is_dead() || enemy.kind.is_guardian() || enemy.stats.health == enemy.full_health { continue }
     let first = frame.picture.sprites.len()
     draw_bar(cell_place(corner, enemy.position).add(shared.vec2(1.0, 13.0)), ENEMY_BAR, health_part(enemy), ACCENT, mut frame)
     follow_camera(first, places, cell_middle(corner, enemy.position), mut frame)
@@ -254,7 +278,10 @@ priv fn mark_text(mark: game.Mark, language: shared.Language) -> str {
     .Unlock => text_get(language, .NewCharm)
     .Boom => "-${mark.amount}"
     .Clear => text_get(language, .Cleared)
-    .Magic(_) | .Lightning | .Spikes | .Death | .Step | .Roll => ""
+    .Magic(_) | .Lightning | .Spikes | .Death | .Step | .Roll | .Slam => ""
+    .Seal => text_get(language, .SealBroken)
+    .Victory => text_get(language, .Victory)
+    .Lost => text_get(language, .Lost)
     .Jackpot => text_get(language, .Jackpot)
   }
 }
@@ -272,15 +299,15 @@ priv fn mark_color(kind: game.MarkKind) -> shared.Color {
     .Dare => ACCENT
     .Ward => LIGHT
     .Unlock => ACCENT
-    .Clear | .Jackpot => GOLD
-    .Boom | .Magic(_) | .Lightning | .Spikes | .Death | .Step | .Roll => LIGHT
+    .Clear | .Jackpot | .Seal | .Victory => GOLD
+    .Boom | .Magic(_) | .Lightning | .Spikes | .Death | .Step | .Roll | .Slam | .Lost => LIGHT
   }
 }
 
 priv fn has_text(kind: game.MarkKind) -> bool {
   match kind {
-    .Blow | .Kill | .Hurt | .Gift | .Locked | .Charm | .Dare | .Ward | .Unlock | .Boom | .Clear | .Jackpot => true
-    .Rise | .Bolt | .Magic(_) | .Lightning | .Spikes | .Death | .Step | .Roll => false
+    .Blow | .Kill | .Hurt | .Gift | .Locked | .Charm | .Dare | .Ward | .Unlock | .Boom | .Clear | .Jackpot | .Seal | .Victory | .Lost => true
+    .Rise | .Bolt | .Magic(_) | .Lightning | .Spikes | .Death | .Step | .Roll | .Slam => false
   }
 }
 
@@ -306,7 +333,7 @@ priv fn draw_mark(mark: game.Mark, age: u64, language: shared.Language, corner: 
 }
 
 priv fn draw_death(rules: game.State, input: shared.ViewInput, language: shared.Language, corner: shared.Vec2, mut frame: shared.Frame) {
-  draw_box(mut frame, shared.Vec2 {}, frame.picture.canvas(), shared.Color { a: 0.7 })
+  draw_box(mut frame, shared.Vec2 {}, frame.picture.canvas(), shared.Color { a: 0.55 })
   let drawing: Drawing = match language {
     .English => .Died
     .German => .DiedGerman
@@ -333,6 +360,21 @@ priv fn draw_death(rules: game.State, input: shared.ViewInput, language: shared.
   draw_small_outlined(mut frame, goal_text(rules, language), shared.vec2(middle, corner.y + 125.0), if found.is_some() { ACCENT } else { LIGHT })
 }
 
+priv fn draw_triumph(rules: game.State, input: shared.ViewInput, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let middle = ((places.scene_start.x + places.scene_end.x) / 2.0).floor()
+  let top = ((scene_top(places, frame) + places.scene_end.y) / 2.0 - 60.0).floor()
+  draw_box(mut frame, shared.vec2(places.scene_start.x, top - 4.0), shared.vec2(places.scene_end.x - places.scene_start.x, 112.0), shared.Color { a: 0.8, ..DARK })
+  draw_title_text(text_get(language, .Free), shared.vec2(middle, top), 2.0, GOLD, mut frame)
+  draw_gems(rules, shared.vec2(middle - 13.0, top + 32.0), mut frame)
+  let lines = [text_with_number(text_get(language, .Defeated), rules.counts.kills.to_i64()), text_with_number(text_get(language, .Wins), rules.save.wins.to_i64()), "${text_get(language, .Seed)} ${rules.seed}"]
+  for index in 0..lines.len() {
+    draw_small_centered(mut frame, lines[index], shared.vec2(middle, top + 44.0 + index.to_f32() * 10.0), LIGHT)
+  }
+  draw_small_centered(mut frame, goal_text(rules, language), shared.vec2(middle, top + 78.0), ACCENT)
+  let hint = if input.device == .Touch { text_get(language, .PlayAgainTouch) } else { small_prompt(text_get(language, .PlayAgain), input.prompt(.Primary)) }
+  draw_small_centered(mut frame, hint, shared.vec2(middle, top + 94.0), LIGHT)
+}
+
 priv fn slayer_tile(slayer: game.Slayer) -> u32 {
   match slayer {
     .Foe(kind) => kind_tile(kind)
@@ -352,6 +394,23 @@ priv fn draw_title_word(start: f32, width: f32, place: shared.Vec2, mut frame: s
   frame.picture.sprite(shared.Sprite { position: place.add(shared.vec2(0.0 - width / 2.0, 0.0)).round(), size: extent, source: Drawing.Title.source().add(shared.vec2(start, 0.0)), extent, color: shared.WHITE })
 }
 
+priv fn draw_title_world(rules: game.State, places: Places, mut frame: shared.Frame) {
+  let canvas = frame.picture.canvas()
+  let camera = room_camera(rules, places)
+  let sway = shared.real_sin((rules.tick % 6283).to_f32() * 0.005)
+  camera.target = camera.target.add(shared.vec2(sway * 12.0, 0.0))
+  camera.center = shared.vec2(canvas.x / 2.0, canvas.y * TITLE_CAMERA)
+  frame.picture.effects.camera = camera
+  frame.picture.effects.view_start = shared.Vec2 {}
+  frame.picture.effects.view_end = canvas
+  draw_scenery(rules, places.room, scenery_light(rules), mut frame.picture)
+  draw_room(rules, places.room, places.room, mut frame)
+  draw_embers(rules, places.room, mut frame)
+  frame.picture.effects.lit_sprites = frame.picture.sprites.len()
+  room_effects(rules, places.room, mut frame.picture.effects)
+  draw_box(mut frame, shared.Vec2 {}, canvas, shared.Color { a: TITLE_SHADE, ..DARK })
+}
+
 priv fn draw_intro(rules: game.State, corner: shared.Vec2, portrait: bool, mut frame: shared.Frame) {
   let passed = if rules.tick > TITLE_START { (rules.tick - TITLE_START).to_f32() } else { 0.0 }
   let part = shared.clamp_f32(passed / TITLE_TICKS, 0.0, 1.0)
@@ -367,9 +426,16 @@ priv fn draw_intro(rules: game.State, corner: shared.Vec2, portrait: bool, mut f
 }
 
 priv fn draw_start_hint(rules: game.State, input: shared.ViewInput, language: shared.Language, corner: shared.Vec2, portrait: bool, mut frame: shared.Frame) {
-  if rules.tick <= HINT_START || rules.tick % 60 <= 30 { return }
+  if rules.tick <= HINT_START { return }
+  let middle = corner.x + VIEW_SIZE.x / 2.0
+  let goal = whole_goal(language)
+  let top = corner.y + if portrait { 220.0 } else { 158.0 }
+  let width = small_width(goal) + 8.0
+  draw_box(mut frame, shared.vec2((middle - width / 2.0).floor(), top - 2.0), shared.vec2(width, SMALL_EXTENT.y + 4.0), shared.Color { a: 0.8, ..DARK })
+  draw_small_centered(mut frame, goal, shared.vec2(middle, top), ACCENT)
+  if rules.tick % 60 <= 30 { return }
   let hint = if input.device == .Touch { text_get(language, .StartTouch) } else { small_prompt(text_get(language, .Start), input.prompt(.Primary)) }
-  draw_small_centered(mut frame, hint, corner.add(shared.vec2(VIEW_SIZE.x / 2.0, if portrait { 204.0 } else { 164.0 })), LIGHT)
+  draw_small_outlined(mut frame, hint, corner.add(shared.vec2(VIEW_SIZE.x / 2.0, if portrait { 204.0 } else { 167.0 })), LIGHT)
 }
 
 priv fn varied(sound: Sound, count: u32) -> shared.SoundRequest {
@@ -394,7 +460,14 @@ priv fn State.play_sounds(mut state: State, rules: game.State, mut frame: shared
   if now.unlocks > old.unlocks { frame.sound(shared.SoundRequest { pitch: 1.5, ..sound_request(.Gift, .Effects) }) }
   if now.casts > old.casts { frame.sound(varied(.Cast, now.casts)) }
   if now.refusals > old.refusals { frame.sound(sound_request(.Locked, .Effects)) }
-  if rules.is_over() && !state.is_over { frame.sound(sound_request(.GameOver, .Effects)) }
+  if now.plans > old.plans { frame.sound(shared.SoundRequest { pitch: 0.7, gain: 0.7, ..sound_request(.Cast, .Effects) }) }
+  if now.slams > old.slams { frame.sound(shared.SoundRequest { pitch: 0.8, ..sound_request(.Boom, .Effects) }) }
+  if now.choices > old.choices { frame.sound(shared.SoundRequest { pitch: 1.2, ..sound_request(.Gift, .Effects) }) }
+  if rules.seals > state.seals { frame.sound(shared.SoundRequest { pitch: 0.6, ..sound_request(.Spell, .Effects) }) }
+  if rules.has_won && !state.has_won { frame.sound(shared.SoundRequest { pitch: 0.5, ..sound_request(.Gift, .Effects) }) }
+  if rules.player.is_dead() && !state.is_over { frame.sound(sound_request(.GameOver, .Effects)) }
+  state.seals = rules.seals
+  state.has_won = rules.has_won
   state.counts = now
   state.is_over = rules.is_over()
   let has_music = rules.scene == .Play || rules.tick > HINT_START
@@ -411,7 +484,7 @@ priv fn draw_menu_button(places: Places, mut frame: shared.Frame) {
   let top = std.f32.max(places.scene_start.y, frame.picture.layout.safe_top.to_f32())
   let corner = shared.vec2(places.scene_end.x - MENU_BUTTON, top)
   let size = shared.vec2(MENU_BUTTON, MENU_BUTTON)
-  frame.menu_button = shared.Zone { corner, size }
+  frame.buttons.push(shared.Button { zone: shared.Zone { corner, size }, action: .Menu })
   draw_box(mut frame, corner.add(shared.vec2(4.0, 4.0)), size.subtract(shared.vec2(8.0, 8.0)), shared.Color { a: 0.6, ..DARK })
   for line in 0..3u64 {
     draw_box(mut frame, corner.add(shared.vec2(7.0, 7.0 + line.to_f32() * 3.0)), shared.vec2(MENU_BUTTON - 14.0, 2.0), LIGHT)
@@ -422,13 +495,13 @@ pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput
   let language = settings.language
   state.play_sounds(rules, mut frame)
   frame.picture.background = DARK
-  let places = places_of(frame.picture.layout)
+  let places = if rules.scene == .Intro { title_places(frame.picture.canvas()) } else { places_of(frame.picture.layout) }
   let corner = if rules.scene == .Intro { view_corner(frame.picture.canvas()) } else { places.room }
   match rules.scene {
     .Intro => {
+      if settings.effects { draw_title_world(rules, places, mut frame) } else { draw_flat_land(rules, places, mut frame) }
       draw_intro(rules, corner, places.portrait, mut frame)
-      frame.picture.effects.lit_sprites = frame.picture.sprites.len()
-      if settings.effects { intro_effects(rules, corner, frame.picture.canvas(), mut frame.picture.effects) }
+      if !settings.effects { frame.picture.effects.lit_sprites = frame.picture.sprites.len() }
       draw_start_hint(rules, input, language, corner, places.portrait, mut frame)
     }
     .Play => {
@@ -438,10 +511,12 @@ pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput
         frame.picture.effects.view_start = places.scene_start
         frame.picture.effects.view_end = places.scene_end
         draw_scenery(rules, corner, scenery_light(rules), mut frame.picture)
+      } else {
+        draw_flat_land(rules, places, mut frame)
       }
       draw_room(rules, corner, moved, mut frame)
       let player_corner = if is_edge(rules.player.cell) { corner } else { moved }
-      if rules.is_over() {
+      if rules.player.is_dead() {
         draw_tile(mut frame, BONES_TILE, cell_place(player_corner, rules.player.position), shared.WHITE)
       } else {
         draw_fighter(rules, rules.player, player_corner, mut frame)
@@ -466,9 +541,14 @@ pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput
         follow_camera(first, places, cell_middle(corner, mark.position), mut frame)
       }
       draw_charms(rules, places, mut frame)
-      draw_captions(rules, cast_prompt(input, language), language, places, mut frame)
+      if !rules.is_over() && rules.dialog.is_none() { draw_captions(rules, cast_prompt(input, language), language, places, mut frame) }
       draw_status(rules, language, places, mut frame)
-      if rules.is_over() && !died_now(rules) { draw_death(rules, input, language, corner, mut frame) }
+      if state.menu.page == .Closed {
+        draw_banner(rules, language, places, mut frame)
+        draw_guardian_bar(rules, language, places, mut frame)
+        draw_dialog(rules, input.device == .Touch, language, places, mut frame)
+      }
+      if rules.is_home { draw_triumph(rules, input, language, places, mut frame) } else if rules.is_over() && !died_now(rules) { draw_death(rules, input, language, places.scene_start.add(places.scene_end).subtract(shared.vec2(ROOM_EXTENT, ROOM_EXTENT)).divide(2.0).floor(), mut frame) }
     }
   }
   state.menu.update(input, mut settings, mut frame)
