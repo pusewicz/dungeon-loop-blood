@@ -15,7 +15,7 @@ priv struct Recording {
 }
 
 priv fn Recording.step(mut recording: Recording, mut app: App, heard: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
-  app.update(engine.platform.WindowInput {}, recording.prompts, 1.0 / RECORD_FRAMES_PER_SECOND.to_f64(), recording.size)
+  app.update(engine.platform.WindowInput { device: if app.options.touch { .Touch } else { .Keyboard } }, recording.prompts, 1.0 / RECORD_FRAMES_PER_SECOND.to_f64(), recording.size)
   engine.audio.Audio.render(app.audio, mut recording.block)
   if heard { recording.sound.append_copy(recording.block) }
   !app.has_failed

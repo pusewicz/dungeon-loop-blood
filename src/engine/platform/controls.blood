@@ -2,12 +2,14 @@ namespace engine.platform
 
 const STICK_DEAD_ZONE: f32 = 0.2
 const STICK_PRESS: f32 = 0.5
+const SWIPE_POINTS: f32 = 22.0
 
 @derive(Copy, Eq)
 pub struct WindowInput {
   pub input: shared.Input = shared.Input {}
   pub device: shared.Device = .Keyboard
   pub captured: Option<Captured> = .None
+  pub tap: Option<shared.Vec2> = .None
   pub full_screen_changed: bool = false
   pub full_screen: bool = false
   pub interrupted: bool = false
@@ -21,6 +23,10 @@ pub struct Controls {
   pub buttons_held: u32 = 0
   pub stick: shared.Vec2 = shared.Vec2 {}
   pub stick_held: u32 = 0
+  pub swipe_held: u32 = 0
+  pub swipe_start: shared.Vec2 = shared.Vec2 {}
+  pub touching: bool = false
+  pub swiped: bool = false
   pub keys: [i32; 6] = [0, 0, 0, 0, 0, 0]
   pub buttons: [i32; 6] = [0, 0, 0, 0, 0, 0]
   pub capturing: Option<shared.Action> = .None
@@ -39,6 +45,13 @@ priv fn Controls.release_all(mut controls: Controls) {
   controls.buttons_held = 0
   controls.stick = shared.Vec2 {}
   controls.stick_held = 0
+  controls.end_touch()
+}
+
+priv fn Controls.end_touch(mut controls: Controls) {
+  controls.swipe_held = 0
+  controls.touching = false
+  controls.swiped = false
 }
 
 pub fn stick_position(raw: shared.Vec2) -> shared.Vec2 {
@@ -58,6 +71,32 @@ priv fn Controls.move_stick(mut controls: Controls, raw: shared.Vec2) {
   if controls.stick.y > STICK_PRESS { held |= shared.Action.Down.bit() }
   controls.pending.input.pressed |= held & ~controls.stick_held
   controls.stick_held = held
+}
+
+priv fn swipe_action(way: shared.Vec2) -> shared.Action {
+  if way.x.abs() > way.y.abs() {
+    return if way.x > 0.0 { .Right } else { .Left }
+  }
+  if way.y > 0.0 { .Down } else { .Up }
+}
+
+priv fn Controls.start_touch(mut controls: Controls, place: shared.Vec2) {
+  controls.end_touch()
+  controls.pending.device = .Touch
+  controls.touching = true
+  controls.swipe_start = place
+}
+
+priv fn Controls.move_touch(mut controls: Controls, place: shared.Vec2) {
+  if !controls.touching { return }
+  let way = place.subtract(controls.swipe_start)
+  let length = way.length()
+  if length < SWIPE_POINTS { return }
+  let bit = swipe_action(way).bit()
+  if bit != controls.swipe_held { controls.pending.input.pressed |= bit }
+  controls.swipe_held = bit
+  controls.swiped = true
+  controls.swipe_start = place.subtract(way.scale(SWIPE_POINTS / length))
 }
 
 priv fn Controls.handle_code(mut controls: Controls, device: shared.Device, code: i32, action: Option<shared.Action>, down: bool) {
@@ -110,6 +149,13 @@ pub fn Controls.handle(mut controls: Controls, event: Event) {
     .Restored => controls.minimized = false
     .Maximized => controls.minimized = false
     .DisplayChanged => {}
+    .FingerDown => controls.start_touch(shared.vec2(event.x, event.y))
+    .FingerMoved => controls.move_touch(shared.vec2(event.x, event.y))
+    .FingerUp => {
+      if controls.touching && !controls.swiped { controls.pending.tap = .Some(shared.vec2(event.x, event.y)) }
+      controls.end_touch()
+    }
+    .FingerCanceled => controls.end_touch()
     .FullScreenEntered => {
       controls.pending.full_screen_changed = true
       controls.pending.full_screen = true
@@ -133,7 +179,7 @@ priv fn move_direction(held: u32, stick: shared.Vec2) -> shared.Vec2 {
 
 pub fn Controls.take(mut controls: Controls) -> WindowInput {
   let result = controls.pending
-  result.input.held = controls.keys_held | controls.buttons_held
+  result.input.held = controls.keys_held | controls.buttons_held | controls.swipe_held
   result.input.motion = move_direction(result.input.held, controls.stick)
   controls.pending = WindowInput { device: result.device }
   result

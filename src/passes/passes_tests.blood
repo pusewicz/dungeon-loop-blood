@@ -30,3 +30,47 @@ test "the corners make two triangles that cover the sprite" {
   }
   assert area == 4.0
 }
+
+test "the light uniforms have the size that the shader reads" {
+  let picture = shared.Picture {}
+  picture.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  picture.effects.solid[10] = 5
+  for _ in 0..shared.MAX_LIGHTS + 3 {
+    picture.effects.light(shared.Light { position: shared.vec2(1.0, 2.0), radius: 3.0 })
+  }
+  for _ in 0..shared.MAX_WAVES + 3 {
+    picture.effects.wave(shared.Wave { position: shared.vec2(4.0, 5.0), part: 0.5, strength: 6.0 })
+  }
+  let data = light_uniforms(picture)
+  assert data.len() == 24 + 2 * 12 + shared.MAX_LIGHTS * 8 + shared.MAX_WAVES * 4
+  assert data[3] == shared.MAX_LIGHTS.to_f32() && data[7] == shared.MAX_WAVES.to_f32()
+  assert data[24 + 10] == 5.0 && data[48] == 1.0 && data[50] == 3.0
+  assert data[data.len() - 1] == 6.0
+}
+
+test "standing sprites are drawn from the far ones to the near ones" {
+  let picture = shared.Picture {}
+  picture.clear(shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND))
+  picture.lay_ground()
+  for foot in [32.0f32, 16.0, 48.0, 16.0] {
+    picture.sprite(shared.Sprite { position: shared.vec2(0.0, foot - 16.0), size: shared.vec2(16.0, 16.0), source: shared.Vec2 {}, extent: shared.vec2(16.0, 16.0), color: shared.WHITE })
+    picture.stand(foot)
+  }
+  assert standing_order(picture.effects) == [1u64, 3, 0, 2]
+  let data: Vec<f32> = []
+  standing_vertices(picture, mut data)
+  assert data.len() == 4 * VERTICES_PER_SPRITE * VERTEX_FLOATS
+  assert data[6] == 16.0 && data[7] > data[data.len() - 1]
+  assert tilt_uniforms(picture, 4).len() == 28 + 28 + 12
+}
+
+test "a quad has six corners that go from its top to its foot" {
+  let picture = shared.Picture {}
+  picture.quad(shared.Quad { place: shared.vec2(8.0, 4.0), height: 24.0, across: shared.vec2(16.0, 0.0), down: shared.Vec2 {}, fall: 12.0, source: shared.Vec2 {}, extent: shared.vec2(16.0, 16.0), color: shared.WHITE })
+  let data: Vec<f32> = []
+  scenery_vertices(picture, mut data)
+  assert data.len() == VERTICES_PER_SPRITE * QUAD_FLOATS
+  assert data[0] == 8.0 && data[8] == 24.0
+  let third = 2 * QUAD_FLOATS
+  assert data[third] == 24.0 && data[third + 3] == 16.0 && data[third + 8] == 12.0
+}

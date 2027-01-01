@@ -81,7 +81,7 @@ test "the same seed gives the same state and picture" {
     assert shared.Api.status(first.states).hash != shared.Api.status(other.states).hash
     assert !first_data.is_empty()
     assert first_data == second_data
-    assert first.frame.picture.layout.canvas == shared.CANVAS_SMALLEST
+    assert first.frame.picture.layout.canvas == shared.picture_layout(shared.Int2 { x: 1280, y: 720 }, shared.PICTURE_KIND).canvas
     first.destroy()
     second.destroy()
     other.destroy()
@@ -112,7 +112,7 @@ priv layer NoGpu: engine.renderer.Gpu {
   fn pass_begin(texture: u64, color: shared.Color, clear: bool) -> bool { false }
   fn push_vertex_uniform(slot: u32, data: [f32]) {}
   fn push_fragment_uniform(slot: u32, data: [f32]) {}
-  fn draw(pipeline: u64, vertices: u64, texture: u64, sampler: u64, count: u32) {}
+  fn draw(pipeline: u64, vertices: u64, textures: [u64], sampler: u64, first: u32, count: u32) {}
   fn pass_end() {}
 }
 
@@ -295,4 +295,13 @@ test "the save survives a restart with another seed" {
     assert shared.Api.save(second.states) == saved
     second.destroy()
   }
+}
+
+test "a tap acts, opens the menu on its button, and does nothing for the rules in the menu" {
+  let frame = shared.Frame { buttons: [shared.Button { zone: shared.Zone { corner: shared.vec2(100.0, 10.0), size: shared.vec2(20.0, 20.0) }, action: .Menu }] }
+  assert tap_action(frame, shared.vec2(50.0, 50.0)) == shared.Action.Primary.bit()
+  assert tap_action(frame, shared.vec2(110.0, 20.0)) == shared.Action.Menu.bit()
+  frame.paused = true
+  frame.buttons.clear()
+  assert tap_action(frame, shared.vec2(110.0, 20.0)) == 0
 }

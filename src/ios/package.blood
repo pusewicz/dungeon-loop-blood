@@ -1,0 +1,15 @@
+Package {
+    name: "ios"
+    entry: "ios.game_main"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "host", caps: [.Fs, .Env, .Stdio, .Clock] }
+        Dep { name: "shared" }
+        Dep { name: "module", allow_ffi: true }
+        Dep { name: "engine.platform" }
+        Dep { name: "engine.audio" }
+        Dep { name: "engine.renderer" }
+        Dep { name: "engine.sdl", allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["game_main"] }
+}

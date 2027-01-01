@@ -7,6 +7,7 @@ pub enum PictureKind {
 }
 
 pub const CANVAS_SMALLEST: Int2 = Int2 { x: 240, y: 176 }
+pub const CANVAS_PORTRAIT: Int2 = Int2 { x: 176, y: 332 }
 pub const PICTURE_KIND: PictureKind = .Fixed
 pub const MAX_SPRITES: u64 = 2048
 
@@ -15,6 +16,8 @@ pub struct PictureLayout {
   pub pixels: Int2 = Int2 {}
   pub canvas: Int2 = Int2 {}
   pub scale: i32 = 1
+  pub safe_top: i32 = 0
+  pub safe_bottom: i32 = 0
 }
 
 @derive(Copy, Eq)
@@ -36,20 +39,122 @@ pub struct Sprite {
   pub color: Color
 }
 
+pub const MAX_QUADS: u64 = 2048
+
+@derive(Copy, Eq)
+pub struct Quad {
+  pub place: Vec2
+  pub height: f32
+  pub across: Vec2
+  pub down: Vec2
+  pub fall: f32
+  pub source: Vec2
+  pub extent: Vec2
+  pub color: Color
+}
+
+pub const MAX_LIGHTS: u64 = 24
+pub const MAX_WAVES: u64 = 6
+pub const EFFECT_ROWS: u64 = 11
+
+@derive(Copy, Eq)
+pub struct Light {
+  pub position: Vec2
+  pub radius: f32
+  pub strength: f32 = 1.0
+  pub color: Color = WHITE
+}
+
+@derive(Copy, Eq)
+pub struct Wave {
+  pub position: Vec2
+  pub part: f32
+  pub strength: f32
+}
+
+@derive(Copy, Eq)
+pub struct Sky {
+  pub top: Color = Color {}
+  pub low: Color = Color {}
+  pub ridge: Color = Color {}
+  pub moon: Color = Color {}
+  pub land: Color = Color {}
+  pub road: Color = Color {}
+  pub moon_place: Vec2 = Vec2 {}
+  pub moon_size: f32 = 0.0
+  pub lantern: Vec2 = Vec2 {}
+  pub lantern_light: f32 = 0.0
+  pub stars: f32 = 0.0
+  pub seed: f32 = 0.0
+}
+
+pub struct Effects {
+  pub enabled: bool = false
+  pub seconds: f32 = 0.0
+  pub corner: Vec2 = Vec2 {}
+  pub extent: f32 = 0.0
+  pub view_start: Vec2 = Vec2 {}
+  pub view_end: Vec2 = Vec2 {}
+  pub ambient: f32 = 1.0
+  pub shadow: Color = WHITE
+  pub bright: Color = WHITE
+  pub mist: f32 = 0.0
+  pub hurt: f32 = 0.0
+  pub danger: f32 = 0.0
+  pub fade: f32 = 0.0
+  pub glow: f32 = 1.0
+  pub iris_center: Vec2 = Vec2 {}
+  pub iris_radius: f32 = 10000.0
+  pub solid: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pub water: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pub lights: Vec<Light> = []
+  pub waves: Vec<Wave> = []
+  pub lit_sprites: u64 = 0
+  pub camera: Camera = Camera {}
+  pub sky: Sky = Sky {}
+  pub walls: [u32; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pub ground_sprites: u64 = 0
+  pub feet: Vec<f32> = []
+}
+
+pub fn Effects.light(mut effects: Effects, light: Light) {
+  if effects.lights.len() < MAX_LIGHTS { effects.lights.push(light) }
+}
+
+pub fn Effects.wave(mut effects: Effects, wave: Wave) {
+  if effects.waves.len() < MAX_WAVES { effects.waves.push(wave) }
+}
+
 // GAME: add the data that your passes need, for example a camera and models.
 pub struct Picture {
   pub layout: PictureLayout = PictureLayout {}
   pub background: Color = Color {}
   pub sprites: Vec<Sprite> = []
+  pub quads: Vec<Quad> = []
+  pub effects: Effects = Effects {}
+}
+
+priv fn whole_steps(output: Int2, canvas: Int2) -> i32 { min_i32(output.x / canvas.x, output.y / canvas.y) }
+
+pub fn canvas_smallest(output: Int2) -> Int2 {
+  if whole_steps(output, CANVAS_PORTRAIT) > whole_steps(output, CANVAS_SMALLEST) { CANVAS_PORTRAIT } else { CANVAS_SMALLEST }
 }
 
 pub fn picture_layout(output: Int2, kind: PictureKind) -> PictureLayout {
+  let smallest = canvas_smallest(output)
   if kind == .Fixed {
-    return PictureLayout { pixels: CANVAS_SMALLEST, canvas: CANVAS_SMALLEST, scale: 1 }
+    let steps = max_i32(whole_steps(output, smallest), 1)
+    let canvas = Int2 { x: max_i32((output.x + steps - 1) / steps, smallest.x), y: max_i32((output.y + steps - 1) / steps, smallest.y) }
+    return PictureLayout { pixels: canvas, canvas, scale: 1 }
   }
-  let pixels = Int2 { x: max_i32(output.x, CANVAS_SMALLEST.x), y: max_i32(output.y, CANVAS_SMALLEST.y) }
-  let scale = min_i32(pixels.x / CANVAS_SMALLEST.x, pixels.y / CANVAS_SMALLEST.y)
+  let pixels = Int2 { x: max_i32(output.x, smallest.x), y: max_i32(output.y, smallest.y) }
+  let scale = whole_steps(pixels, smallest)
   PictureLayout { pixels, canvas: Int2 { x: pixels.x / scale, y: pixels.y / scale }, scale }
+}
+
+pub fn PictureLayout.with_safe_area(layout: PictureLayout, output: Int2, top: i32, bottom: i32) -> PictureLayout {
+  let steps = canvas_scale(layout, output)
+  PictureLayout { safe_top: (top + steps - 1) / steps, safe_bottom: (bottom + steps - 1) / steps, ..layout }
 }
 
 pub fn Picture.canvas(picture: Picture) -> Vec2 { picture.layout.canvas.to_vec2() }
@@ -58,11 +163,26 @@ pub fn Picture.clear(mut picture: Picture, layout: PictureLayout) {
   picture.layout = layout
   picture.background = Color {}
   picture.sprites.clear()
+  picture.quads.clear()
+  picture.effects = Effects {}
 }
 
 pub fn Picture.sprite(mut picture: Picture, sprite: Sprite) {
   assert picture.sprites.len() < MAX_SPRITES
   picture.sprites.push(sprite)
+}
+
+pub fn Picture.quad(mut picture: Picture, quad: Quad) {
+  assert picture.quads.len() < MAX_QUADS
+  picture.quads.push(quad)
+}
+
+pub fn Picture.lay_ground(mut picture: Picture) { picture.effects.ground_sprites = picture.sprites.len() }
+
+pub fn Picture.stand(mut picture: Picture, foot: f32) {
+  while picture.effects.ground_sprites + picture.effects.feet.len() < picture.sprites.len() {
+    picture.effects.feet.push(foot)
+  }
 }
 
 pub struct Image {

@@ -63,3 +63,21 @@ pub fn layout() -> u64 {
 }
 
 pub fn save_layout() -> u64 { LAYOUT_SAVE }
+
+pub fn taste_names() -> Vec<str> { [taste.name() for taste in game.TASTES] }
+
+pub fn run_to_death(seed: u64, name: str, kills: u32, is_careful: bool) -> Option<game.Run> {
+  for taste in game.TASTES {
+    if taste.name() == name { return .Some(game.run_to_death(seed, taste, kills, is_careful)) }
+  }
+  .None
+}
+
+pub fn moment_names() -> Vec<str> { [moment.name() for moment in game.moments()] }
+
+pub fn moment_inputs(name: str, seed: u64) -> Option<Vec<shared.Input>> {
+  for moment in game.moments() {
+    if moment.name() == name { return game.moment_inputs(moment, seed) }
+  }
+  .None
+}

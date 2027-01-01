@@ -17,6 +17,10 @@ pub enum EventKind {
   FullScreenLeft
   DisplayChanged
   Maximized
+  FingerDown
+  FingerMoved
+  FingerUp
+  FingerCanceled
 }
 
 @derive(Copy, Eq)
@@ -33,6 +37,7 @@ pub struct WindowDesc {
   pub size: shared.Int2
   pub minimum: shared.Int2
   pub version: str = ""
+  pub touch: bool = false
 }
 
 @derive(Copy, Eq)
@@ -42,6 +47,8 @@ pub struct WindowScale {
   pub density: f32 = 1.0
   pub display: f32 = 1.0
   pub full_screen: bool = false
+  pub safe_top: i32 = 0
+  pub safe_bottom: i32 = 0
 }
 
 pub struct LogLine {

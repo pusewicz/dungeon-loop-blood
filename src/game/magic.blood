@@ -1,0 +1,178 @@
+namespace game
+
+pub const FULL_MANA: u32 = 4
+const FROST_TURNS: u32 = 3
+const FIRE_CELLS: i32 = 2
+const SPELL_PAUSE: u32 = 9
+const LEAST_CRITICAL: i32 = 5
+const MOST_CRITICAL: i32 = 50
+const SPIKE_TURNS: u32 = 3
+const SPIKE_PART: i32 = 10
+const SPIKE_FOE_PART: i32 = 4
+const FIRST_SPIKES: u32 = 2
+const MOST_SPIKES: u32 = 6
+const BOMB_PART: i32 = 6
+const ROLL_PAUSE: u32 = 26
+pub const DIE_FACES: u32 = 6
+
+@derive(Copy, Eq)
+pub enum Spell {
+  Fire
+  Frost
+  Storm
+}
+
+pub const SPELLS: [Spell; 3] = [.Fire, .Frost, .Storm]
+
+pub fn Spell.index(spell: Spell) -> u64 {
+  match spell {
+    .Fire => 0
+    .Frost => 1
+    .Storm => 2
+  }
+}
+
+@derive(Copy, Eq)
+pub enum Slayer {
+  Foe(Kind)
+  Spikes
+}
+
+@derive(Copy, Eq)
+pub enum SpikePhase {
+  Down
+  Warning
+  Up
+}
+
+@derive(Copy, Eq)
+pub struct Remain {
+  pub cell: shared.Int2
+  pub who: Kind
+}
+
+pub fn Kind.flies(kind: Kind) -> bool {
+  match kind {
+    .Bat | .Ghost => true
+    .Knight | .Bandit | .Orc | .Spider | .Slime | .Slimelet | .Skeleton | .Mage | .Ogre | .Broodmother | .Warlock | .LichKing => false
+  }
+}
+
+pub fn State.critical_percent(state: State) -> i32 { shared.clamp_i32(state.player.stats.initiative, LEAST_CRITICAL, MOST_CRITICAL) }
+
+pub fn State.roll_critical(mut state: State) -> bool { state.random.index(100).to_i32() < state.critical_percent() }
+
+pub fn State.is_fighting(state: State) -> bool {
+  state.rooms[state.room].level.is_inside(state.player.cell) && !state.rooms[state.room].enemies.is_empty()
+}
+
+pub fn State.can_cast(state: State) -> bool { state.mana == FULL_MANA && state.is_fighting() }
+
+pub fn State.cast_spell(mut state: State) {
+  if !state.can_cast() { return }
+  let place = state.player.cell.to_vec2()
+  state.mana = 0
+  state.counts.spells += 1
+  state.pause = SPELL_PAUSE
+  state.mark(.Magic(state.spell), place, place, 0, .Knight)
+  for index in 0..state.rooms[state.room].enemies.len() {
+    let enemy = state.rooms[state.room].enemies[index]
+    if enemy.is_dead() { continue }
+    let distance = shared.max_i32((enemy.cell.x - state.player.cell.x).abs(), (enemy.cell.y - state.player.cell.y).abs())
+    match state.spell {
+      .Fire => if distance <= FIRE_CELLS { state.wound_enemy(index, state.attack_now(), place, false) }
+      .Frost => {
+        enemy.frozen = FROST_TURNS
+        enemy.aim = NO_DIRECTION
+        enemy.plan = .Nothing
+        state.rooms[state.room].enemies[index] = enemy
+      }
+      .Storm => {
+        state.mark(.Lightning, enemy.cell.to_vec2(), enemy.cell.to_vec2(), 0, enemy.kind)
+        state.wound_enemy(index, shared.max_i32(state.attack_now() / 2, 1), enemy.cell.to_vec2(), false)
+      }
+    }
+  }
+}
+
+pub fn State.other_spell(mut state: State) -> Spell { SPELLS[(state.spell.index() + 1 + state.random.index(SPELLS.len() - 1)) % SPELLS.len()] }
+
+pub fn Room.add_spikes(mut room: Room, loop_number: u32, mut random: Random) {
+  let count = shared.clamp_i32((FIRST_SPIKES + loop_number / 2).to_i32(), 0, MOST_SPIKES.to_i32()).to_u64()
+  let cells = room.free_cells()
+  while room.spikes.len() < count && !cells.is_empty() {
+    let place = random.index(cells.len())
+    room.spikes.push(cells[place])
+    let _ = cells.try_remove(place)
+  }
+}
+
+pub fn State.spike_phase(state: State) -> SpikePhase {
+  if state.rooms[state.room].enemies.is_empty() { return .Down }
+  match state.turns % SPIKE_TURNS {
+    0 => if state.turns == 0 { .Down } else { .Up }
+    2 => .Warning
+    _ => .Down
+  }
+}
+
+pub fn State.spring_spikes(mut state: State) {
+  state.spikes_due = false
+  if state.spike_phase() != .Up || state.rooms[state.room].spikes.is_empty() { return }
+  let spikes = state.rooms[state.room].spikes.clone()
+  state.counts.springs += 1
+  for cell in spikes {
+    state.mark(.Spikes, cell.to_vec2(), cell.to_vec2(), 0, .Knight)
+    for index in 0..state.rooms[state.room].enemies.len() {
+      let enemy = state.rooms[state.room].enemies[index]
+      if enemy.cell != cell || enemy.is_dead() || enemy.kind.flies() { continue }
+      state.wound_enemy(index, shared.max_i32(enemy.full_health / SPIKE_FOE_PART, 1), cell.to_vec2(), false)
+    }
+    if state.player.cell == cell && !state.player.is_dead() {
+      let _ = state.hurt_player(shared.max_i32(state.player.full_health / SPIKE_PART, 1), cell.to_vec2(), .Spikes)
+    }
+  }
+}
+
+pub fn State.roll_die(mut state: State) {
+  let place = state.player.cell.to_vec2()
+  state.die = state.random.index(DIE_FACES.to_u64()).to_u32() + 1
+  state.pause = ROLL_PAUSE
+  state.counts.rolls += 1
+  state.mark(.Roll, place, place, state.die.to_i32(), .Knight)
+}
+
+priv fn State.explode(mut state: State) {
+  let place = state.player.cell.to_vec2()
+  let damage = shared.min_i32(shared.max_i32(state.player.full_health / BOMB_PART, 1), state.player.stats.health - 1)
+  state.player.stats.health -= damage
+  state.pause = KILL_PAUSE
+  state.counts.booms += 1
+  state.mark(.Boom, place, place, damage, .Knight)
+}
+
+priv fn State.chest_charm(mut state: State) -> Gift { if state.offered_relic() is .Some(relic) { .Relic(relic) } else { .Sword } }
+
+pub fn State.settle_die(mut state: State) {
+  let face = state.die
+  state.die = 0
+  if state.is_staked {
+    state.settle_stake(face)
+    return
+  }
+  match face {
+    1 => state.explode()
+    2 => state.receive(.Sword)
+    3 => state.receive(.Shield)
+    4 => state.receive(.Boots)
+    5 => state.receive(state.chest_charm())
+    _ => {
+      let place = state.player.cell.to_vec2()
+      state.mana = FULL_MANA
+      state.receive(.Heart)
+      state.receive(.Sword)
+      state.receive(state.chest_charm())
+      state.mark(.Jackpot, place, place, 0, .Knight)
+    }
+  }
+}

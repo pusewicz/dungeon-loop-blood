@@ -1,0 +1,180 @@
+namespace game
+
+pub const FANG_HEALTH: i32 = 12
+pub const PRIDE_ATTACK: i32 = 5
+
+@derive(Copy, Eq)
+pub enum Relic {
+  Fang
+  Rage
+  Thorns
+  Ward
+  Cleave
+  Charge
+  Ambush
+  Pride
+}
+
+pub const RELICS: [Relic; 8] = [.Fang, .Rage, .Thorns, .Ward, .Cleave, .Charge, .Ambush, .Pride]
+
+pub fn Relic.index(relic: Relic) -> u64 {
+  match relic {
+    .Fang => 0
+    .Rage => 1
+    .Thorns => 2
+    .Ward => 3
+    .Cleave => 4
+    .Charge => 5
+    .Ambush => 6
+    .Pride => 7
+  }
+}
+
+pub fn Relic.kills_needed(relic: Relic) -> u32 {
+  match relic {
+    .Fang => 0
+    .Rage => 0
+    .Thorns => 0
+    .Ward => 0
+    .Cleave => 25
+    .Charge => 75
+    .Ambush => 150
+    .Pride => 250
+  }
+}
+
+pub fn Relic.is_unlocked(relic: Relic, save: Save) -> bool { save.kills >= relic.kills_needed() }
+
+pub fn next_relic(save: Save) -> Option<Relic> {
+  for relic in RELICS {
+    if !relic.is_unlocked(save) { return .Some(relic) }
+  }
+  .None
+}
+
+pub fn State.has(state: State, relic: Relic) -> bool { state.relics[relic.index()] }
+
+pub fn State.is_raging(state: State) -> bool { state.has(.Rage) && state.player.stats.health * 2 < state.player.full_health }
+
+pub fn State.attack_now(state: State) -> i32 {
+  if state.is_raging() { state.player.stats.attack * 3 / 2 } else { state.player.stats.attack }
+}
+
+pub fn State.player_blow(state: State, enemy: Fighter) -> i32 {
+  let damage = damage_of(Stats { attack: state.attack_now(), ..state.player.stats }, enemy.stats)
+  if state.has(.Charge) && enemy.is_unhurt() { damage * 2 } else { damage }
+}
+
+pub fn State.enemy_blow(state: State, enemy: Fighter) -> i32 {
+  if state.ward_ready && state.has(.Ward) { 0 } else { damage_of(enemy.stats, state.player.stats) }
+}
+
+pub fn State.thorn_damage(state: State) -> i32 { shared.max_i32(state.player.stats.defense * 2, 1) }
+
+pub fn State.hits_needed(state: State, enemy: Fighter) -> i32 {
+  let first = state.player_blow(enemy)
+  let struck = Fighter { stats: Stats { health: enemy.stats.health - first, ..enemy.stats }, ..enemy }
+  if struck.is_dead() { return 1 }
+  let next = state.player_blow(struck)
+  1 + (struck.stats.health + next - 1) / next
+}
+
+pub fn State.strikes_first(state: State, enemy: Fighter) -> bool { enemy.frozen > 0 || (state.has(.Ambush) && enemy.is_unhurt()) }
+
+pub fn State.first_chance(state: State, enemy: Fighter) -> i32 {
+  if state.strikes_first(enemy) { 100 } else { first_percent(state.player.stats, enemy.stats) }
+}
+
+pub fn State.offered_relic(mut state: State) -> Option<Relic> {
+  let relics = [relic for relic in RELICS if relic.is_unlocked(state.save) && !state.has(relic)]
+  if relics.is_empty() { .None } else { .Some(relics[state.random.index(relics.len())]) }
+}
+
+pub fn State.heal(mut state: State, amount: i32) -> i32 {
+  let healed = shared.min_i32(amount, state.player.full_health - state.player.stats.health)
+  state.player.stats.health += healed
+  healed
+}
+
+pub fn State.count_kill(mut state: State) {
+  let before = next_relic(state.save)
+  state.counts.kills += 1
+  state.save.kills += 1
+  state.mana = std.num.min(state.mana + 1, FULL_MANA)
+  let place = state.player.cell.to_vec2()
+  if next_relic(state.save) != before {
+    state.counts.unlocks += 1
+    state.mark(.Unlock, place, place, 0, .Knight)
+  }
+  if !state.has(.Fang) { return }
+  let healed = state.heal(FANG_HEALTH)
+  if healed > 0 { state.mark(.Gift, place, place, healed, .Knight) }
+}
+
+pub fn State.wound_enemy(mut state: State, index: u64, damage: i32, from: shared.Vec2, is_critical: bool) {
+  let enemy = state.rooms[state.room].enemies[index]
+  enemy.stats.health -= damage
+  state.rooms[state.room].enemies[index] = enemy
+  state.counts.hits += 1
+  state.pause = std.num.max(state.pause, if enemy.is_dead() { KILL_PAUSE } else { HIT_PAUSE })
+  let is_kill = enemy.is_dead() && !enemy.will_rise()
+  if is_kill && enemy.kind.is_guardian() { state.break_seal() }
+  if is_kill { state.streak += 1 }
+  state.marks.push(Mark { kind: if is_kill { .Kill } else { .Blow }, position: enemy.cell.to_vec2(), from, amount: damage, tick: state.tick, who: enemy.kind, is_critical, streak: if is_kill { state.streak } else { 0 } })
+  if !is_kill { return }
+  state.rooms[state.room].remains.push(Remain { cell: enemy.cell, who: enemy.kind })
+  state.count_kill()
+}
+
+pub fn State.strike_enemy(mut state: State, index: u64, is_critical: bool) {
+  let target = state.rooms[state.room].enemies[index]
+  let from = state.player.cell.to_vec2()
+  let has_cleave = state.has(.Cleave)
+  let damages = [state.player_blow(enemy) for enemy in state.rooms[state.room].enemies]
+  for other in 0..damages.len() {
+    let enemy = state.rooms[state.room].enemies[other]
+    let distance = (enemy.cell.x - state.player.cell.x).abs() + (enemy.cell.y - state.player.cell.y).abs()
+    if enemy.cell != target.cell && (!has_cleave || distance != 1 || enemy.is_dead()) { continue }
+    let is_best = is_critical && enemy.cell == target.cell
+    state.wound_enemy(other, if is_best { damages[other] * 2 } else { damages[other] }, from, is_best)
+  }
+}
+
+pub fn State.hurt_player(mut state: State, damage: i32, from: shared.Vec2, slayer: Slayer) -> bool {
+  let place = state.player.cell.to_vec2()
+  let is_warded = state.ward_ready && state.has(.Ward)
+  state.ward_ready = false
+  if is_warded {
+    state.counts.refusals += 1
+    state.pause = HIT_PAUSE
+    state.mark(.Ward, place, from, 0, .Knight)
+    return false
+  }
+  state.was_hurt = true
+  state.streak = 0
+  state.counts.hits += 1
+  state.counts.hurts += 1
+  state.player.stats.health -= damage
+  state.pause = if state.player.is_dead() { DEATH_PAUSE } else { HIT_PAUSE }
+  state.mark(.Hurt, place, from, damage, .Knight)
+  if state.player.is_dead() {
+    state.slayer = slayer
+    state.save_revision += 1
+    state.mark(.Death, place, from, 0, .Knight)
+  }
+  true
+}
+
+pub fn State.wound_player(mut state: State, index: u64, from: shared.Vec2, times: i32) {
+  let enemy = state.rooms[state.room].enemies[index]
+  let was_hit = state.hurt_player(damage_of(enemy.stats, state.player.stats) * times, from, .Foe(enemy.kind))
+  if !was_hit || state.player.is_dead() || !state.has(.Thorns) || enemy.is_dead() { return }
+  state.wound_enemy(index, state.thorn_damage(), state.player.cell.to_vec2(), false)
+}
+
+pub fn State.reward_pride(mut state: State) {
+  if !state.has(.Pride) || state.was_hurt { return }
+  state.player.stats.attack += PRIDE_ATTACK
+  let place = state.player.cell.to_vec2()
+  state.mark(.Gift, place, place, PRIDE_ATTACK, .Knight)
+}

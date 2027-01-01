@@ -4,11 +4,38 @@ namespace passes
 // Only the first one clears the texture.
 pub struct Passes {
   pub sprites: SpritePass = SpritePass {}
-  pub picture: u64 = 0
-  pub picture_size: shared.Int2 = shared.Int2 {}
+  pub screen: ScreenPass = ScreenPass {}
+  pub scene: Target = Target {}
+  pub picture: Target = Target {}
+  pub glow_across: Target = Target {}
+  pub glow: Target = Target {}
+  pub shown: Target = Target {}
+  pub tilt: TiltPass = TiltPass {}
+  pub ground: Target = Target {}
+  pub deep: Target = Target {}
 }
 
-pub fn Passes.init(mut passes: Passes) -> bool needs { engine.renderer.Gpu } { passes.sprites.init() }
+@derive(Copy)
+pub struct Target {
+  pub texture: u64 = 0
+  pub size: shared.Int2 = shared.Int2 {}
+}
+
+priv fn Target.release(mut target: Target) needs { engine.renderer.Gpu } {
+  engine.renderer.Gpu.texture_release(target.texture)
+  target = Target {}
+}
+
+priv fn Target.resize(mut target: Target, size: shared.Int2) -> bool needs { engine.renderer.Gpu } {
+  if target.texture != 0 && target.size == size { return true }
+  let created = engine.renderer.Gpu.texture_create(size, true, true)
+  if created == 0 { return false }
+  engine.renderer.Gpu.texture_release(target.texture)
+  target = Target { texture: created, size }
+  true
+}
+
+pub fn Passes.init(mut passes: Passes) -> bool needs { engine.renderer.Gpu } { passes.sprites.init() && passes.screen.init() && passes.tilt.init() }
 
 pub fn Passes.load(mut passes: Passes, atlas: shared.Image) -> bool needs { engine.renderer.Gpu } {
   if atlas.size.x <= 0 || atlas.size.y <= 0 { return false }
@@ -18,24 +45,52 @@ pub fn Passes.load(mut passes: Passes, atlas: shared.Image) -> bool needs { engi
 
 pub fn Passes.destroy(mut passes: Passes) needs { engine.renderer.Gpu } {
   passes.sprites.destroy()
-  engine.renderer.Gpu.texture_release(passes.picture)
-  passes.picture = 0
-  passes.picture_size = shared.Int2 {}
+  passes.screen.destroy()
+  passes.scene.release()
+  passes.picture.release()
+  passes.glow_across.release()
+  passes.glow.release()
+  passes.shown.release()
+  passes.tilt.destroy()
+  passes.ground.release()
+  passes.deep.release()
 }
 
-priv fn Passes.resize(mut passes: Passes, size: shared.Int2) -> bool needs { engine.renderer.Gpu } {
-  if passes.picture != 0 && passes.picture_size == size { return true }
-  let created = engine.renderer.Gpu.texture_create(size, true, true)
-  if created == 0 { return false }
-  engine.renderer.Gpu.texture_release(passes.picture)
-  passes.picture = created
-  passes.picture_size = size
+priv fn Passes.draw_plain(mut passes: Passes, target: shared.Int2, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
+  if !passes.sprites.draw(passes.picture.texture, picture, 0, picture.sprites.len(), true) { return false }
+  engine.renderer.Gpu.show(passes.picture.texture, shared.fit_whole_steps(passes.picture.size, target), picture.background)
   true
 }
 
+priv fn Passes.draw_tilted(mut passes: Passes, size: shared.Int2, shown: shared.Int2, steps: i32, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
+  if !passes.ground.resize(size) || !passes.deep.resize(shown) || !passes.tilt.upload(picture) { return false }
+  if !passes.sprites.draw(passes.scene.texture, picture, 0, picture.effects.ground_sprites, true) { return false }
+  if !passes.screen.draw_light(passes.ground.texture, passes.scene.texture, picture) { return false }
+  let input = TiltInput { ground: passes.ground.texture, lit: passes.picture.texture, glow: passes.glow.texture, atlas: passes.sprites.atlas }
+  if !passes.tilt.draw(passes.screen, passes.deep.texture, input, picture, steps) { return false }
+  if !passes.tilt.draw_focus(passes.screen, passes.shown.texture, passes.deep.texture, picture, steps) { return false }
+  passes.sprites.draw(passes.shown.texture, picture, picture.effects.lit_sprites, picture.sprites.len(), false)
+}
+
 pub fn Passes.draw(mut passes: Passes, target: shared.Int2, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
-  if !passes.resize(picture.layout.pixels) { return false }
-  if !passes.sprites.draw(passes.picture, picture, true) { return false }
-  engine.renderer.Gpu.show(passes.picture, shared.fit_whole_steps(passes.picture_size, target), picture.background)
+  let size = picture.layout.pixels
+  if !passes.picture.resize(size) || !passes.sprites.upload(picture) { return false }
+  if !picture.effects.enabled { return passes.draw_plain(target, picture) }
+  let steps = shared.fit_steps(size, target)
+  let shown = shared.Int2 { x: size.x * steps, y: size.y * steps }
+  if !passes.scene.resize(size) || !passes.glow_across.resize(size) || !passes.glow.resize(size) || !passes.shown.resize(shown) { return false }
+  if !passes.screen.upload() { return false }
+  let lit = picture.effects.lit_sprites
+  if !passes.sprites.draw(passes.scene.texture, picture, 0, lit, true) { return false }
+  if !passes.screen.draw_light(passes.picture.texture, passes.scene.texture, picture) { return false }
+  if !passes.screen.draw_blur(passes.glow_across.texture, passes.picture.texture, size, shared.vec2(1.0, 0.0)) { return false }
+  if !passes.screen.draw_blur(passes.glow.texture, passes.glow_across.texture, size, shared.vec2(0.0, 1.0)) { return false }
+  if picture.effects.camera.enabled {
+    if !passes.draw_tilted(size, shown, steps, picture) { return false }
+  } else {
+    if !passes.sprites.draw(passes.picture.texture, picture, lit, picture.sprites.len(), false) { return false }
+    if !passes.screen.draw_present(passes.shown.texture, passes.picture.texture, passes.glow.texture, picture, steps) { return false }
+  }
+  engine.renderer.Gpu.show(passes.shown.texture, shared.fit_whole_steps(shown, target), picture.background)
   true
 }

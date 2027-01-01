@@ -1,0 +1,27 @@
+namespace view
+
+test "the scenery fits its limit, leaves the road free, and comes from the seed" {
+  let towers: u64 = 0
+  for seed in 1..101u64 {
+    let rules = game.State.new(seed)
+    for room in 0..rules.rooms.len() {
+      rules.room = room
+      let picture = shared.Picture {}
+      let again = shared.Picture {}
+      draw_scenery(rules, shared.Vec2 {}, shared.WHITE, mut picture)
+      draw_scenery(rules, shared.Vec2 {}, shared.WHITE, mut again)
+      assert picture.quads == again.quads && picture.quads.len() < shared.MAX_QUADS / 2
+      let biome = rules.rooms[room].level.biome
+      let number = mix_number(rules.seed, room, 5)
+      let castles = [castle_of(number, true, biome), castle_of(number, false, biome)]
+      for y in SCENERY_TOP..game.ROOM_CELLS {
+        for x in SCENERY_LEFT..SCENERY_RIGHT + 1 {
+          let height = height_at(castles, x, y)
+          if x >= ROAD_FIRST && x <= ROAD_LAST || y >= 0 { assert height == 0 }
+          if height >= 3 { towers += 1 }
+        }
+      }
+    }
+  }
+  assert towers > 600
+}

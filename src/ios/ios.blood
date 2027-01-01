@@ -1,0 +1,30 @@
+namespace ios
+
+priv fn arguments_of(lines: [u8]) -> Vec<str> {
+  let text: Option<str> = try std.text.from_utf8_slice(lines)
+  let arguments: Vec<str> = ["-touch"]
+  for line in (text ?? "").split("\n") {
+    if !line.is_empty() { arguments.push(line.clone()) }
+  }
+  arguments
+}
+
+@export("game_main")
+pub fn game_main(lines: [u8]) -> i32 {
+  provide { std.sys.Host } {
+    let options = match host.options_parse(arguments_of(lines)) {
+      .Start(options) => options
+      .Help => {
+        std.sys.Stdio.eprintln(host.options_help())
+        return 0
+      }
+      .Wrong(message) => {
+        std.sys.Stdio.eprintln("[ERROR] $message")
+        return 1
+      }
+    }
+    provide { engine.sdl.Shim, engine.sdl.Live, engine.sdl.AudioShim, engine.sdl.AudioLive, engine.sdl.GpuShim, engine.sdl.GpuLive, module.Direct } {
+      host.start(options)
+    }
+  }
+}

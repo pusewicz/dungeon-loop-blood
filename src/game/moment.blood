@@ -1,0 +1,80 @@
+namespace game
+
+const MOMENT_TICKS: u64 = 75
+const TITLE_TICKS: u64 = 345
+
+@derive(Copy, Eq)
+pub enum Moment {
+  Title
+  Gifts
+  Talk(Encounter)
+  Guardian(Kind)
+  Triumph
+  Death
+}
+
+pub fn moments() -> Vec<Moment> {
+  let all: Vec<Moment> = [.Title, .Gifts]
+  for encounter in ENCOUNTERS {
+    all.push(.Talk(encounter))
+  }
+  for kind in GUARDIANS {
+    all.push(.Guardian(kind))
+  }
+  all.push(.Triumph)
+  all.push(.Death)
+  all
+}
+
+pub fn Moment.name(moment: Moment) -> str {
+  match moment {
+    .Title => "title"
+    .Gifts => "gifts"
+    .Talk(encounter) => match encounter {
+      .Camp => "camp"
+      .Altar => "altar"
+      .Gambler => "gambler"
+      .Smith => "smith"
+      .Victory => "victory"
+    }
+    .Guardian(kind) => "guardian-${kind.first_loop()}"
+    .Triumph => "triumph"
+    .Death => "death"
+  }
+}
+
+priv fn Room.has_gift(room: Room, gift: Gift) -> bool {
+  for offer in room.offers {
+    if offer.gift == gift { return true }
+  }
+  false
+}
+
+priv fn State.shows(state: State, moment: Moment) -> bool {
+  match moment {
+    .Title => state.scene == .Intro
+    .Gifts => state.rooms[state.room].has_gift(.Heart)
+    .Talk(encounter) => state.dialog is .Some(dialog) && dialog.encounter == encounter
+    .Guardian(kind) => state.guardian() is .Some(guardian) && guardian.kind == kind && guardian.has_plan()
+    .Triumph => state.is_home
+    .Death => state.player.is_dead()
+  }
+}
+
+pub fn moment_inputs(moment: Moment, seed: u64) -> Option<Vec<shared.Input>> {
+  let state = State.new(seed)
+  let inputs: Vec<shared.Input> = []
+  while !state.shows(moment) {
+    if state.is_over() || state.loop_number() >= LONGEST_RUN || state.tick >= LONGEST_TICKS { return .None }
+    let is_waiting = state.scene == .Play && (!state.motions.is_empty() || state.pause > 0)
+    let action = if state.scene == .Intro { shared.Action.Primary } else { tasted_direction(state, .Daring, true) }
+    let input = if is_waiting { shared.Input {} } else { shared.Input { pressed: action.bit() } }
+    state.step(input)
+    inputs.push(input)
+  }
+  for _ in 0..if moment == .Title { TITLE_TICKS } else { MOMENT_TICKS } {
+    state.step(shared.Input {})
+    inputs.push(shared.Input {})
+  }
+  if state.shows(moment) { .Some(inputs) } else { .None }
+}

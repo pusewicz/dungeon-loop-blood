@@ -1,0 +1,46 @@
+name: <%= GAME.fetch(:id) %>
+options:
+  bundleIdPrefix: <%= GAME.fetch(:bundle_id).rpartition(".").first %>
+  deploymentTarget:
+    iOS: "<%= IOS_MINIMUM_VERSION %>"
+targets:
+  <%= GAME.fetch(:id) %>:
+    type: application
+    platform: iOS
+    sources:
+      - path: <%= File.expand_path("packaging/ios/main.c") %>
+      - path: Assets.xcassets
+      - path: sounds
+        type: folder
+        buildPhase: resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: <%= GAME.fetch(:name).dump %>
+        CFBundleShortVersionString: "<%= GAME.fetch(:version) %>"
+        CFBundleVersion: "<%= GAME.fetch(:version) %>"
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.games
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: <%= GAME.fetch(:bundle_id) %>
+        PRODUCT_NAME: <%= GAME.fetch(:id) %>
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ARCHS: arm64
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)", "<%= File.expand_path("#{sdl_directory(ios_sdl_platform(:device))}/include") %>"]
+<% IOS_TARGETS.each do |kind, target| %>
+        "LIBRARY_SEARCH_PATHS[sdk=<%= target.fetch(:sdk) %>*]": ["$(SRCROOT)/<%= kind %>", "<%= File.expand_path("#{sdl_directory(ios_sdl_platform(kind))}/lib") %>"]
+<% end %>
+        OTHER_LDFLAGS: <%= ["-lgame", "-lSDL3", *sdl_system_libraries(ios_sdl_platform(:device))].uniq.inspect %>

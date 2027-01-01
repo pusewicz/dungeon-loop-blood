@@ -50,6 +50,7 @@ pub fn Language.code(language: Language) -> str {
 pub struct Settings {
   pub volumes: [i32; 4] = [8, 10, 8, 8]
   pub full_screen: bool = false
+  pub effects: bool = true
   pub language: Language = .English
   pub keys: [i32; 6] = [0, 0, 0, 0, 0, 0]
   pub buttons: [i32; 6] = [0, 0, 0, 0, 0, 0]

@@ -1,14 +1,9 @@
 # frozen_string_literal: true
 
-require "json"
-
 GENERATED_DIR = "#{BUILD_DIR}/generated".freeze
 EMBEDDED_ASSETS = "src/view/embedded.blood"
-EMBEDDED_ROOMS = "src/game/embedded.blood"
 EMBEDDED_SHADERS = "src/passes/embedded.blood"
 ATLAS_FILE = "assets/atlas.png"
-ROOM_TILESET = "assets/2bitsunrise_b.tsj"
-ROOM_CELLS = 11
 EMBEDDED_PART_BYTES = 4096
 
 def blood_bytes(path)
@@ -38,34 +33,8 @@ def embedded_shaders_text
   "namespace passes\n\n#{procedures.join("\n")}"
 end
 
-def room_layer(room, name)
-  layer = room.fetch("layers").find { |candidate| candidate.fetch("name").casecmp?(name) } || abort("A room has no layer #{name}")
-  layer.fetch("data")
-end
-
-def blood_numbers(name, numbers)
-  lines = numbers.each_slice(ROOM_CELLS).map { |line| "  #{line.join(", ")},\n" }
-  "pub const #{name}: [u32; #{numbers.size}] = [\n#{lines.join}]\n"
-end
-
-def embedded_rooms_text
-  paths = Dir["assets/rooms/*.tmj"].sort
-  rooms = paths.map { |path| JSON.parse(File.read(path)) }
-  paths.zip(rooms) do |path, room|
-    abort "#{path} must have #{ROOM_CELLS} x #{ROOM_CELLS} tiles" unless room.values_at("width", "height") == [ROOM_CELLS, ROOM_CELLS]
-  end
-  doors = JSON.parse(File.read(ROOM_TILESET)).fetch("tiles").select { |tile| tile["type"] == "Door" }.map { |tile| tile.fetch("id") }
-  "namespace game\n\n" \
-    "pub const ROOM_CELLS: i32 = #{ROOM_CELLS}\n" \
-    "pub const ROOM_NAMES: [str; #{paths.size}] = [#{paths.map { |path| File.basename(path, ".tmj").dump }.join(", ")}]\n" \
-    "pub const DOOR_TILES: [u32; #{doors.size}] = [#{doors.join(", ")}]\n" +
-    blood_numbers("ROOM_FLOORS", rooms.flat_map { |room| room_layer(room, "Floor") }) +
-    blood_numbers("ROOM_WALLS", rooms.flat_map { |room| room_layer(room, "Walls") })
-end
-
-desc "Write the names, the commit, the assets, the rooms and the shaders as Blood sources"
+desc "Write the names, the commit, the assets and the shaders as Blood sources"
 task generate: :info do
   write_changed EMBEDDED_ASSETS, embedded_assets_text
-  write_changed EMBEDDED_ROOMS, embedded_rooms_text
   write_changed EMBEDDED_SHADERS, embedded_shaders_text
 end

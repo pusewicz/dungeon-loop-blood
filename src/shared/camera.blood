@@ -1,0 +1,26 @@
+namespace shared
+
+pub const CAMERA_SIN: f32 = 0.7241379
+pub const CAMERA_COS: f32 = 0.6896552
+pub const CAMERA_DISTANCE: f32 = 260.0
+pub const CAMERA_LENS: f32 = 292.0
+pub const WALL_HEIGHT: f32 = 9.0
+pub const HORIZON: f32 = 136.0
+
+@derive(Copy, Eq)
+pub struct Camera {
+  pub enabled: bool = false
+  pub target: Vec2 = Vec2 {}
+  pub center: Vec2 = Vec2 {}
+  pub focus: f32 = CAMERA_DISTANCE
+  pub lens: f32 = CAMERA_LENS
+}
+
+pub fn Camera.depth(camera: Camera, place: Vec2) -> f32 { CAMERA_DISTANCE - (place.y - camera.target.y) * CAMERA_COS }
+
+pub fn Camera.size_at(camera: Camera, place: Vec2) -> f32 { camera.lens / camera.depth(place) }
+
+pub fn Camera.project(camera: Camera, place: Vec2) -> Vec2 {
+  let away = place.subtract(camera.target)
+  camera.center.add(vec2(away.x, away.y * CAMERA_SIN).scale(camera.size_at(place)))
+}

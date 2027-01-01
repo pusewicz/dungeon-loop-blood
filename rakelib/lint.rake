@@ -20,7 +20,8 @@ LAYER_DEPS = {
   "src/engine/renderer" => %w[shared],
   "src/engine/sdl" => %w[shared engine.platform engine.audio engine.renderer],
   "src/tools" => %w[shared module engine.platform engine.codec view host],
-  "src/app" => %w[shared module host engine.platform engine.audio engine.renderer engine.sdl]
+  "src/app" => %w[shared module host engine.platform engine.audio engine.renderer engine.sdl],
+  "src/ios" => %w[shared module host engine.platform engine.audio engine.renderer engine.sdl]
 }.freeze
 
 RULES_PACKAGES = %w[src/shared src/game src/view src/module].freeze

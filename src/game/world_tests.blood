@@ -1,0 +1,62 @@
+namespace game
+
+const SEEDS: u64 = 200
+
+priv fn has_partner(rules: Rules, piece: Piece, other: Piece, side: u64) -> bool {
+  for index in 0..rules.modules.len() {
+    if rules.modules[index].piece != piece { continue }
+    let partners = rules.partners[index * SIDE_COUNT + side]
+    for next in 0..rules.modules.len() {
+      if rules.modules[next].piece == other && (partners >> next) & 1 == 1 { return true }
+    }
+  }
+  false
+}
+
+test "each partner of a module accepts it on the other side" {
+  let rules = world_rules()
+  for a in 0..rules.modules.len() {
+    for side in 0..SIDE_COUNT {
+      assert rules.partners[a * SIDE_COUNT + side] != 0
+      for b in 0..rules.modules.len() {
+        let there = (rules.partners[a * SIDE_COUNT + side] >> b) & 1
+        let back = (rules.partners[b * SIDE_COUNT + (side + 2) % SIDE_COUNT] >> a) & 1
+        assert there == back
+      }
+    }
+  }
+}
+
+test "each world has a way through and only neighbors that fit" {
+  let rules = world_rules()
+  let most: u32 = 0
+  let shrines: u64 = 0
+  for seed in 1..SEEDS + 1 {
+    let world = build_world(seed)
+    assert world.len() == WORLD_ROOMS
+    for number in 0..world.len() {
+      let level = world[number].clone()
+      assert level.is_hall == (number % 2 == 0) && level.is_playable()
+      most = std.num.max(most, level.attempts)
+      for index in 0..CELL_COUNT {
+        let cell = cell_at(index)
+        if level.pieces[index] == .Shrine { shrines += 1 }
+        for side in 1..3u64 {
+          let next = add_cells(cell, SIDE_OFFSETS[side])
+          if is_on_grid(next) { assert has_partner(rules, level.pieces[index], level.piece(next), side) }
+        }
+      }
+    }
+  }
+  assert most < MOST_ATTEMPTS / 10
+  assert shrines > SEEDS * 3 && shrines < SEEDS * 8
+}
+
+test "a seed gives the same world, and other seeds give others" {
+  let hashes = [build_world(seed)[1].hash for seed in 1..51u64]
+  assert hashes == [build_world(seed)[1].hash for seed in 1..51u64]
+  hashes.sort()
+  for index in 1..hashes.len() {
+    assert hashes[index] != hashes[index - 1]
+  }
+}

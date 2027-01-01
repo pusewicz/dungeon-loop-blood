@@ -6,9 +6,20 @@ pub enum Sound {
   Hit
   GameOver
   Ruins
+  Step
+  Hurt
+  Kill
+  Gift
+  Door
+  Locked
+  Cast
+  Crit
+  Spell
+  Spikes
+  Boom
 }
 
-pub const SOUNDS: [Sound; 4] = [.Beep, .Hit, .GameOver, .Ruins]
+pub const SOUNDS: [Sound; 15] = [.Beep, .Hit, .GameOver, .Ruins, .Step, .Hurt, .Kill, .Gift, .Door, .Locked, .Cast, .Crit, .Spell, .Spikes, .Boom]
 
 pub fn Sound.index(sound: Sound) -> u64 {
   match sound {
@@ -16,6 +27,17 @@ pub fn Sound.index(sound: Sound) -> u64 {
     .Hit => 1
     .GameOver => 2
     .Ruins => 3
+    .Step => 4
+    .Hurt => 5
+    .Kill => 6
+    .Gift => 7
+    .Door => 8
+    .Locked => 9
+    .Cast => 10
+    .Crit => 11
+    .Spell => 12
+    .Spikes => 13
+    .Boom => 14
   }
 }
 
@@ -25,6 +47,17 @@ pub fn Sound.file(sound: Sound) -> str {
     .Hit => "sounds/hit.wav"
     .GameOver => "sounds/game_over.mp3"
     .Ruins => "sounds/ruins.mp3"
+    .Step => "sounds/step.wav"
+    .Hurt => "sounds/hurt.wav"
+    .Kill => "sounds/kill.wav"
+    .Gift => "sounds/gift.wav"
+    .Door => "sounds/door.wav"
+    .Locked => "sounds/locked.wav"
+    .Cast => "sounds/cast.wav"
+    .Crit => "sounds/crit.wav"
+    .Spell => "sounds/spell.wav"
+    .Spikes => "sounds/spikes.wav"
+    .Boom => "sounds/boom.wav"
   }
 }
 

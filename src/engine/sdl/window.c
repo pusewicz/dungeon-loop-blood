@@ -19,12 +19,17 @@ enum {
   EVENT_FULL_SCREEN_LEFT,
   EVENT_DISPLAY_CHANGED,
   EVENT_MAXIMIZED,
+  EVENT_FINGER_DOWN,
+  EVENT_FINGER_MOVED,
+  EVENT_FINGER_UP,
+  EVENT_FINGER_CANCELED,
 };
 
 #define TEXT_SIZE 256
 #define STICK_RANGE 32767.0f
 
 static SDL_Window *window;
+static SDL_FingerID finger;
 static SDL_Gamepad *gamepad;
 static SDL_DisplayID shown_display;
 static float shown_content;
@@ -133,20 +138,26 @@ uint64_t gt_dpi_awareness(uint8_t *target, size_t size) {
 }
 
 int32_t gt_open(const uint8_t *title, size_t title_size, const uint8_t *id, size_t id_size, const uint8_t *version,
-                size_t version_size, int32_t width, int32_t height) {
+                size_t version_size, int32_t width, int32_t height, int32_t mouse_is_touch) {
   char title_text[TEXT_SIZE];
   char id_text[TEXT_SIZE];
   char version_text[TEXT_SIZE];
   text_copy(title_text, title, title_size);
   text_copy(id_text, id, id_size);
   text_copy(version_text, version, version_size);
+  if (mouse_is_touch) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
   if (!SDL_SetAppMetadata(title_text, version_text, id_text) || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 0;
 
   SDL_WindowFlags flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef SDL_PLATFORM_IOS
+  SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
+  flags |= SDL_WINDOW_BORDERLESS;
+#endif
   window = SDL_CreateWindow(title_text, width, height, flags);
   if (!window) return 0;
   shown_display = SDL_GetDisplayForWindow(window);
   shown_content = 0.0f;
+  finger = 0;
   gamepad_open_first();
   return 1;
 }
@@ -175,7 +186,11 @@ void gt_position(int32_t *x, int32_t *y) {
 }
 
 int32_t gt_is_fixed(void) {
+#ifdef SDL_PLATFORM_IOS
+  return 1;
+#else
   return (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0;
+#endif
 }
 
 int32_t gt_display_change(float content) {
@@ -242,6 +257,19 @@ void gt_close(void) {
   SDL_Quit();
 }
 
+static int32_t finger_event(const SDL_TouchFingerEvent *event, float *x, float *y) {
+  if (event->type == SDL_EVENT_FINGER_DOWN && finger == 0) finger = event->fingerID;
+  if (finger == 0 || event->fingerID != finger) return EVENT_NONE;
+  int width = 0, height = 0;
+  SDL_GetWindowSize(window, &width, &height);
+  *x = event->x * (float)width;
+  *y = event->y * (float)height;
+  if (event->type == SDL_EVENT_FINGER_DOWN) return EVENT_FINGER_DOWN;
+  if (event->type == SDL_EVENT_FINGER_MOTION) return EVENT_FINGER_MOVED;
+  finger = 0;
+  return event->type == SDL_EVENT_FINGER_UP ? EVENT_FINGER_UP : EVENT_FINGER_CANCELED;
+}
+
 int32_t gt_next_event(int32_t *code, float *x, float *y) {
   SDL_Event event;
   *code = 0;
@@ -293,6 +321,14 @@ int32_t gt_next_event(int32_t *code, float *x, float *y) {
       return EVENT_FULL_SCREEN_ENTERED;
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
       return EVENT_FULL_SCREEN_LEFT;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED: {
+      int32_t kind = finger_event(&event.tfinger, x, y);
+      if (kind != EVENT_NONE) return kind;
+      break;
+    }
     default:
       break;
     }
@@ -319,6 +355,20 @@ void gt_scale(int32_t *width, int32_t *height, int32_t *pixel_width, int32_t *pi
   *density = SDL_GetWindowPixelDensity(window);
   *display = SDL_GetWindowDisplayScale(window);
   *full_screen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+void gt_safe_area(int32_t *top, int32_t *bottom) {
+  *top = 0;
+  *bottom = 0;
+#ifdef SDL_PLATFORM_IOS
+  int height = 0;
+  SDL_Rect safe;
+  SDL_GetWindowSize(window, NULL, &height);
+  if (!SDL_GetWindowSafeArea(window, &safe)) return;
+  float density = SDL_GetWindowPixelDensity(window);
+  *top = (int32_t)SDL_ceilf((float)safe.y * density);
+  *bottom = (int32_t)SDL_ceilf((float)(height - safe.y - safe.h) * density);
+#endif
 }
 
 int32_t gt_is_visible(void) {
@@ -446,6 +496,14 @@ int32_t gt_test_push(int32_t kind, int32_t code, int32_t system_key) {
     event.key.down = kind == 0;
     event.key.mod = system_key ? SDL_KMOD_LGUI : SDL_KMOD_NONE;
   }
+  return SDL_PushEvent(&event);
+}
+
+int32_t gt_test_finger(int32_t kind, int32_t id) {
+  static const Uint32 TYPES[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP, SDL_EVENT_FINGER_CANCELED};
+  SDL_Event event = {0};
+  event.type = TYPES[kind];
+  event.tfinger.fingerID = (SDL_FingerID)id;
   return SDL_PushEvent(&event);
 }
 

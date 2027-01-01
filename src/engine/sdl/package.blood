@@ -12,19 +12,19 @@ Package {
         common: Link {
             c_sources: ["window.c", "audio.c", "gpu.c", "crash.c", "hot.c", "video.c", "miniaudio.c"]
             include_dirs: [".", "vendor/include"]
-            lib_dirs: ["vendor/lib"]
-            libs: ["SDL3"]
         }
         macos: Link {
-            libs: ["iconv"]
+            lib_dirs: ["vendor/lib"]
+            libs: ["SDL3", "iconv", "m", "pthread"]
             frameworks: [
                 "AVFoundation", "AudioToolbox", "Carbon", "Cocoa", "CoreAudio", "CoreHaptics", "CoreMedia", "CoreVideo",
                 "ForceFeedback", "Foundation", "GameController", "IOKit", "Metal", "QuartzCore", "UniformTypeIdentifiers",
             ]
         }
-        linux: Link { libs: ["m", "pthread", "dl"] }
+        linux: Link { lib_dirs: ["vendor/lib"], libs: ["SDL3", "m", "pthread", "dl"] }
         windows: Link {
-            libs: ["advapi32", "gdi32", "imm32", "kernel32", "ole32", "oleaut32", "setupapi", "shell32", "user32", "uuid", "version", "winmm"]
+            lib_dirs: ["vendor/lib"]
+            libs: ["SDL3", "advapi32", "gdi32", "imm32", "kernel32", "ole32", "oleaut32", "setupapi", "shell32", "user32", "uuid", "version", "winmm"]
         }
     }
 }

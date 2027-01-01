@@ -1,5 +1,7 @@
 namespace host
 
+const RANDOM_SEEDS: u64 = 99999999
+
 @derive(Copy, Eq)
 pub enum Run {
   Window
@@ -29,6 +31,7 @@ pub struct App {
   pub replay: Replay = Replay {}
   pub save_revision: u32 = 0
   pub is_menu_opened: bool = false
+  pub scale: engine.platform.WindowScale = engine.platform.WindowScale {}
   pub has_failed: bool = false
 }
 
@@ -43,8 +46,8 @@ pub fn volume_level(steps: i32) -> f32 {
 }
 
 pub fn seed_from(stamp: u64) -> u64 {
-  let seed = shared.hash_number(shared.HASH_SEED, stamp)
-  if seed == 0 { 1 } else { seed }
+  let hash = shared.hash_number(shared.HASH_SEED, stamp)
+  1 + (hash ^ (hash >> 32)) % RANDOM_SEEDS
 }
 
 priv fn sound_read(name: str) -> Vec<u8> needs { std.sys.Fs, engine.platform.Platform } {
@@ -227,14 +230,34 @@ pub fn App.opens_menu(mut app: App) -> bool {
   open
 }
 
+priv fn App.layout(app: App, output: shared.Int2) -> shared.PictureLayout {
+  if app.options.phone { return phone_layout(output) }
+  shared.picture_layout(output, shared.PICTURE_KIND).with_safe_area(output, app.scale.safe_top, app.scale.safe_bottom)
+}
+
+pub fn tap_action(frame: shared.Frame, tap: shared.Vec2) -> u32 {
+  for button in frame.buttons {
+    if button.zone.contains(tap) { return button.action.bit() }
+  }
+  if frame.paused || frame.is_asking { 0 } else { shared.Action.Primary.bit() }
+}
+
 pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Vec<shared.Prompt>, seconds: f64, output: shared.Int2) needs { std.sys.Fs, std.sys.Stdio, engine.audio.Audio, engine.renderer.Gpu, engine.platform.Platform, shared.Api } {
   if !app.reload() {
     app.has_failed = true
     return
   }
   let interrupted = app.opens_menu() || window.interrupted
+  let layout = app.layout(output)
+  let tap: Option<shared.Vec2> = .None
+  let pressed = window.input.pressed
+  if window.tap is .Some(point) {
+    let place = shared.window_to_canvas(point, app.scale.density, output, layout).position
+    tap = .Some(place)
+    pressed |= tap_action(app.frame, place)
+  }
   if !app.frame.paused && !interrupted {
-    let ticks = app.clock.advance(seconds, window.input.pressed)
+    let ticks = app.clock.advance(seconds, pressed)
     for _ in 0..ticks {
       if !app.step(window.input) { break }
     }
@@ -244,7 +267,8 @@ pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Ve
   let view_input = shared.ViewInput {
     seconds: std.f64.min(seconds, MAX_FRAME_SECONDS).to_f32(),
     tick_fraction: app.clock.tick_fraction(),
-    pressed: window.input.pressed,
+    pressed,
+    tap,
     device: window.device,
     prompts: prompts.clone(),
     captured: window.captured.is_some(),
@@ -253,7 +277,7 @@ pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Ve
   if window.captured is .Some(captured) {
     engine.platform.bindings_assign(mut app.settings, captured)
   }
-  app.frame.clear(shared.picture_layout(output, shared.PICTURE_KIND))
+  app.frame.clear(layout)
   shared.Api.update_view(app.states, view_input, mut app.settings, mut app.frame)
 
   app.apply_volumes()

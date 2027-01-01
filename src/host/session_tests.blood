@@ -238,3 +238,16 @@ test "a replay file has a limit in size" {
     assert replay.entries[4].kind == .End && replay.entries[3].kind == .Input
   }
 }
+
+test "a replay ends before a tick that is more than a second later" {
+  let second = shared.TICKS_PER_SECOND.to_u32()
+  let data = header(7).encode()
+  Entry { tick: second, kind: .Hash }.encode(mut data)
+  Entry { tick: 2 * second + 1, kind: .Hash }.encode(mut data)
+  let .Some(replay) = replay_decode(data) else {
+    assert false
+    return
+  }
+  assert replay.entries.len() == 1
+  assert replay.entries[0].tick == second
+}

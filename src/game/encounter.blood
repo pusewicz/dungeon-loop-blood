@@ -1,0 +1,204 @@
+namespace game
+
+pub const ENCOUNTER_ROOM: u64 = 1
+pub const CAMP_ROOM: u64 = 3
+const REST_PERCENT: i32 = 40
+const TRAIN_ATTACK: i32 = 8
+const BLOOD_PERCENT: i32 = 25
+const STAKE_PERCENT: i32 = 15
+pub const WINNING_FACE: u32 = 4
+const FORGED_ATTACK: i32 = 16
+const FORGED_DEFENSE: i32 = 5
+const LOST_DEFENSE: i32 = 2
+const LOST_ATTACK: i32 = 6
+
+@derive(Copy, Eq)
+pub enum Encounter {
+  Camp
+  Altar
+  Gambler
+  Smith
+  Victory
+}
+
+pub const ENCOUNTERS: [Encounter; 5] = [.Camp, .Altar, .Gambler, .Smith, .Victory]
+const STRANGERS: [Encounter; 3] = [.Altar, .Gambler, .Smith]
+
+@derive(Copy, Eq)
+pub enum Choice {
+  Rest
+  Train
+  Bleed
+  Stake
+  ForgeSword
+  ForgeShield
+  Leave
+  GoHome
+  GoOn
+}
+
+pub const CHOICES: [Choice; 9] = [.Rest, .Train, .Bleed, .Stake, .ForgeSword, .ForgeShield, .Leave, .GoHome, .GoOn]
+
+@derive(Copy, Eq)
+pub struct Dialog {
+  pub encounter: Encounter
+  pub cell: shared.Int2
+  pub chosen: u64 = 0
+  pub since: u64 = 0
+}
+
+pub fn Encounter.index(encounter: Encounter) -> u64 {
+  match encounter {
+    .Camp => 0
+    .Altar => 1
+    .Gambler => 2
+    .Smith => 3
+    .Victory => 4
+  }
+}
+
+pub fn Encounter.choices(encounter: Encounter) -> Vec<Choice> {
+  match encounter {
+    .Camp => [.Rest, .Train]
+    .Altar => [.Bleed, .Leave]
+    .Gambler => [.Stake, .Leave]
+    .Smith => [.ForgeSword, .ForgeShield, .Leave]
+    .Victory => [.GoHome, .GoOn]
+  }
+}
+
+pub fn State.choice_cost(state: State, choice: Choice) -> i32 {
+  match choice {
+    .Bleed => shared.max_i32(state.player.full_health * BLOOD_PERCENT / 100, 1)
+    .Stake => shared.max_i32(state.player.full_health * STAKE_PERCENT / 100, 1)
+    .ForgeSword => LOST_DEFENSE
+    .ForgeShield => LOST_ATTACK
+    .Rest | .Train | .Leave | .GoHome | .GoOn => 0
+  }
+}
+
+pub fn State.choice_gain(state: State, choice: Choice) -> i32 {
+  match choice {
+    .Rest => shared.min_i32(state.player.full_health * REST_PERCENT / 100, state.player.full_health - state.player.stats.health)
+    .Train => TRAIN_ATTACK
+    .ForgeSword => FORGED_ATTACK
+    .ForgeShield => FORGED_DEFENSE
+    .Bleed | .Stake | .Leave | .GoHome | .GoOn => 0
+  }
+}
+
+pub fn State.can_choose(state: State, choice: Choice) -> bool {
+  match choice {
+    .Bleed | .Stake => state.player.stats.health > state.choice_cost(choice)
+    .ForgeSword => state.player.stats.defense >= LOST_DEFENSE
+    .ForgeShield => state.player.stats.attack > LOST_ATTACK
+    .Rest | .Train | .Leave | .GoHome | .GoOn => true
+  }
+}
+
+pub fn Room.middle_of_way(room: Room) -> shared.Int2 {
+  let last = shared.Int2 { x: ROAD_COLUMN, y: 0 }
+  let cell = START_CELL
+  let .Some(whole) = find_path(room, cell, last) else { return last }
+  for _ in 0..whole.length / 2 {
+    let .Some(path) = find_path(room, cell, last) else { return cell }
+    cell = path.first
+  }
+  cell
+}
+
+pub fn Room.add_encounter(mut room: Room, number: u64, mut random: Random) {
+  if number != CAMP_ROOM && number != ENCOUNTER_ROOM { return }
+  let encounter = if number == CAMP_ROOM { Encounter.Camp } else { STRANGERS[random.index(STRANGERS.len())] }
+  let cell = room.middle_of_way()
+  room.offers.retain { offer => offer.cell != cell }
+  room.offers.push(Offer { gift: .Stranger(encounter), cell })
+}
+
+pub fn Room.stranger_at(room: Room, cell: shared.Int2) -> Option<Encounter> {
+  for offer in room.offers {
+    if offer.cell == cell && offer.gift is .Stranger(encounter) { return .Some(encounter) }
+  }
+  .None
+}
+
+pub fn State.talk(mut state: State, encounter: Encounter, cell: shared.Int2) {
+  state.dialog = .Some(Dialog { encounter, cell, since: state.tick })
+  state.wish = .None
+  state.hold = .None
+}
+
+priv fn State.choose(mut state: State, dialog: Dialog, choice: Choice) {
+  let place = state.player.cell.to_vec2()
+  let gain = state.choice_gain(choice)
+  let cost = state.choice_cost(choice)
+  state.dialog = .None
+  state.counts.choices += 1
+  state.rooms[state.room].offers.retain { offer => offer.cell != dialog.cell || !(offer.gift is .Stranger(_)) }
+  match choice {
+    .Rest => {
+      state.player.stats.health += gain
+      state.mark(.Gift, place, place, gain, .Knight)
+    }
+    .Train => {
+      state.player.stats.attack += gain
+      state.mark(.Gift, place, place, gain, .Knight)
+    }
+    .Bleed => {
+      state.player.stats.health -= cost
+      state.mark(.Boom, place, place, cost, .Knight)
+      if state.offered_relic() is .Some(relic) { state.receive(.Relic(relic)) } else { state.receive(.Heart) }
+    }
+    .Stake => {
+      state.player.stats.health -= cost
+      state.is_staked = true
+      state.roll_die()
+    }
+    .ForgeSword => {
+      state.player.stats.attack += gain
+      state.player.stats.defense -= cost
+      state.mark(.Gift, place, place, gain, .Knight)
+    }
+    .ForgeShield => {
+      state.player.stats.defense += gain
+      state.player.stats.attack -= cost
+      state.mark(.Gift, place, place, gain, .Knight)
+    }
+    .Leave | .GoOn => {}
+    .GoHome => {
+      state.is_home = true
+      state.entered = state.tick
+    }
+  }
+}
+
+pub fn State.settle_stake(mut state: State, face: u32) {
+  state.is_staked = false
+  let place = state.player.cell.to_vec2()
+  if face < WINNING_FACE {
+    state.counts.refusals += 1
+    state.mark(.Lost, place, place, 0, .Knight)
+    return
+  }
+  state.receive(if state.offered_relic() is .Some(relic) { .Relic(relic) } else { .Sword })
+  state.receive(.Heart)
+  if face == DIE_FACES { state.mark(.Jackpot, place, place, 0, .Knight) }
+}
+
+const DIALOG_WAIT: u64 = 12
+
+pub fn State.answer(mut state: State, input: shared.Input) {
+  let dialog = state.dialog ?? return
+  let choices = dialog.encounter.choices()
+  if shared.actions_have(input.pressed, .Up) && dialog.chosen > 0 { dialog.chosen -= 1 }
+  if shared.actions_have(input.pressed, .Down) && dialog.chosen + 1 < choices.len() { dialog.chosen += 1 }
+  if shared.actions_have(input.pressed, .Left) { dialog.chosen = 0 }
+  if shared.actions_have(input.pressed, .Right) { dialog.chosen = choices.len() - 1 }
+  state.dialog = .Some(dialog)
+  if !shared.actions_have(input.pressed, .Primary) || state.tick - dialog.since < DIALOG_WAIT { return }
+  if !state.can_choose(choices[dialog.chosen]) {
+    state.counts.refusals += 1
+    return
+  }
+  state.choose(dialog, choices[dialog.chosen])
+}

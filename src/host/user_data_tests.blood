@@ -4,6 +4,8 @@ priv fn played(seed: u64, best_loop: u64) -> shared.States needs { shared.Api } 
   let states = shared.Api.start(seed)
   let data: Vec<u8> = []
   data.push_u32_le(best_loop.to_u32())
+  data.push_u32_le(0)
+  data.push_u32_le(0)
   assert shared.Api.load(states, module.SAVE_VERSION, data)
   states
 }

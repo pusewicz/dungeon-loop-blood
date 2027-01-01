@@ -16,7 +16,7 @@ priv struct DisplayLog {
 }
 
 priv fn prompts_for(settings: shared.Settings, device: shared.Device) -> Vec<shared.Prompt> needs { engine.platform.Platform } {
-  let codes = engine.platform.bindings_codes(settings, device)
+  let codes = engine.platform.bindings_codes(settings, if device == .Gamepad { .Gamepad } else { .Keyboard })
   let prompts: Vec<shared.Prompt> = []
   for code in codes {
     if device == .Gamepad {
@@ -62,8 +62,9 @@ priv fn play_window(options: Options, move data: UserData) -> bool needs { engin
     title: GAME_WINDOW_TITLE,
     id: GAME_BUNDLE_ID,
     version: GAME_VERSION,
-    size: shared.Int2 { x: shared.CANVAS_SMALLEST.x * WINDOW_STEPS, y: shared.CANVAS_SMALLEST.y * WINDOW_STEPS },
-    minimum: shared.CANVAS_SMALLEST,
+    size: if options.phone { PHONE_POINTS } else { shared.Int2 { x: shared.CANVAS_SMALLEST.x * WINDOW_STEPS, y: shared.CANVAS_SMALLEST.y * WINDOW_STEPS } },
+    touch: options.touch,
+    minimum: if options.phone { shared.CANVAS_PORTRAIT } else { shared.CANVAS_SMALLEST },
   }
   if !engine.platform.Platform.open(window) {
     data.fail("Cannot create the window: ${engine.platform.Platform.failure()}")
@@ -85,7 +86,7 @@ priv fn play_window(options: Options, move data: UserData) -> bool needs { engin
   if options.crash != .None {
     let _ = crash(options.crash, options.crash_to_system)
   }
-  if app.settings.full_screen && !engine.platform.Platform.set_full_screen(true) { app.data.warn("Cannot change the full screen mode: ${engine.platform.Platform.failure()}") }
+  if app.settings.full_screen && !options.phone && !engine.platform.Platform.set_full_screen(true) { app.data.warn("Cannot change the full screen mode: ${engine.platform.Platform.failure()}") }
   let sound = !options.mute && engine.audio.Audio.open_output(app.audio)
   if !sound && !options.mute { app.data.warn("There is no sound device") }
   if !engine.platform.Platform.show() {
@@ -95,6 +96,7 @@ priv fn play_window(options: Options, move data: UserData) -> bool needs { engin
 
   let controls = engine.platform.Controls {}
   controls.set_bindings(app.settings)
+  if options.touch { controls.pending.device = .Touch }
   let events: Vec<engine.platform.Event> = []
   let started = engine.platform.Platform.ticks_ns()
   let previous = started
@@ -118,6 +120,7 @@ priv fn play_window(options: Options, move data: UserData) -> bool needs { engin
     if input.full_screen_changed { app.settings.full_screen = input.full_screen }
 
     let scale = engine.platform.Platform.scale()
+    app.scale = scale
     let full_screen = app.settings.full_screen
     let bindings = (app.settings.keys, app.settings.buttons)
     app.update(input, prompts_for(app.settings, input.device), seconds, scale.pixels)

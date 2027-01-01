@@ -77,15 +77,18 @@ pub fn SpritePass.destroy(mut pass: SpritePass) needs { engine.renderer.Gpu } {
   pass.vertices = 0
 }
 
-pub fn SpritePass.draw(mut pass: SpritePass, output: u64, picture: shared.Picture, clear: bool) -> bool needs { engine.renderer.Gpu } {
+pub fn SpritePass.upload(mut pass: SpritePass, picture: shared.Picture) -> bool needs { engine.renderer.Gpu } {
   sprite_vertices(picture, mut pass.data)
-  if !pass.data.is_empty() && !engine.renderer.Gpu.stream_upload(pass.vertices, pass.data) { return false }
+  pass.data.is_empty() || engine.renderer.Gpu.stream_upload(pass.vertices, pass.data)
+}
+
+pub fn SpritePass.draw(pass: SpritePass, output: u64, picture: shared.Picture, first: u64, end: u64, clear: bool) -> bool needs { engine.renderer.Gpu } {
   let scale = picture.layout.scale.to_f32()
   let view_size: [f32; 2] = [picture.layout.pixels.x.to_f32() / scale, picture.layout.pixels.y.to_f32() / scale]
   engine.renderer.Gpu.push_vertex_uniform(0, view_size)
   if !engine.renderer.Gpu.pass_begin(output, picture.background, clear) { return false }
-  let count = (picture.sprites.len() * VERTICES_PER_SPRITE).to_u32()
-  engine.renderer.Gpu.draw(pass.pipeline, pass.vertices, pass.atlas, pass.sampler, count)
+  let count = ((end - first) * VERTICES_PER_SPRITE).to_u32()
+  engine.renderer.Gpu.draw(pass.pipeline, pass.vertices, [pass.atlas], pass.sampler, (first * VERTICES_PER_SPRITE).to_u32(), count)
   engine.renderer.Gpu.pass_end()
   true
 }

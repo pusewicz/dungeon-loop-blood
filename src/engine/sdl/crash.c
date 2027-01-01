@@ -107,7 +107,7 @@ enum {
 static HANDLE real_stderr = INVALID_HANDLE_VALUE;
 static HANDLE captured = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION tail_lock;
-static void crash_write(const char *message, bool trapped);
+static void crash_write(const char *message, bool trapped, uintptr_t fault);
 
 static bool trap_is_complete(void) {
   const char *found = NULL;
@@ -129,7 +129,7 @@ static DWORD WINAPI read_captured(void *unused) {
     DWORD shown = 0;
     WriteFile(real_stderr, text, size, &shown, NULL);
     if (trapped) {
-      crash_write(trap_message(), true);
+      crash_write(trap_message(), true, 0);
       if (exit_after_report) TerminateProcess(GetCurrentProcess(), CRASH_TEST_EXIT_CODE);
     }
   }
@@ -193,7 +193,7 @@ static LONG WINAPI handle_exception(EXCEPTION_POINTERS *exception) {
   char message[128];
   SDL_snprintf(message, sizeof message, "Exception 0x%lX at address 0x%" SDL_PRIx64, record->ExceptionCode,
                (uint64_t)(uintptr_t)record->ExceptionAddress);
-  crash_write(message, false);
+  crash_write(message, false, 0);
   if (exit_after_report) TerminateProcess(GetCurrentProcess(), CRASH_TEST_EXIT_CODE);
   return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -212,6 +212,9 @@ static void install_handlers(void) {
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/ucontext.h>
+#endif
 
 static int real_stderr = -1;
 static int captured = -1;
@@ -272,6 +275,16 @@ static void write_report(void) {
   close(file);
 }
 
+static uintptr_t fault_address(void *context) {
+#if defined(__APPLE__) && defined(__aarch64__)
+  const ucontext_t *state = context;
+  return (uintptr_t)__darwin_arm_thread_state64_get_pc(state->uc_mcontext->__ss);
+#else
+  (void)context;
+  return 0;
+#endif
+}
+
 static void leave(int code) {
   _Exit(code);
 }
@@ -292,11 +305,14 @@ static int trap_stack(int limit, uintptr_t frames[]) {
   return count;
 }
 
-static void crash_write(const char *message, bool trapped) {
+static void crash_write(const char *message, bool trapped, uintptr_t fault) {
   if (report_path[0] == '\0' || SDL_SetAtomicInt(&written, 1) != 0) return;
   uintptr_t frames[STACK_DEPTH];
   int count = trapped ? trap_stack(STACK_DEPTH, frames) : 0;
-  if (count == 0) count = capture_stack(STACK_DEPTH, frames);
+  if (count == 0) {
+    if (fault != 0) frames[count++] = fault + 1;
+    count += capture_stack(STACK_DEPTH - count, &frames[count]);
+  }
   add_line("%s\n\n", message);
   for (int index = 0; index < fact_count; index++) add_line("%s: %s\n", facts[index].name, facts[index].value);
   add_line("\n");
@@ -333,13 +349,12 @@ static const char *signal_name(int number) {
 }
 
 static void handle_signal(int number, siginfo_t *info, void *context) {
-  (void)context;
   signal(number, SIG_DFL);
   char message[128];
   SDL_snprintf(message, sizeof message, "Signal %s at address 0x%" SDL_PRIx64, signal_name(number),
                (uint64_t)(uintptr_t)info->si_addr);
   gc_pump();
-  crash_write(message, false);
+  crash_write(message, false, fault_address(context));
   if (exit_after_report) leave(CRASH_TEST_EXIT_CODE);
 }
 
@@ -354,7 +369,7 @@ static void install_handlers(void) {
 void _exit(int code) {
   gc_pump();
   if (code == TRAP_EXIT_CODE) {
-    crash_write(trap_message(), true);
+    crash_write(trap_message(), true, 0);
     if (exit_after_report && report_path[0] != '\0') leave(CRASH_TEST_EXIT_CODE);
   }
   leave(code);

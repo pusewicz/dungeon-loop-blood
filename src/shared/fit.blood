@@ -23,7 +23,10 @@ priv struct FitAxis {
 }
 
 pub fn fit_steps(picture: Int2, output: Int2) -> i32 {
-  max_i32(min_i32(output.x / picture.x, output.y / picture.y), 1)
+  let steps = min_i32(output.x / picture.x, output.y / picture.y)
+  let next = steps + 1
+  if picture.x * next - output.x < next && picture.y * next - output.y < next { return next }
+  max_i32(steps, 1)
 }
 
 priv fn fit_axis(picture: i32, output: i32, steps: i32) -> FitAxis {

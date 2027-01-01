@@ -1,0 +1,170 @@
+namespace view
+
+const NO_TILE: u32 = 0
+const BASE_TILE: u32 = 240
+
+pub fn kind_tile(kind: game.Kind) -> u32 {
+  match kind {
+    .Knight => 1035
+    .Bandit => 1033
+    .Bat => 1375
+    .Ghost => 1319
+    .Orc => 1128
+    .Spider => 1328
+    .Slime => 1174
+    .Slimelet => 1174
+    .Skeleton => 1084
+    .Mage => 1273
+    .Ogre => 1280
+    .Broodmother => 1327
+    .Warlock => 1127
+    .LichKing => 1180
+  }
+}
+
+pub fn gift_tile(gift: game.Gift) -> u32 {
+  match gift {
+    .Heart => 749
+    .Sword => 1378
+    .Shield => 1097
+    .Boots => 1004
+    .Potion => 909
+    .Skull => 883
+    .Chest => 673
+    .Relic(relic) => charm_tile(relic)
+    .Scroll(spell) => spell_tile(spell)
+    .Stranger(encounter) => encounter_tile(encounter)
+  }
+}
+
+pub fn encounter_tile(encounter: game.Encounter) -> u32 {
+  match encounter {
+    .Camp => 724
+    .Altar => 722
+    .Gambler => 1081
+    .Smith => 1132
+    .Victory => 506
+  }
+}
+
+priv fn style_corner(style: game.Style) -> u32 {
+  match style {
+    .Round => 296
+    .Square => 299
+    .Battlement => 302
+    .Stone => 0
+  }
+}
+
+priv fn wall_tile(style: game.Style, column: u32, row: u32) -> u32 {
+  if style == .Stone { return if column == 1 && row != 1 { 581 } else { 251 } }
+  style_corner(style) + row * TILE_COLUMNS + column
+}
+
+pub fn door_tile(style: game.Style, is_open: bool) -> u32 {
+  if style == .Stone { return if is_open { 585 } else { 584 } }
+  if is_open { 434 } else { 432 }
+}
+
+pub fn piece_tile(piece: game.Piece, style: game.Style) -> u32 {
+  match piece {
+    .Bare => NO_TILE
+    .Grass => 245
+    .Flowers => 149
+    .Mushrooms => 343
+    .Bones => 879
+    .Grave => 720
+    .Cross => 721
+    .Reeds => 53
+    .Water => NO_TILE
+    .Bush => 342
+    .Tree => 54
+    .Pine => 102
+    .Grove => 198
+    .DeadTree => 295
+    .Road => 289
+    .Shrine => 290
+    .Floor => BASE_TILE
+    .Rubble => 288
+    .Pillar => wall_tile(style, 1, 1)
+    .Torch => 724
+    .Pool => NO_TILE
+    .WallTopLeft => wall_tile(style, 0, 0)
+    .WallTop => wall_tile(style, 1, 0)
+    .WallTopRight => wall_tile(style, 2, 0)
+    .WallLeft => wall_tile(style, 0, 1)
+    .WallRight => wall_tile(style, 2, 1)
+    .WallBottomLeft => wall_tile(style, 0, 2)
+    .WallBottom => wall_tile(style, 1, 2)
+    .WallBottomRight => wall_tile(style, 2, 2)
+    .Door => door_tile(style, false)
+  }
+}
+
+pub fn is_water(piece: game.Piece) -> bool { piece == .Water || piece == .Pool }
+
+pub fn stops_light(piece: game.Piece) -> bool {
+  match piece {
+    .Pillar | .Door => true
+    .WallTopLeft | .WallTop | .WallTopRight | .WallLeft | .WallRight | .WallBottomLeft | .WallBottom | .WallBottomRight => true
+    .Tree | .Pine | .Grove => true
+    .Bare | .Grass | .Flowers | .Mushrooms | .Bones | .Grave | .Cross | .Reeds | .Water | .Bush | .DeadTree => false
+    .Road | .Shrine | .Floor | .Rubble | .Torch | .Pool => false
+  }
+}
+
+pub fn is_wall(piece: game.Piece) -> bool {
+  match piece {
+    .Pillar | .Door => true
+    .WallTopLeft | .WallTop | .WallTopRight | .WallLeft | .WallRight | .WallBottomLeft | .WallBottom | .WallBottomRight => true
+    .Bare | .Grass | .Flowers | .Mushrooms | .Bones | .Grave | .Cross | .Reeds | .Water | .Bush | .Tree | .Pine | .Grove | .DeadTree => false
+    .Road | .Shrine | .Floor | .Rubble | .Torch | .Pool => false
+  }
+}
+
+pub fn is_upright(piece: game.Piece) -> bool {
+  match piece {
+    .Mushrooms | .Grave | .Cross | .Reeds | .Bush | .Tree | .Pine | .Grove | .DeadTree | .Torch => true
+    .Bare | .Grass | .Flowers | .Bones | .Water | .Road | .Shrine | .Floor | .Rubble | .Pool | .Pillar | .Door => false
+    .WallTopLeft | .WallTop | .WallTopRight | .WallLeft | .WallRight | .WallBottomLeft | .WallBottom | .WallBottomRight => false
+  }
+}
+
+pub fn used_tiles() -> Vec<u32> {
+  let tiles = [SPARK_TILE, BONES_TILE]
+  for tile in panel_tiles() {
+    tiles.push(tile)
+  }
+  for tile in particle_tiles() {
+    tiles.push(tile)
+  }
+  for spell in game.SPELLS {
+    tiles.push(spell_tile(spell))
+  }
+  for tile in scenery_tiles() {
+    tiles.push(tile)
+  }
+  for tile in SMOKE_TILES {
+    tiles.push(tile)
+  }
+  for gift in game.PLAIN_GIFTS {
+    tiles.push(gift_tile(gift))
+  }
+  for encounter in game.ENCOUNTERS {
+    tiles.push(encounter_tile(encounter))
+  }
+  for relic in game.RELICS {
+    tiles.push(charm_tile(relic))
+  }
+  for kind in game.KINDS {
+    tiles.push(kind_tile(kind))
+  }
+  for style in game.STYLES {
+    tiles.push(door_tile(style, true))
+    for piece in game.PIECES {
+      let tile = piece_tile(piece, style)
+      if tile != NO_TILE { tiles.push(tile) }
+    }
+  }
+  tiles
+}

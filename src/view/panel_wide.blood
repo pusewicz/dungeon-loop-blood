@@ -1,0 +1,169 @@
+namespace view
+
+const WIDE_LOOP_TOP: f32 = 4.0
+const WIDE_ROUTE_TOP: f32 = 8.0
+const WIDE_GEMS: f32 = 72.0
+const WIDE_BAR_TOP: f32 = 17.0
+const WIDE_STATS_TOP: f32 = 22.0
+const WIDE_LIST_TOP: f32 = 41.0
+const WIDE_ROWS_TOP: f32 = 48.0
+const WIDE_FOOT: f32 = 12.0
+const WIDE_EDGE: f32 = 4.0
+const WIDE_LEAST_ROWS: f32 = 3.0
+const WIDE_HEALTH: f32 = 66.0
+const WIDE_NUMBER: f32 = 18.0
+const WIDE_TEXT: f32 = 26.0
+const WIDE_HELP: f32 = 19.0
+const WIDE_DAMAGE: f32 = 64.0
+const WIDE_ENEMY_BAR: f32 = 98.0
+const WIDE_ENEMY_BAR_END: f32 = 34.0
+
+priv fn draw_wide_region(places: Places, top: f32, mut frame: shared.Frame) {
+  draw_box(mut frame, places.panel.add(shared.vec2(PANEL_TEXT - 1.0, top)), shared.vec2(places.panel_size.x - PANEL_TEXT * 2.0 + 2.0, REGION_HEIGHT), DARK)
+}
+
+priv fn draw_wide_right(places: Places, text: str, top: f32, color: shared.Color, mut frame: shared.Frame) {
+  draw_right(mut frame, text, places.panel.add(shared.vec2(places.panel_size.x - PANEL_TEXT - 1.0, top)), color)
+}
+
+priv fn draw_wide_number(number: str, short: str, place: shared.Vec2, width: f32, mut frame: shared.Frame) {
+  if text_width(number) <= width {
+    draw_text(mut frame, number, place.add(shared.vec2(WIDE_NUMBER, 3.0)), LIGHT)
+  } else {
+    draw_small(mut frame, if small_width(number) <= width { number } else { short }, place.add(shared.vec2(WIDE_NUMBER, 6.0)), LIGHT)
+  }
+}
+
+priv fn draw_wide_stats(rules: game.State, places: Places, mut frame: shared.Frame) {
+  let width = places.panel_size.x - PANEL_TEXT * 2.0
+  draw_health_bar(rules, places.panel.add(shared.vec2(PANEL_TEXT, WIDE_BAR_TOP)), shared.vec2(width, 4.0), mut frame)
+  draw_wide_region(places, WIDE_STATS_TOP, mut frame)
+  let place = places.panel.add(shared.vec2(PANEL_TEXT, WIDE_STATS_TOP))
+  draw_heart(rules, place.add(shared.vec2(0.0, 1.0)), mut frame)
+  let health = shared.max_i32(rules.player.stats.health, 0)
+  draw_wide_number("$health/${rules.player.full_health}", "$health", place, WIDE_HEALTH - WIDE_NUMBER, mut frame)
+  let step = ((width - WIDE_HEALTH) / 3.0).floor()
+  place = place.add(shared.vec2(WIDE_HEALTH, 0.0))
+  for gift in STAT_GIFTS {
+    let number = "${stat_of(rules, gift)}"
+    draw_tile(mut frame, gift_tile(gift), place.add(shared.vec2(0.0, 1.0)), shared.WHITE)
+    draw_wide_number(number, number, place, step - WIDE_NUMBER, mut frame)
+    place = place.add(shared.vec2(step, 0.0))
+  }
+}
+
+priv fn has_foot(places: Places) -> bool { places.panel_size.y >= WIDE_ROWS_TOP + WIDE_LEAST_ROWS * ROW_STEP + WIDE_FOOT }
+
+pub fn wide_rows(places: Places) -> u64 {
+  let end = places.panel_size.y - if has_foot(places) { WIDE_FOOT } else { WIDE_EDGE }
+  ((end - WIDE_ROWS_TOP) / ROW_STEP).floor().to_u64()
+}
+
+priv fn draw_wide_enemy(rules: game.State, enemy: game.Fighter, language: shared.Language, places: Places, top: f32, mut frame: shared.Frame) {
+  let panel = places.panel
+  draw_wide_region(places, top, mut frame)
+  draw_tile(mut frame, kind_tile(enemy.kind), panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
+  draw_hits(rules.hits_needed(enemy), panel.add(shared.vec2(WIDE_TEXT, top + 6.0)), mut frame)
+  if enemy.is_aiming() || enemy.has_plan() {
+    draw_text(mut frame, text_get(language, .Dodge), panel.add(shared.vec2(WIDE_DAMAGE, top + 3.0)), if rules.tick / 15 % 2 == 0 { LIGHT } else { ACCENT })
+    return
+  }
+  draw_text(mut frame, blow_text(rules, enemy, language), panel.add(shared.vec2(WIDE_DAMAGE, top + 3.0)), LIGHT)
+  let width = places.panel_size.x - WIDE_ENEMY_BAR_END - WIDE_ENEMY_BAR
+  draw_box(mut frame, panel.add(shared.vec2(WIDE_ENEMY_BAR, top + 7.0)), shared.vec2(width, 4.0), shared.Color { a: 1.0 })
+  let filled = (health_part(enemy) * width).ceil()
+  if filled > 0.0 { draw_box(mut frame, panel.add(shared.vec2(WIDE_ENEMY_BAR, top + 7.0)), shared.vec2(filled, 4.0), RED) }
+  draw_wide_right(places, "${rules.first_chance(enemy)}%", top + 3.0, LIGHT, mut frame)
+}
+
+priv fn draw_wide_gift(rules: game.State, gift: game.Gift, title: str, language: shared.Language, places: Places, top: f32, mut frame: shared.Frame) {
+  let gain = rules.gift_gain(gift)
+  draw_wide_region(places, top, mut frame)
+  draw_tile(mut frame, gift_tile(gift), places.panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
+  if gift_title(gift, language) is .Some(name) {
+    draw_text(mut frame, name, places.panel.add(shared.vec2(WIDE_TEXT, top + 3.0)), LIGHT)
+    draw_wide_right(places, text_get(language, gift_class(gift)), top + 3.0, ACCENT, mut frame)
+    return
+  }
+  draw_text(mut frame, title, places.panel.add(shared.vec2(WIDE_TEXT, top + 3.0)), if gain > 0 { LIGHT } else { DIM })
+  let now = stat_of(rules, gift)
+  draw_wide_right(places, if gain > 0 { "$now>${now + gain}" } else { text_get(language, .Full) }, top + 3.0, if gain > 0 { ACCENT } else { DIM }, mut frame)
+}
+
+priv fn draw_wide_exit(rules: game.State, language: shared.Language, places: Places, top: f32, mut frame: shared.Frame) {
+  let lift = if rules.tick / 20 % 2 == 0 { 0.0f32 } else { 1.0 }
+  draw_wide_region(places, top, mut frame)
+  draw_tile(mut frame, EXIT_TILE, places.panel.add(shared.vec2(PANEL_TEXT, top + 1.0 + lift)), ACCENT)
+  draw_text(mut frame, text_get(language, .ExitOpen), places.panel.add(shared.vec2(WIDE_TEXT, top + 3.0)), LIGHT)
+}
+
+priv fn wide_rows_used(rules: game.State) -> u64 {
+  let enemies = nearest_enemies(rules)
+  if !enemies.is_empty() { return enemies.len() }
+  let room = rules.rooms[rules.room]
+  let gifts = gifts_of(room)
+  if gifts.is_empty() { 1 } else if room.level.is_hall { gifts.len() } else { 2 }
+}
+
+priv fn draw_wide_help(tile: u32, name: str, effect: str, places: Places, top: f32, mut frame: shared.Frame) {
+  let place = places.panel.add(shared.vec2(PANEL_TEXT, top))
+  draw_tile(mut frame, tile, place.add(shared.vec2(0.0, 1.0)), DIM)
+  draw_small(mut frame, name, place.add(shared.vec2(WIDE_HELP, 1.0)), ACCENT)
+  draw_small(mut frame, effect, place.add(shared.vec2(WIDE_HELP, 9.0)), DIM)
+}
+
+priv fn draw_wide_belongings(rules: game.State, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let row = wide_rows_used(rules)
+  let rows = wide_rows(places)
+  if row >= rows { return }
+  draw_wide_help(spell_tile(rules.spell), spell_name(rules.spell, language), spell_effect(rules.spell, language), places, WIDE_ROWS_TOP + row.to_f32() * ROW_STEP, mut frame)
+  for relic in game.RELICS {
+    if !rules.has(relic) { continue }
+    row += 1
+    if row >= rows { return }
+    draw_wide_help(charm_tile(relic), charm_name(relic, language), charm_effect(relic, language), places, WIDE_ROWS_TOP + row.to_f32() * ROW_STEP, mut frame)
+  }
+}
+
+priv fn draw_wide_list(rules: game.State, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let title = places.panel.add(shared.vec2(PANEL_TEXT, WIDE_LIST_TOP))
+  let enemies = nearest_enemies(rules)
+  let top = WIDE_ROWS_TOP
+  if !enemies.is_empty() {
+    draw_small(mut frame, text_with_number(text_get(language, .Foes), enemies.len().to_i64()), title, ACCENT)
+    draw_small_right(mut frame, text_get(language, .First), title.add(shared.vec2(places.panel_size.x - PANEL_TEXT * 2.0 - 1.0, 0.0)), ACCENT)
+    for index in 0..std.num.min(enemies.len(), wide_rows(places)) {
+      draw_wide_enemy(rules, enemies[index], language, places, top, mut frame)
+      top += ROW_STEP
+    }
+    return
+  }
+  let room = rules.rooms[rules.room]
+  let gifts = gifts_of(room)
+  if room.level.is_hall && !gifts.is_empty() {
+    draw_small(mut frame, text_with_number(text_get(language, .TakeOne), rules.picks.to_i64()), title, ACCENT)
+    for index in 0..std.num.min(gifts.len(), wide_rows(places)) {
+      let gift = gifts[index]
+      draw_wide_gift(rules, gift, "+${rules.gift_gain(gift)}", language, places, top, mut frame)
+      top += ROW_STEP
+    }
+    return
+  }
+  draw_wide_exit(rules, language, places, top, mut frame)
+  if !gifts.is_empty() { draw_wide_gift(rules, .Potion, "x${gifts.len()}", language, places, top + ROW_STEP, mut frame) }
+}
+
+pub fn draw_wide_status(rules: game.State, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let panel = places.panel
+  draw_panel(mut frame, panel, places.panel_size)
+  draw_text(mut frame, text_with_number(text_get(language, .Loop), rules.loop_number().to_i64()), panel.add(shared.vec2(PANEL_TEXT, WIDE_LOOP_TOP)), LIGHT)
+  draw_gems(rules, panel.add(shared.vec2(WIDE_GEMS, WIDE_ROUTE_TOP)), mut frame)
+  draw_route(rules, panel.add(shared.vec2(places.panel_size.x - PANEL_TEXT - PANEL_WIDTH, WIDE_ROUTE_TOP)), mut frame)
+  draw_wide_stats(rules, places, mut frame)
+  draw_wide_list(rules, language, places, mut frame)
+  draw_wide_belongings(rules, language, places, mut frame)
+  if !has_foot(places) { return }
+  let foot = panel.add(shared.vec2(0.0, places.panel_size.y - WIDE_FOOT))
+  draw_small(mut frame, "${guardian_name(next_guardian(rules), language)} ${distance_text(rules, language)}", foot.add(shared.vec2(PANEL_TEXT, 0.0)), ACCENT)
+  draw_small_right(mut frame, "${text_get(language, .Seed)} ${rules.seed}", foot.add(shared.vec2(places.panel_size.x - PANEL_TEXT - 1.0, 0.0)), DIM)
+}

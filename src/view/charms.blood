@@ -1,0 +1,200 @@
+namespace view
+
+const CHARM_STEP: f32 = 15.0
+const CAPTION_HEIGHT: f32 = 9.0
+pub const CAPTION_WIDTH: f32 = 164.0
+
+pub fn charm_tile(relic: game.Relic) -> u32 {
+  match relic {
+    .Fang => 938
+    .Rage => 940
+    .Thorns => 103
+    .Ward => 993
+    .Cleave => 942
+    .Charge => 953
+    .Ambush => 936
+    .Pride => 1000
+  }
+}
+
+pub fn charm_name(relic: game.Relic, language: shared.Language) -> str {
+  match language {
+    .English => match relic {
+      .Fang => "Fang"
+      .Rage => "Rage"
+      .Thorns => "Thorns"
+      .Ward => "Ward"
+      .Cleave => "Cleave"
+      .Charge => "Charge"
+      .Ambush => "Ambush"
+      .Pride => "Pride"
+    }
+    .German => match relic {
+      .Fang => "Zahn"
+      .Rage => "Wut"
+      .Thorns => "Dornen"
+      .Ward => "Schutz"
+      .Cleave => "Hieb"
+      .Charge => "Wucht"
+      .Ambush => "List"
+      .Pride => "Stolz"
+    }
+  }
+}
+
+pub fn charm_effect(relic: game.Relic, language: shared.Language) -> str {
+  match language {
+    .English => match relic {
+      .Fang => "each kill heals ${game.FANG_HEALTH}"
+      .Rage => "attack +50% below half health"
+      .Thorns => "who hits you loses 2x your shield"
+      .Ward => "first hit in each hall does nothing"
+      .Cleave => "blows hit all foes beside you"
+      .Charge => "double damage to unhurt foes"
+      .Ambush => "you parry each unhurt foe"
+      .Pride => "clear a hall unhurt: attack +${game.PRIDE_ATTACK}"
+    }
+    .German => match relic {
+      .Fang => "jeder Sieg heilt ${game.FANG_HEALTH}"
+      .Rage => "Angriff +50% unter halber Kraft"
+      .Thorns => "2x Schild an jeden, der trifft"
+      .Ward => "erster Treffer je Halle ist egal"
+      .Cleave => "trifft alle Feinde neben dir"
+      .Charge => "doppelt gegen heile Feinde"
+      .Ambush => "heile Feinde treffen dich nie"
+      .Pride => "Halle ohne Treffer: Angriff +${game.PRIDE_ATTACK}"
+    }
+  }
+}
+
+pub fn spell_tile(spell: game.Spell) -> u32 {
+  match spell {
+    .Fire => 725
+    .Frost => 989
+    .Storm => 986
+  }
+}
+
+pub fn spell_name(spell: game.Spell, language: shared.Language) -> str {
+  match language {
+    .English => match spell {
+      .Fire => "Fire"
+      .Frost => "Frost"
+      .Storm => "Storm"
+    }
+    .German => match spell {
+      .Fire => "Feuer"
+      .Frost => "Frost"
+      .Storm => "Sturm"
+    }
+  }
+}
+
+pub fn spell_effect(spell: game.Spell, language: shared.Language) -> str {
+  match language {
+    .English => match spell {
+      .Fire => "burns foes within ${game.FIRE_CELLS} steps"
+      .Frost => "all foes freeze for ${game.FROST_TURNS} turns"
+      .Storm => "hits all foes at half power"
+    }
+    .German => match spell {
+      .Fire => "trifft bis ${game.FIRE_CELLS} Felder weit"
+      .Frost => "alle Feinde ${game.FROST_TURNS} Runden starr"
+      .Storm => "trifft alle halb so stark"
+    }
+  }
+}
+
+pub fn chest_text(language: shared.Language) -> str {
+  match language {
+    .English => "Chest: roll a die! 1 bomb, 6 jackpot"
+    .German => "Truhe: Wurf! 1 Bombe, 6 Jackpot"
+  }
+}
+
+pub fn spell_hint(rules: game.State, prompt: shared.Prompt, language: shared.Language) -> str {
+  let name = spell_name(rules.spell, language)
+  let full = "${small_prompt("@", prompt)} - $name ${spell_effect(rules.spell, language)}"
+  if small_width(full) <= CAPTION_WIDTH { return full }
+  "$name: ${spell_effect(rules.spell, language)}"
+}
+
+pub fn skull_offer(language: shared.Language) -> str {
+  match language {
+    .English => "Skull: next hall +${game.TRIAL_PERCENT}%, ${game.TRIAL_PICKS} gifts"
+    .German => "Kopf: Halle +${game.TRIAL_PERCENT}%, ${game.TRIAL_PICKS} Geschenke"
+  }
+}
+
+pub fn trial_text(language: shared.Language) -> str {
+  match language {
+    .English => "Skull hall: foes +${game.TRIAL_PERCENT}%, ${game.TRIAL_PICKS} gifts"
+    .German => "Kopf-Halle: Feinde +${game.TRIAL_PERCENT}%, ${game.TRIAL_PICKS} Geschenke"
+  }
+}
+
+pub fn captions(rules: game.State, prompt: shared.Prompt, language: shared.Language) -> Vec<str> {
+  let result: Vec<str> = []
+  let room = rules.rooms[rules.room]
+  if rules.is_trial && !room.enemies.is_empty() { result.push(trial_text(language)) }
+  if rules.can_cast() { result.push(spell_hint(rules, prompt, language)) }
+  for offer in room.offers {
+    if offer.gift is .Relic(relic) { result.push("${charm_name(relic, language)}: ${charm_effect(relic, language)}") }
+    if offer.gift is .Scroll(spell) { result.push("${spell_name(spell, language)}: ${spell_effect(spell, language)}") }
+    if offer.gift == .Chest { result.push(chest_text(language)) }
+    if offer.gift == .Skull { result.push(skull_offer(language)) }
+  }
+  result
+}
+
+pub fn draw_captions(rules: game.State, prompt: shared.Prompt, language: shared.Language, places: Places, mut frame: shared.Frame) {
+  let lines = captions(rules, prompt, language)
+  let top = places.scene_end.y - lines.len().to_f32() * CAPTION_HEIGHT
+  let width = places.scene_end.x - places.scene_start.x
+  let widest: f32 = 0.0
+  for line in lines {
+    widest = std.f32.max(widest, small_width(line))
+  }
+  widest = std.f32.min(widest + 8.0, width)
+  if !lines.is_empty() { draw_box(mut frame, shared.vec2((places.scene_start.x + (width - widest) / 2.0).floor(), top - 1.0), shared.vec2(widest, places.scene_end.y - top + 1.0), shared.Color { a: 0.7, ..DARK }) }
+  for line in lines {
+    draw_small_centered(mut frame, line, shared.vec2((places.scene_start.x + width / 2.0).floor(), top + 1.0), LIGHT)
+    top += CAPTION_HEIGHT
+  }
+}
+
+pub fn draw_charms(rules: game.State, places: Places, mut frame: shared.Frame) {
+  let place = shared.vec2(places.scene_start.x + 1.0, places.room.y + 1.0)
+  draw_box(mut frame, place, TILE_EXTENT.add(shared.vec2(0.0, 4.0)), shared.Color { a: 0.7, ..DARK })
+  draw_tile(mut frame, spell_tile(rules.spell), place, if rules.mana == game.FULL_MANA { shared.WHITE } else { DIM })
+  for index in 0..game.FULL_MANA {
+    draw_box(mut frame, place.add(shared.vec2(1.0 + index.to_f32() * 4.0, 17.0)), shared.vec2(3.0, 2.0), if index < rules.mana { ICE } else { shared.Color { a: 1.0 } })
+  }
+  place = place.add(shared.vec2(0.0, CHARM_STEP + 5.0))
+  for relic in game.RELICS {
+    if !rules.has(relic) { continue }
+    let is_awake = match relic {
+      .Rage => rules.is_raging()
+      .Ward => rules.ward_ready
+      .Pride => !rules.was_hurt
+      .Fang | .Thorns | .Cleave | .Charge | .Ambush => true
+    }
+    draw_box(mut frame, place, TILE_EXTENT, shared.Color { a: 0.7, ..DARK })
+    draw_tile(mut frame, charm_tile(relic), place, if is_awake { shared.WHITE } else { DIM })
+    place = place.add(shared.vec2(0.0, CHARM_STEP))
+  }
+}
+
+pub fn unlocked_now(rules: game.State) -> Option<game.Relic> {
+  let result: Option<game.Relic> = .None
+  for relic in game.RELICS {
+    if relic.is_unlocked(rules.save) && !relic.is_unlocked(rules.start_save) { result = .Some(relic) }
+  }
+  result
+}
+
+pub fn goal_text(rules: game.State, language: shared.Language) -> str {
+  if unlocked_now(rules) is .Some(relic) { return "${text_get(language, .NewCharm)}: ${charm_name(relic, language)}" }
+  let .Some(next) = game.next_relic(rules.save) else { return "" }
+  text_with_number(text_get(language, .KillsLeft), (next.kills_needed() - rules.save.kills).to_i64())
+}

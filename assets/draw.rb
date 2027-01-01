@@ -45,6 +45,8 @@ DARK = [23, 23, 38, 255].freeze
 SAMPLE_RATE = 48_000
 BEEP_SECONDS = 0.12
 BEEP_FREQUENCY = 660
+NOISE_SEED = 7
+GIFT_NOTES = [523.25, 659.25, 783.99, 1046.5].freeze
 
 def write_png(name, width, height, pixels)
   chunk = ->(type, data) { [data.bytesize, type, data, Zlib.crc32(type + data)].pack("Na4a*N") }
@@ -132,17 +134,55 @@ def draw_icon
   write_png("icon.png", ICON_SIZE, ICON_SIZE, pixels)
 end
 
-def make_beep
-  samples = Array.new((BEEP_SECONDS * SAMPLE_RATE).round) do |index|
+def write_wav(name, seconds)
+  samples = Array.new((seconds * SAMPLE_RATE).round) do |index|
     time = index.to_f / SAMPLE_RATE
-    level = [time / 0.004, 1.0].min * ((1.0 - (time / BEEP_SECONDS))**2)
-    (0.4 * level * Math.sin(2 * Math::PI * BEEP_FREQUENCY * time) * 32_767).round
+    (yield(time, time / seconds) * 32_767).round.clamp(-32_767, 32_767)
   end
   data = samples.pack("s<*")
   header = ["RIFF", 36 + data.bytesize, "WAVEfmt ", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16, "data", data.bytesize]
-  File.binwrite("#{DIRECTORY}/sounds/beep.wav", header.pack("a4Va8VvvVVvva4V") + data)
+  File.binwrite("#{DIRECTORY}/sounds/#{name}.wav", header.pack("a4Va8VvvVVvva4V") + data)
+end
+
+def make_beep
+  write_wav("beep", BEEP_SECONDS) do |time, part|
+    0.4 * [time / 0.004, 1.0].min * ((1.0 - part)**2) * Math.sin(2 * Math::PI * BEEP_FREQUENCY * time)
+  end
+end
+
+def square(phase) = (phase % 1.0) < 0.5 ? 1.0 : -1.0
+
+def sweep(from, to, seconds, time) = (from * time) + ((to - from) * time * time / (2 * seconds))
+
+def fade(time, part) = [time / 0.002, 1.0].min * ((1.0 - part)**2)
+
+def make_effects
+  noise = Random.new(NOISE_SEED)
+  soft = 0.0
+  hiss = lambda do |share|
+    soft += (noise.rand(-1.0..1.0) - soft) * share
+  end
+  write_wav("step", 0.05) { |time, part| 0.5 * fade(time, part) * hiss.call(0.12) }
+  write_wav("hurt", 0.2) { |time, part| fade(time, part) * ((0.22 * square(sweep(300, 70, 0.2, time))) + (0.3 * hiss.call(0.4))) }
+  write_wav("kill", 0.3) { |time, part| fade(time, part) * ((0.2 * square(sweep(620, 50, 0.3, time))) + (0.45 * hiss.call(0.6))) }
+  write_wav("door", 0.18) { |time, part| fade(time, part) * ((0.16 * square(sweep(95, 150, 0.18, time))) + (0.35 * hiss.call(0.15))) }
+  write_wav("cast", 0.26) do |time, part|
+    fade(time, part) * ((0.14 * square(sweep(1100, 240, 0.26, time))) + (0.12 * square(sweep(1650, 300, 0.26, time))) + (0.2 * hiss.call(0.3)))
+  end
+  write_wav("crit", 0.32) { |time, part| fade(time, part) * ((0.2 * square(sweep(1400, 240, 0.32, time))) + (0.4 * hiss.call(0.7))) }
+  write_wav("spikes", 0.14) { |time, part| fade(time, part) * ((0.12 * square(sweep(900, 1900, 0.14, time))) + (0.3 * hiss.call(0.9))) }
+  write_wav("boom", 0.6) { |time, part| fade(time, part) * ((0.3 * square(sweep(160, 30, 0.6, time))) + (0.55 * hiss.call(0.25))) }
+  write_wav("spell", 0.55) do |time, part|
+    fade(time, part) * ((0.14 * square(sweep(220, 1500, 0.55, time))) + (0.1 * square(sweep(330, 2250, 0.55, time))) + (0.25 * hiss.call(0.5)))
+  end
+  write_wav("locked", 0.16) { |time, _| 0.16 * fade(time % 0.08, (time % 0.08) / 0.08) * square(110 * time) }
+  write_wav("gift", 0.36) do |time, part|
+    note = [(time / 0.07).floor, GIFT_NOTES.size - 1].min
+    0.16 * [time / 0.002, 1.0].min * (1.0 - part) * square(GIFT_NOTES[note] * time)
+  end
 end
 
 draw_atlas
 draw_icon
 make_beep
+make_effects

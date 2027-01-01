@@ -1,0 +1,546 @@
+namespace game
+
+pub const ROOM_CELLS: i32 = 11
+pub const ROAD_COLUMN: i32 = 5
+pub const WORLD_ROOMS: u64 = 6
+pub const MOST_ATTEMPTS: u32 = 2000
+const CELL_COUNT: u64 = 121
+const SIDE_COUNT: u64 = 4
+const ROAD_SHAPES: u32 = 16
+const CORE_FIRST: i32 = 3
+const CORE_LAST: i32 = 7
+const LEAST_FLOOR: u64 = 16
+const MOST_SHRINES: u64 = 3
+const TERRAIN_WEIGHT: u64 = 40
+const ROAD_WEIGHTS: [u64; 5] = [30, 10, 20, 8, 0]
+const LONGEST_CLIMB: u64 = 3
+const FIRST_ROAD_COLUMN: i32 = 1
+const ROAD_COLUMNS: u64 = 9
+const LAST_TURN_ROW: i32 = 2
+
+const SIDE_OFFSETS: [shared.Int2; 4] = [
+  shared.Int2 { x: 0, y: -1 },
+  shared.Int2 { x: 1, y: 0 },
+  shared.Int2 { x: 0, y: 1 },
+  shared.Int2 { x: -1, y: 0 },
+]
+
+@derive(Copy, Eq)
+pub enum Biome {
+  Forest
+  Marsh
+  Graveyard
+}
+
+pub const BIOMES: [Biome; 3] = [.Forest, .Marsh, .Graveyard]
+
+@derive(Copy, Eq)
+pub enum Style {
+  Round
+  Square
+  Battlement
+  Stone
+}
+
+pub const STYLES: [Style; 4] = [.Round, .Square, .Battlement, .Stone]
+
+@derive(Copy, Eq)
+pub enum Piece {
+  Bare
+  Grass
+  Flowers
+  Mushrooms
+  Bones
+  Grave
+  Cross
+  Reeds
+  Water
+  Bush
+  Tree
+  Pine
+  Grove
+  DeadTree
+  Road
+  Shrine
+  Floor
+  Rubble
+  Pillar
+  Torch
+  Pool
+  WallTopLeft
+  WallTop
+  WallTopRight
+  WallLeft
+  WallRight
+  WallBottomLeft
+  WallBottom
+  WallBottomRight
+  Door
+}
+
+pub const PIECES: [Piece; 30] = [
+  .Bare, .Grass, .Flowers, .Mushrooms, .Bones, .Grave, .Cross, .Reeds, .Water, .Bush, .Tree, .Pine, .Grove, .DeadTree, .Road,
+  .Shrine, .Floor, .Rubble, .Pillar, .Torch, .Pool, .WallTopLeft, .WallTop, .WallTopRight, .WallLeft, .WallRight, .WallBottomLeft,
+  .WallBottom, .WallBottomRight, .Door,
+]
+
+@derive(Copy, Eq)
+pub enum Zone {
+  Wild
+  Road
+  Inside
+  Wall
+  Door
+}
+
+@derive(Copy, Eq)
+priv enum Socket {
+  Open
+  Shore
+  Water
+  Thicket
+  Wood
+  RoadEnd
+  RoadSide
+  Outer
+  Inner
+  Object
+  Pool
+  WallAcross
+  WallDown
+}
+
+@derive(Copy, Eq)
+priv struct Module {
+  piece: Piece
+  road_weight: u64 = 0
+  sides: [Socket; 4]
+}
+
+priv struct Rules {
+  modules: Vec<Module>
+  partners: Vec<u64>
+}
+
+priv struct Wave {
+  options: Vec<u64>
+}
+
+pub struct Level {
+  pub is_hall: bool = false
+  pub biome: Biome = .Forest
+  pub style: Style = .Round
+  pub pieces: Vec<Piece> = []
+  pub attempts: u32 = 0
+  pub hash: u64 = shared.HASH_SEED
+}
+
+pub fn is_on_grid(cell: shared.Int2) -> bool { cell.x >= 0 && cell.y >= 0 && cell.x < ROOM_CELLS && cell.y < ROOM_CELLS }
+
+pub fn cell_index(cell: shared.Int2) -> u64 {
+  assert is_on_grid(cell)
+  (cell.y * ROOM_CELLS + cell.x).to_u64()
+}
+
+priv fn cell_at(index: u64) -> shared.Int2 {
+  let place = index.to_i32()
+  shared.Int2 { x: place % ROOM_CELLS, y: place / ROOM_CELLS }
+}
+
+pub fn Piece.zone(piece: Piece) -> Zone {
+  match piece {
+    .Floor | .Rubble | .Pillar | .Torch | .Pool => .Inside
+    .Bare | .Grass | .Flowers | .Mushrooms | .Bones | .Grave | .Cross | .Reeds | .Water | .Bush | .Tree | .Pine | .Grove | .DeadTree => .Wild
+    .Road | .Shrine => .Road
+    .WallTopLeft | .WallTop | .WallTopRight | .WallLeft | .WallRight | .WallBottomLeft | .WallBottom | .WallBottomRight => .Wall
+    .Door => .Door
+  }
+}
+
+pub fn Piece.is_inside(piece: Piece) -> bool { piece.zone() == .Inside }
+
+pub fn Piece.is_free(piece: Piece) -> bool {
+  match piece {
+    .Road | .Shrine | .Floor | .Rubble => true
+    .Bare | .Grass | .Flowers | .Mushrooms | .Bones | .Grave | .Cross | .Reeds | .Water | .Bush | .Tree | .Pine | .Grove | .DeadTree => false
+    .Pillar | .Torch | .Pool | .Door => false
+    .WallTopLeft | .WallTop | .WallTopRight | .WallLeft | .WallRight | .WallBottomLeft | .WallBottom | .WallBottomRight => false
+  }
+}
+
+priv fn in_biome(biome: Biome, forest: u64, marsh: u64, graveyard: u64) -> u64 {
+  match biome {
+    .Forest => forest
+    .Marsh => marsh
+    .Graveyard => graveyard
+  }
+}
+
+priv fn module_weight(module: Module, biome: Biome) -> u64 {
+  if module.piece.zone() == .Road { module.road_weight } else { piece_weight(module.piece, biome) * TERRAIN_WEIGHT }
+}
+
+priv fn piece_weight(piece: Piece, biome: Biome) -> u64 {
+  match piece {
+    .Bare => in_biome(biome, 16, 14, 30)
+    .Grass => in_biome(biome, 20, 16, 10)
+    .Flowers => in_biome(biome, 8, 3, 1)
+    .Mushrooms => in_biome(biome, 4, 5, 1)
+    .Bones => in_biome(biome, 1, 1, 5)
+    .Grave => in_biome(biome, 0, 0, 14)
+    .Cross => in_biome(biome, 0, 0, 8)
+    .Reeds => in_biome(biome, 3, 24, 2)
+    .Water => in_biome(biome, 6, 60, 3)
+    .Bush => in_biome(biome, 20, 8, 6)
+    .Tree => in_biome(biome, 40, 8, 2)
+    .Pine => in_biome(biome, 24, 2, 2)
+    .Grove => in_biome(biome, 24, 2, 0)
+    .DeadTree => in_biome(biome, 2, 8, 20)
+    .Road => 0
+    .Shrine => 0
+    .Floor => 60
+    .Rubble => 8
+    .Pillar => 9
+    .Torch => 7
+    .Pool => 14
+    .WallTopLeft | .WallTop | .WallTopRight | .WallLeft | .WallRight | .WallBottomLeft | .WallBottom | .WallBottomRight => 10
+    .Door => 10
+  }
+}
+
+priv fn sides_of(piece: Piece) -> [Socket; 4] {
+  match piece {
+    .Bare | .Grass | .Flowers | .Mushrooms | .Bones | .Grave | .Cross => [.Open, .Open, .Open, .Open]
+    .Reeds => [.Shore, .Shore, .Shore, .Shore]
+    .Water => [.Water, .Water, .Water, .Water]
+    .Bush => [.Thicket, .Thicket, .Thicket, .Thicket]
+    .Tree | .Pine | .Grove | .DeadTree => [.Wood, .Wood, .Wood, .Wood]
+    .Road | .Shrine => [.RoadSide, .RoadSide, .RoadSide, .RoadSide]
+    .Floor | .Rubble => [.Inner, .Inner, .Inner, .Inner]
+    .Pillar | .Torch => [.Object, .Object, .Object, .Object]
+    .Pool => [.Pool, .Pool, .Pool, .Pool]
+    .WallTopLeft => [.Outer, .WallAcross, .WallDown, .Outer]
+    .WallTop => [.Outer, .WallAcross, .Inner, .WallAcross]
+    .WallTopRight => [.Outer, .Outer, .WallDown, .WallAcross]
+    .WallLeft => [.WallDown, .Inner, .WallDown, .Outer]
+    .WallRight => [.WallDown, .Outer, .WallDown, .Inner]
+    .WallBottomLeft => [.WallDown, .WallAcross, .Outer, .Outer]
+    .WallBottom => [.Inner, .WallAcross, .Outer, .WallAcross]
+    .WallBottomRight => [.WallDown, .Outer, .Outer, .WallAcross]
+    .Door => [.RoadEnd, .WallAcross, .Inner, .WallAcross]
+  }
+}
+
+priv fn sockets_fit(a: Socket, b: Socket) -> bool {
+  match a {
+    .Open => b == .Open || b == .Shore || b == .Thicket || b == .RoadSide || b == .Outer
+    .Shore => b == .Open || b == .Shore || b == .Water || b == .Thicket || b == .RoadSide || b == .Outer
+    .Water => b == .Water || b == .Shore || b == .Outer
+    .Thicket => b == .Open || b == .Shore || b == .Thicket || b == .Wood || b == .RoadSide || b == .Outer
+    .Wood => b == .Wood || b == .Thicket || b == .RoadSide || b == .Outer
+    .RoadEnd => b == .RoadEnd
+    .RoadSide => b == .Open || b == .Shore || b == .Thicket || b == .Wood
+    .Outer => b == .Open || b == .Shore || b == .Thicket || b == .Wood || b == .Water
+    .Inner => b == .Inner || b == .Object || b == .Pool
+    .Object => b == .Inner
+    .Pool => b == .Inner || b == .Pool
+    .WallAcross => b == .WallAcross
+    .WallDown => b == .WallDown
+  }
+}
+
+priv fn road_modules(mut modules: Vec<Module>) {
+  for shape in 1..ROAD_SHAPES {
+    let ends: u32 = 0
+    let sides = sides_of(.Road)
+    for side in 0..SIDE_COUNT {
+      if (shape >> side.to_u32()) & 1 == 0 { continue }
+      sides[side] = .RoadEnd
+      ends += 1
+    }
+    let is_straight = ends == 2 && shape % 5 == 0
+    let road_weight = ROAD_WEIGHTS[if is_straight { 0u64 } else { ends.to_u64() }]
+    modules.push(Module { piece: if ends == 1 { .Shrine } else { .Road }, road_weight, sides })
+  }
+}
+
+priv fn world_rules() -> Rules {
+  let modules: Vec<Module> = []
+  road_modules(mut modules)
+  for piece in PIECES {
+    if piece == .Road || piece == .Shrine { continue }
+    modules.push(Module { piece, sides: sides_of(piece) })
+  }
+  let entrance = sides_of(.Door)
+  modules.push(Module { piece: .Door, sides: [entrance[2], entrance[1], entrance[0], entrance[3]] })
+  assert modules.len() <= 64
+  let partners: Vec<u64> = []
+  for module in modules {
+    for side in 0..SIDE_COUNT {
+      let mask: u64 = 0
+      for other in 0..modules.len() {
+        if sockets_fit(module.sides[side], modules[other].sides[(side + 2) % SIDE_COUNT]) { mask |= 1u64 << other }
+      }
+      partners.push(mask)
+    }
+  }
+  Rules { modules, partners }
+}
+
+priv fn Rules.partners_of(rules: Rules, options: u64, side: u64) -> u64 {
+  let result: u64 = 0
+  let left = options
+  while left != 0 {
+    result |= rules.partners[left.trailing_zeros() * SIDE_COUNT + side]
+    left &= left - 1
+  }
+  result
+}
+
+priv fn Wave.propagate(mut wave: Wave, rules: Rules, move changed: Vec<u64>) -> bool {
+  while !changed.is_empty() {
+    let index = changed.pop() ?? return true
+    let cell = cell_at(index)
+    for side in 0..SIDE_COUNT {
+      let next = add_cells(cell, SIDE_OFFSETS[side])
+      if !is_on_grid(next) { continue }
+      let place = cell_index(next)
+      let left = wave.options[place] & rules.partners_of(wave.options[index], side)
+      if left == wave.options[place] { continue }
+      if left == 0 { return false }
+      wave.options[place] = left
+      changed.push(place)
+    }
+  }
+  true
+}
+
+priv fn Wave.least_open(wave: Wave, mut random: Random) -> Option<u64> {
+  let fewest: u64 = 65
+  let ties: Vec<u64> = []
+  for index in 0..CELL_COUNT {
+    let count = wave.options[index].popcount()
+    if count < 2 || count > fewest { continue }
+    if count < fewest {
+      ties.clear()
+      fewest = count
+    }
+    ties.push(index)
+  }
+  if ties.is_empty() { return .None }
+  .Some(ties[random.index(ties.len())])
+}
+
+priv fn Wave.collapse(mut wave: Wave, rules: Rules, index: u64, biome: Biome, mut random: Random) {
+  let total: u64 = 0
+  for module in 0..rules.modules.len() {
+    if (wave.options[index] >> module) & 1 == 1 { total += module_weight(rules.modules[module], biome) }
+  }
+  let place = random.index(total)
+  for module in 0..rules.modules.len() {
+    if (wave.options[index] >> module) & 1 == 0 { continue }
+    let weight = module_weight(rules.modules[module], biome)
+    if place < weight {
+      wave.options[index] = 1u64 << module
+      return
+    }
+    place -= weight
+  }
+}
+
+priv fn module_can_stand(module: Module, cell: shared.Int2, is_hall: bool, top: i32, bottom: i32) -> bool {
+  for side in 0..SIDE_COUNT {
+    if module.sides[side] != .RoadEnd || is_on_grid(add_cells(cell, SIDE_OFFSETS[side])) { continue }
+    if cell.x != ROAD_COLUMN || side % 2 == 1 { return false }
+  }
+  let piece = module.piece
+  let zone = piece.zone()
+  let is_way = cell.x == ROAD_COLUMN && (cell.y < top || cell.y > bottom)
+  let is_gate = cell.x == ROAD_COLUMN && (cell.y == 0 || cell.y == ROOM_CELLS - 1)
+  let goes_on = module.sides[0] == .RoadEnd && module.sides[2] == .RoadEnd
+  if !is_hall {
+    if is_gate { return piece == .Road && module.sides[if cell.y == 0 { 0u64 } else { 2 }] == .RoadEnd }
+    return zone == .Wild || zone == .Road
+  }
+  if is_way { return goes_on && module.sides[1] == .RoadSide && module.sides[3] == .RoadSide }
+  if zone == .Road { return false }
+  if cell.x == ROAD_COLUMN && cell.y == top { return piece == .Door && module.sides[0] == .RoadEnd }
+  if cell.x == ROAD_COLUMN && cell.y == bottom { return piece == .Door && module.sides[2] == .RoadEnd }
+  if piece == .Door { return false }
+  if cell.x == ROAD_COLUMN && (cell.y == top + 1 || cell.y == bottom - 1) { return piece == .Floor }
+  if cell.x >= CORE_FIRST && cell.x <= CORE_LAST && cell.y >= CORE_FIRST && cell.y <= CORE_LAST { return piece.is_inside() }
+  let is_border = cell.x == 0 || cell.y == 0 || cell.x == ROOM_CELLS - 1 || cell.y == ROOM_CELLS - 1
+  zone == .Wild || (zone == .Wall && !is_border)
+}
+
+priv fn Wave.new(rules: Rules, is_hall: bool, biome: Biome, mut random: Random) -> Wave {
+  let top = if is_hall { 1 + random.index(2).to_i32() } else { 0 }
+  let bottom = if is_hall { ROOM_CELLS - 2 - random.index(2).to_i32() } else { 0 }
+  let road = if is_hall { Vec.filled(CELL_COUNT, 0u32) } else { winding_road(mut random) }
+  let wave = Wave { options: Vec.filled(CELL_COUNT, 0u64) }
+  for index in 0..CELL_COUNT {
+    for module in 0..rules.modules.len() {
+      let known = rules.modules[module]
+      if module_weight(known, biome) == 0 { continue }
+      let is_right = is_hall || follows_road(known, road[index])
+      if is_right && module_can_stand(known, cell_at(index), is_hall, top, bottom) { wave.options[index] |= 1u64 << module }
+    }
+    assert wave.options[index] != 0
+  }
+  wave
+}
+
+priv fn mark_road(mut ends: Vec<u32>, from: shared.Int2, side: u64) -> shared.Int2 {
+  ends[cell_index(from)] |= 1u32 << side.to_u32()
+  let next = add_cells(from, SIDE_OFFSETS[side])
+  ends[cell_index(next)] |= 1u32 << ((side + 2) % SIDE_COUNT).to_u32()
+  next
+}
+
+priv fn winding_road(mut random: Random) -> Vec<u32> {
+  let ends: Vec<u32> = Vec.filled(CELL_COUNT, 0u32)
+  let cell = START_CELL
+  ends[cell_index(cell)] = 1u32 << 2
+  while cell.y > 0 {
+    let climb = 2 + random.index(LONGEST_CLIMB)
+    for _ in 0..climb {
+      if cell.y > LAST_TURN_ROW { cell = mark_road(mut ends, cell, 0) }
+    }
+    let is_last = cell.y <= LAST_TURN_ROW
+    let goal = if is_last { ROAD_COLUMN } else { FIRST_ROAD_COLUMN + random.index(ROAD_COLUMNS).to_i32() }
+    while cell.x != goal {
+      cell = mark_road(mut ends, cell, if goal > cell.x { 1 } else { 3 })
+    }
+    while is_last && cell.y > 0 {
+      cell = mark_road(mut ends, cell, 0)
+    }
+  }
+  ends[cell_index(cell)] |= 1
+  ends
+}
+
+priv fn Module.road_ends(module: Module) -> u32 {
+  let ends: u32 = 0
+  if module.piece.zone() != .Road { return ends }
+  for side in 0..SIDE_COUNT {
+    if module.sides[side] == .RoadEnd { ends |= 1u32 << side.to_u32() }
+  }
+  ends
+}
+
+priv fn follows_road(module: Module, wanted: u32) -> bool {
+  let ends = module.road_ends()
+  if wanted == 0 { return module.piece != .Road || ends == 5 || ends == 10 }
+  ends & wanted == wanted
+}
+
+priv fn hearts_of(biome: Biome) -> [Piece; 5] {
+  match biome {
+    .Forest => [.Tree, .Pine, .Grove, .Tree, .Water]
+    .Marsh => [.Water, .Water, .Water, .Water, .DeadTree]
+    .Graveyard => [.DeadTree, .DeadTree, .Water, .Grave, .Grave]
+  }
+}
+
+priv fn Wave.plant_hearts(mut wave: Wave, rules: Rules, biome: Biome, mut random: Random) -> bool {
+  for piece in hearts_of(biome) {
+    let index = random.index(CELL_COUNT)
+    let left: u64 = 0
+    for module in 0..rules.modules.len() {
+      if rules.modules[module].piece == piece { left |= wave.options[index] & (1u64 << module) }
+    }
+    if left == 0 { continue }
+    wave.options[index] = left
+    if !wave.propagate(rules, [index]) { return false }
+  }
+  true
+}
+
+priv fn solve(rules: Rules, is_hall: bool, biome: Biome, mut random: Random) -> Option<Wave> {
+  let wave = Wave.new(rules, is_hall, biome, mut random)
+  if !wave.propagate(rules, [index for index in 0..CELL_COUNT]) { return .None }
+  if !wave.plant_hearts(rules, biome, mut random) { return .None }
+  while wave.least_open(mut random) is .Some(index) {
+    wave.collapse(rules, index, biome, mut random)
+    if !wave.propagate(rules, [index]) { return .None }
+  }
+  .Some(wave)
+}
+
+pub fn Level.piece(level: Level, cell: shared.Int2) -> Piece { level.pieces[cell_index(cell)] }
+
+pub fn Level.is_inside(level: Level, cell: shared.Int2) -> bool { is_on_grid(cell) && level.piece(cell).is_inside() }
+
+priv fn Level.reached_from(level: Level, start: shared.Int2) -> Vec<bool> {
+  let reached = Vec.filled(CELL_COUNT, false)
+  let open: Vec<shared.Int2> = [start]
+  reached[cell_index(start)] = true
+  while !open.is_empty() {
+    let cell = open.pop() ?? return reached
+    for offset in SIDE_OFFSETS {
+      let next = add_cells(cell, offset)
+      if !is_on_grid(next) || reached[cell_index(next)] || !level.piece(next).is_free() { continue }
+      reached[cell_index(next)] = true
+      open.push(next)
+    }
+  }
+  reached
+}
+
+pub fn Level.is_playable(level: Level) -> bool {
+  let start = START_CELL
+  if level.is_hall {
+    while level.piece(start) != .Door {
+      start.y -= 1
+      if start.y < 1 { return false }
+    }
+    start.y -= 1
+  }
+  let reached = level.reached_from(start)
+  let floors: u64 = 0
+  let torches: u64 = 0
+  let shrines: u64 = 0
+  for index in 0..CELL_COUNT {
+    let piece = level.pieces[index]
+    if piece == .Torch { torches += 1 }
+    if piece == .Shrine { shrines += 1 }
+    if !piece.is_free() || piece.is_inside() != level.is_hall { continue }
+    if !reached[index] { return false }
+    floors += 1
+  }
+  if level.is_hall { floors >= LEAST_FLOOR && torches > 0 } else { reached[ROAD_COLUMN.to_u64()] && shrines <= MOST_SHRINES }
+}
+
+priv fn hash_pieces(pieces: Vec<Piece>) -> u64 {
+  let hash = shared.HASH_SEED
+  for piece in pieces {
+    for index in 0..PIECES.len() {
+      if PIECES[index] == piece { hash = shared.hash_number(hash, index) }
+    }
+  }
+  hash
+}
+
+priv fn Level.new(rules: Rules, is_hall: bool, mut random: Random) -> Level {
+  let level = Level { is_hall, biome: BIOMES[random.index(BIOMES.len())], style: STYLES[random.index(STYLES.len())] }
+  while level.attempts < MOST_ATTEMPTS {
+    level.attempts += 1
+    let .Some(wave) = solve(rules, is_hall, level.biome, mut random) else { continue }
+    level.pieces.clear()
+    for options in wave.options {
+      level.pieces.push(rules.modules[options.trailing_zeros()].piece)
+    }
+    if level.is_playable() {
+      level.hash = hash_pieces(level.pieces)
+      return level
+    }
+  }
+  assert false
+  level
+}
+
+pub fn build_world(seed: u64) -> Vec<Level> {
+  let rules = world_rules()
+  let random = Random { state: seed }
+  [Level.new(rules, index % 2 == 0, mut random) for index in 0..WORLD_ROOMS]
+}

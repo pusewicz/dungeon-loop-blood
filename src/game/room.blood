@@ -1,22 +1,113 @@
 namespace game
 
-pub const NO_TILE: u32 = 0
-pub const INNER_FIRST: i32 = 3
-pub const INNER_LAST: i32 = 7
-pub const START_CELL: shared.Int2 = shared.Int2 { x: 5, y: 10 }
-pub const EXIT_COLUMN: i32 = 5
+pub const START_CELL: shared.Int2 = shared.Int2 { x: ROAD_COLUMN, y: ROOM_CELLS - 1 }
 const FIRST_ENTRANCE_ROW: i32 = 5
-const MOST_NEW_ENEMIES: u64 = 3
+const FIRST_BUDGET: u32 = 2
+const BUDGET_SPREAD: u64 = 3
+const MOST_ENEMIES: u64 = 6
+const SAFE_STEPS: i32 = 2
+const SLIME_PIECES: u64 = 2
+const GIFT_COLUMNS: [i32; 9] = [4, 6, 3, 7, 5, 2, 8, 1, 9]
+const GROWTH_PERCENT: i32 = 75
+const HEALTH_PERCENT: i32 = 125
+const ATTACK_PERCENT: i32 = 130
+const LATE_GROWTH_PERCENT: i32 = 4
+pub const TRIAL_PERCENT: i32 = 35
+pub const TRIAL_PICKS: u32 = 2
+const SCROLL_ODDS: u64 = 4
+const CHEST_ODDS: u64 = 3
+const HEART_GROWTH: i32 = 45
+pub const NO_DIRECTION: shared.Int2 = shared.Int2 { x: 0, y: 0 }
 
 @derive(Copy, Eq)
-pub enum EnemyKind {
+pub enum Kind {
+  Knight
   Bandit
   Bat
   Ghost
   Orc
+  Spider
+  Slime
+  Slimelet
+  Skeleton
+  Mage
+  Ogre
+  Broodmother
+  Warlock
+  LichKing
 }
 
-pub const ENEMY_KINDS: [EnemyKind; 4] = [.Bandit, .Bat, .Ghost, .Orc]
+pub const KINDS: [Kind; 14] = [.Knight, .Bandit, .Bat, .Ghost, .Orc, .Spider, .Slime, .Slimelet, .Skeleton, .Mage, .Ogre, .Broodmother, .Warlock, .LichKing]
+pub const SPAWNED_KINDS: [Kind; 8] = [.Bandit, .Bat, .Ghost, .Orc, .Spider, .Slime, .Skeleton, .Mage]
+
+pub fn Kind.index(kind: Kind) -> u64 {
+  match kind {
+    .Knight => 0
+    .Bandit => 1
+    .Bat => 2
+    .Ghost => 3
+    .Orc => 4
+    .Spider => 5
+    .Slime => 6
+    .Slimelet => 7
+    .Skeleton => 8
+    .Mage => 9
+    .Ogre => 10
+    .Broodmother => 11
+    .Warlock => 12
+    .LichKing => 13
+  }
+}
+
+pub fn Kind.cost(kind: Kind) -> u32 {
+  match kind {
+    .Knight => 0
+    .Bandit => 2
+    .Bat => 1
+    .Ghost => 3
+    .Orc => 4
+    .Spider => 2
+    .Slime => 2
+    .Slimelet => 1
+    .Skeleton => 3
+    .Mage => 3
+    .Ogre | .Broodmother | .Warlock | .LichKing => 0
+  }
+}
+
+@derive(Copy, Eq)
+pub enum Gift {
+  Heart
+  Sword
+  Shield
+  Boots
+  Potion
+  Skull
+  Chest
+  Relic(Relic)
+  Scroll(Spell)
+  Stranger(Encounter)
+}
+
+pub const PLAIN_GIFTS: [Gift; 7] = [.Heart, .Sword, .Shield, .Boots, .Potion, .Skull, .Chest]
+const STAT_GIFTS: [Gift; 3] = [.Sword, .Shield, .Boots]
+
+pub fn Gift.amount(gift: Gift) -> i32 {
+  match gift {
+    .Heart => 80
+    .Sword => 12
+    .Shield => 3
+    .Boots => 3
+    .Potion => 25
+    .Skull | .Chest | .Relic(_) | .Scroll(_) | .Stranger(_) => 0
+  }
+}
+
+@derive(Copy, Eq)
+pub struct Offer {
+  pub gift: Gift
+  pub cell: shared.Int2
+}
 
 @derive(Copy, Eq)
 pub struct Stats {
@@ -28,18 +119,29 @@ pub struct Stats {
 
 @derive(Copy, Eq)
 pub struct Fighter {
+  pub kind: Kind = .Knight
   pub cell: shared.Int2 = shared.Int2 {}
   pub position: shared.Vec2 = shared.Vec2 {}
   pub stats: Stats = Stats {}
   pub mirrored: bool = false
+  pub full_health: i32 = 0
+  pub has_risen: bool = false
+  pub aim: shared.Int2 = NO_DIRECTION
+  pub frozen: u32 = 0
+  pub plan: Plan = .Nothing
+  pub rest: u32 = 0
+  pub has_called: bool = false
+  pub is_winded: bool = false
 }
 
 pub struct Room {
-  pub map: u64
-  pub kind: EnemyKind
+  pub level: Level
   pub entrance_open: bool = false
   pub exit_open: bool = false
   pub enemies: Vec<Fighter> = []
+  pub offers: Vec<Offer> = []
+  pub spikes: Vec<shared.Int2> = []
+  pub remains: Vec<Remain> = []
 }
 
 @derive(Copy, Eq)
@@ -50,75 +152,139 @@ pub enum Object {
   Enemy(u64)
 }
 
-pub fn Fighter.at(cell: shared.Int2, stats: Stats) -> Fighter {
-  Fighter { cell, position: cell.to_vec2(), stats }
+pub fn Fighter.new(kind: Kind, cell: shared.Int2, stats: Stats) -> Fighter {
+  Fighter { kind, cell, position: cell.to_vec2(), stats, full_health: stats.health }
 }
 
 pub fn Fighter.is_dead(fighter: Fighter) -> bool { fighter.stats.health <= 0 }
 
+pub fn Fighter.is_unhurt(fighter: Fighter) -> bool { fighter.stats.health == fighter.full_health }
+
+pub fn Fighter.will_rise(fighter: Fighter) -> bool { fighter.kind == .Skeleton && !fighter.has_risen }
+
+pub fn Fighter.is_aiming(fighter: Fighter) -> bool { fighter.aim != NO_DIRECTION }
+
 pub fn roll(mut random: Random, smallest: i32, count: u64) -> i32 { smallest + random.index(count).to_i32() }
 
-priv fn enemy_stats(kind: EnemyKind, mut random: Random) -> Stats {
-  let initiative = roll(mut random, 5, 10)
+priv fn grown(value: i32, loop_number: u32) -> i32 {
+  let past = loop_number.to_i32() - 1
+  value * (100 + GROWTH_PERCENT * past + LATE_GROWTH_PERCENT * past * past) / 100
+}
+
+priv fn first_stats(kind: Kind, mut random: Random) -> Stats {
   match kind {
-    .Bandit => Stats { health: 20, attack: 3, defense: 6, initiative }
-    .Bat => Stats { health: 10, attack: 2, defense: 2, initiative }
-    .Ghost => Stats { health: 50, attack: 5, defense: 5, initiative }
-    .Orc => Stats { health: 50, attack: 5, defense: 5, initiative }
+    .Knight => Stats {
+      health: roll(mut random, 100, 31),
+      attack: roll(mut random, 42, 15),
+      defense: roll(mut random, 7, 7),
+      initiative: roll(mut random, 7, 7),
+    }
+    .Bandit => Stats { health: 50, attack: 15, defense: 4, initiative: roll(mut random, 5, 10) }
+    .Bat => Stats { health: 30, attack: 13, defense: 0, initiative: roll(mut random, 8, 10) }
+    .Ghost => Stats { health: 45, attack: 17, defense: 10, initiative: roll(mut random, 5, 10) }
+    .Orc => Stats { health: 90, attack: 20, defense: 6, initiative: roll(mut random, 3, 6) }
+    .Spider => Stats { health: 36, attack: 14, defense: 2, initiative: roll(mut random, 9, 8) }
+    .Slime => Stats { health: 54, attack: 13, defense: 2, initiative: roll(mut random, 3, 5) }
+    .Slimelet => Stats { health: 20, attack: 11, defense: 0, initiative: roll(mut random, 4, 5) }
+    .Skeleton => Stats { health: 44, attack: 16, defense: 5, initiative: roll(mut random, 5, 8) }
+    .Mage => Stats { health: 34, attack: 24, defense: 0, initiative: roll(mut random, 3, 5) }
+    .Ogre => Stats { health: 260, attack: 22, defense: 4, initiative: 5 }
+    .Broodmother => Stats { health: 250, attack: 20, defense: 4, initiative: 9 }
+    .Warlock => Stats { health: 240, attack: 20, defense: 4, initiative: 8 }
+    .LichKing => Stats { health: 330, attack: 20, defense: 6, initiative: 10 }
   }
 }
 
-pub fn is_on_grid(cell: shared.Int2) -> bool { cell.x >= 0 && cell.y >= 0 && cell.x < ROOM_CELLS && cell.y < ROOM_CELLS }
-
-pub fn is_inner(cell: shared.Int2) -> bool {
-  cell.x >= INNER_FIRST && cell.x <= INNER_LAST && cell.y >= INNER_FIRST && cell.y <= INNER_LAST
+pub fn stats_of(kind: Kind, loop_number: u32, mut random: Random) -> Stats {
+  let first = first_stats(kind, mut random)
+  if kind == .Knight { return first }
+  Stats { health: grown(first.health * HEALTH_PERCENT / 100, loop_number), attack: grown(first.attack * ATTACK_PERCENT / 100, loop_number), initiative: first.initiative + loop_number.to_i32() - 1, ..first }
 }
-
-priv fn tile_index(map: u64, cell: shared.Int2) -> u64 {
-  assert is_on_grid(cell)
-  map * (ROOM_CELLS * ROOM_CELLS).to_u64() + (cell.y * ROOM_CELLS + cell.x).to_u64()
-}
-
-pub fn floor_tile(map: u64, cell: shared.Int2) -> u32 { ROOM_FLOORS[tile_index(map, cell)] }
-
-pub fn wall_tile(map: u64, cell: shared.Int2) -> u32 { ROOM_WALLS[tile_index(map, cell)] }
-
-pub fn is_door_tile(tile: u32) -> bool {
-  for door in DOOR_TILES {
-    if tile == door + 1 { return true }
-  }
-  false
-}
-
-pub fn has_fight(map: u64) -> bool { !ROOM_NAMES[map].contains("empty") }
 
 pub fn is_entrance(cell: shared.Int2) -> bool { cell.y >= FIRST_ENTRANCE_ROW }
 
-pub fn Room.new(map: u64, mut random: Random) -> Room {
-  let kind = ENEMY_KINDS[random.index(ENEMY_KINDS.len())]
-  let room = Room { map, kind }
-  room.add_enemies(mut random)
-  room
-}
-
-pub fn Room.reset(mut room: Room, mut random: Random) {
+pub fn Room.reset(mut room: Room, number: u64, loop_number: u32, is_trial: bool, mut random: Random) {
   room.entrance_open = false
   room.exit_open = false
-  room.add_enemies(mut random)
+  room.offers.clear()
+  room.enemies.clear()
+  room.spikes.clear()
+  room.remains.clear()
+  if room.level.is_hall {
+    if number == GUARDIAN_ROOM { room.add_guardian(loop_number, mut random) }
+    room.add_enemies(number, loop_number, mut random)
+    room.add_spikes(loop_number, mut random)
+  } else {
+    room.fill_shrines()
+    if !room.offers.is_empty() && random.index(CHEST_ODDS) == 0 {
+      let place = random.index(room.offers.len())
+      room.offers[place].gift = .Chest
+    }
+    room.add_encounter(number, mut random)
+  }
+  if !is_trial { return }
+  for index in 0..room.enemies.len() {
+    let enemy = room.enemies[index]
+    enemy.stats.health = enemy.stats.health * (100 + TRIAL_PERCENT) / 100
+    enemy.stats.attack = enemy.stats.attack * (100 + TRIAL_PERCENT) / 100
+    enemy.full_health = enemy.stats.health
+    room.enemies[index] = enemy
+  }
 }
 
-priv fn Room.add_enemies(mut room: Room, mut random: Random) {
-  if !has_fight(room.map) { return }
-  let side = (INNER_LAST - INNER_FIRST + 1).to_u64()
-  let count = random.index(MOST_NEW_ENEMIES) + 1
-  for _ in 0..count {
-    let cell = shared.Int2 {}
-    loop {
-      cell = shared.Int2 { x: roll(mut random, INNER_FIRST, side), y: roll(mut random, INNER_FIRST, side) }
-      if room.object(cell) == .Nothing { break }
+priv fn Room.fill_shrines(mut room: Room) {
+  for y in 0..ROOM_CELLS {
+    for x in 0..ROOM_CELLS {
+      let cell = shared.Int2 { x, y }
+      if room.level.piece(cell) == .Shrine { room.offers.push(Offer { gift: .Potion, cell }) }
     }
-    let stats = enemy_stats(room.kind, mut random)
-    room.enemies.push(Fighter.at(cell, stats))
+  }
+}
+
+pub fn Room.entrance(room: Room) -> shared.Int2 {
+  let cell = START_CELL
+  while cell.y > 0 && room.level.piece(cell) != .Door {
+    cell.y -= 1
+  }
+  cell
+}
+
+pub fn Room.free_cells(room: Room) -> Vec<shared.Int2> {
+  let door = room.entrance()
+  let cells: Vec<shared.Int2> = []
+  for y in 0..ROOM_CELLS {
+    for x in 0..ROOM_CELLS {
+      let cell = shared.Int2 { x, y }
+      if !room.level.is_inside(cell) || room.object(cell) != .Nothing { continue }
+      if (cell.x - door.x).abs() + (cell.y - door.y).abs() > SAFE_STEPS { cells.push(cell) }
+    }
+  }
+  cells
+}
+
+priv fn Room.add_guardian(mut room: Room, loop_number: u32, mut random: Random) {
+  let cells = room.free_cells()
+  assert !cells.is_empty()
+  let best = cells[0]
+  for cell in cells {
+    let distance = (cell.x - ROAD_COLUMN).abs() + (cell.y - ROOM_CELLS / 2).abs()
+    if distance < (best.x - ROAD_COLUMN).abs() + (best.y - ROOM_CELLS / 2).abs() { best = cell }
+  }
+  let kind = guardian_of(loop_number)
+  room.enemies.push(Fighter.new(kind, best, stats_of(kind, loop_number, mut random)))
+}
+
+priv fn Room.add_enemies(mut room: Room, number: u64, loop_number: u32, mut random: Random) {
+  let whole = FIRST_BUDGET + loop_number + random.index(BUDGET_SPREAD).to_u32()
+  let budget = if number == GUARDIAN_ROOM { whole / 2 } else { whole }
+  while room.enemies.len() < MOST_ENEMIES {
+    let kinds = [kind for kind in SPAWNED_KINDS if kind.cost() <= budget && kind.first_loop() <= loop_number]
+    let cells = room.free_cells()
+    if kinds.is_empty() || cells.is_empty() { return }
+    let kind = kinds[random.index(kinds.len())]
+    let cell = cells[random.index(cells.len())]
+    room.enemies.push(Fighter.new(kind, cell, stats_of(kind, loop_number, mut random)))
+    budget -= kind.cost()
   }
 }
 
@@ -131,17 +297,103 @@ pub fn Room.open(mut room: Room, cell: shared.Int2) {
 }
 
 pub fn Room.object(room: Room, cell: shared.Int2) -> Object {
-  let tile = wall_tile(room.map, cell)
-  if is_door_tile(tile) { return .Door }
-  if tile != NO_TILE { return .Wall }
+  let piece = room.level.piece(cell)
+  if piece == .Door { return .Door }
+  if !piece.is_free() { return .Wall }
   for index in 0..room.enemies.len() {
     if room.enemies[index].cell == cell { return .Enemy(index) }
   }
   .Nothing
 }
 
-pub fn Room.remove_dead(mut room: Room) {
+priv fn Room.split_slime(mut room: Room, slime: Fighter, player: shared.Int2, mut random: Random) {
+  let stats = Stats { health: shared.max_i32(slime.full_health / 3, 1), attack: slime.stats.attack * 4 / 5, defense: 0, initiative: slime.stats.initiative + 1 }
+  let pieces: u64 = 0
+  for offset in [shared.Int2 {}, NEIGHBORS[random.index(NEIGHBORS.len())], NEIGHBORS[0], NEIGHBORS[1], NEIGHBORS[2], NEIGHBORS[3]] {
+    let cell = add_cells(slime.cell, offset)
+    if pieces == SLIME_PIECES { return }
+    if cell == player || !room.level.is_inside(cell) || room.object(cell) != .Nothing { continue }
+    room.enemies.push(Fighter.new(.Slimelet, cell, stats))
+    pieces += 1
+  }
+}
+
+pub fn Room.settle_dead(mut room: Room, player: shared.Int2, mut random: Random) -> Vec<shared.Int2> {
+  let slimes: Vec<Fighter> = []
+  let changed: Vec<shared.Int2> = []
+  for index in 0..room.enemies.len() {
+    let enemy = room.enemies[index]
+    if !enemy.is_dead() { continue }
+    if enemy.kind == .Slime { slimes.push(enemy) }
+    if enemy.kind == .Slime || enemy.will_rise() { changed.push(enemy.cell) }
+    if !enemy.will_rise() { continue }
+    enemy.stats.health = shared.max_i32(enemy.full_health / 2, 1)
+    enemy.has_risen = true
+    room.enemies[index] = enemy
+  }
   room.enemies.retain { enemy => !enemy.is_dead() }
+  for slime in slimes {
+    room.split_slime(slime, player, mut random)
+  }
+  changed
+}
+
+priv fn Room.distance(room: Room, from: shared.Int2, to: shared.Int2) -> i32 {
+  if from == to { return 0 }
+  if find_path(room, from, to) is .Some(path) { path.length } else { ROOM_CELLS * ROOM_CELLS }
+}
+
+priv fn Room.way_out_cell(room: Room) -> shared.Int2 {
+  let cell = shared.Int2 { x: ROAD_COLUMN, y: 0 }
+  while cell.y < START_CELL.y && (!room.level.is_inside(cell) || room.object(cell) != .Nothing) {
+    cell.y += 1
+  }
+  cell
+}
+
+pub fn Room.is_off_all_ways(room: Room, cell: shared.Int2, stops: Vec<shared.Int2>) -> bool {
+  let distances = [room.distance(stop, cell) for stop in stops]
+  for first in 0..stops.len() {
+    for second in first + 1..stops.len() {
+      if distances[first] + distances[second] <= room.distance(stops[first], stops[second]) { return false }
+    }
+  }
+  true
+}
+
+priv fn Room.offer_skull(mut room: Room, player: shared.Int2) {
+  let stops: Vec<shared.Int2> = [player, room.way_out_cell()]
+  for offer in room.offers {
+    stops.push(offer.cell)
+  }
+  for y in 0..ROOM_CELLS {
+    for place in 0..GIFT_COLUMNS.len() {
+      let cell = shared.Int2 { x: GIFT_COLUMNS[GIFT_COLUMNS.len() - 1 - place], y }
+      if stops.contains(cell) || !room.level.is_inside(cell) || room.object(cell) != .Nothing || find_path(room, player, cell).is_none() { continue }
+      if !room.is_off_all_ways(cell, stops) { continue }
+      room.offers.push(Offer { gift: .Skull, cell })
+      return
+    }
+  }
+}
+
+pub fn Room.offer_gifts(mut room: Room, player: shared.Int2, relic: Option<Relic>, scroll: Option<Spell>, mut random: Random) {
+  let first = random.index(STAT_GIFTS.len())
+  let second = (first + 1 + random.index(STAT_GIFTS.len() - 1)) % STAT_GIFTS.len()
+  let last = if relic is .Some(found) { Gift.Relic(found) } else { STAT_GIFTS[second] }
+  let middle = if scroll is .Some(spell) { Gift.Scroll(spell) } else { STAT_GIFTS[first] }
+  let gifts = [Gift.Heart, middle, last]
+  room.offers.clear()
+  for y in 0..ROOM_CELLS {
+    for x in GIFT_COLUMNS {
+      let cell = shared.Int2 { x, y }
+      if room.offers.len() == gifts.len() { break }
+      let gift = gifts[room.offers.len()]
+      if cell == player || !room.level.is_inside(cell) || room.object(cell) != .Nothing || find_path(room, player, cell).is_none() { continue }
+      room.offers.push(Offer { gift, cell })
+    }
+  }
+  room.offer_skull(player)
 }
 
 priv fn acts_before(a: Fighter, b: Fighter) -> bool {

@@ -2,15 +2,41 @@ namespace view
 
 @derive(Copy, Eq)
 pub enum Text {
-  Title
-  Health
-  Attack
-  Defense
-  Initiative
   Loop
   Best
+  Defeated
+  Foes
+  First
+  Dodge
+  Winded
+  Potions
+  ExitOpen
+  Full
+  Charm
+  NewCharm
+  KillsLeft
+  SlainBy
+  NewBest
+  Blocked
+  Dared
+  Cleared
+  Magic
+  Jackpot
+  SealBroken
+  Victory
+  Lost
+  Free
+  Wins
+  TakeOne
+  Locked
+  Seed
   Start
   TryAgain
+  Tap
+  StartTouch
+  TryAgainTouch
+  PlayAgain
+  PlayAgainTouch
   Paused
   Continue
   Settings
@@ -22,6 +48,7 @@ pub enum Text {
   VolumeMusic
   VolumeInterface
   FullScreen
+  Shaders
   Language
   LanguageName
   On
@@ -36,24 +63,50 @@ pub enum Text {
   ResetControls
 }
 
-pub const TEXTS: [Text; 32] = [
-  .Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Start, .TryAgain,
+pub const TEXTS: [Text; 59] = [
+  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Winded, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .SealBroken, .Victory, .Lost, .Free, .Wins, .TakeOne, .Locked, .Seed, .Start, .TryAgain, .Tap, .StartTouch, .TryAgainTouch, .PlayAgain, .PlayAgainTouch,
   .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
-  .VolumeMusic, .VolumeInterface, .FullScreen, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
+  .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
 ]
 
 priv fn english(text: Text) -> str {
   match text {
-    .Title => "Dungeon Loop"
-    .Health => "Health:%d"
-    .Attack => "Attack:%d"
-    .Defense => "Defense:%d"
-    .Initiative => "Initiative:%d"
-    .Loop => "Loop:%d"
-    .Best => "Best:%d"
+    .Loop => "Loop %d"
+    .Best => "Best %d"
+    .Defeated => "Defeated %d"
+    .Foes => "Foes %d"
+    .First => "Parry"
+    .Dodge => "Dodge!"
+    .Winded => "Tired"
+    .Potions => "Potions"
+    .ExitOpen => "Exit open"
+    .Full => "Full"
+    .Charm => "Charm"
+    .NewCharm => "New charm"
+    .KillsLeft => "%d kills to a new charm"
+    .SlainBy => "Slain by"
+    .NewBest => "New best"
+    .Blocked => "Blocked"
+    .Dared => "Dared!"
+    .Cleared => "Cleared!"
+    .Magic => "Magic"
+    .Jackpot => "JACKPOT!"
+    .SealBroken => "Seal broken!"
+    .Victory => "Victory!"
+    .Lost => "Lost!"
+    .Free => "You are free"
+    .Wins => "Victories %d"
+    .TakeOne => "Take %d"
+    .Locked => "Locked"
+    .Seed => "Seed"
     .Start => "Press @ to start"
     .TryAgain => "Press @ to try again"
+    .Tap => "Tap"
+    .StartTouch => "Tap to start"
+    .TryAgainTouch => "Tap to try again"
+    .PlayAgain => "Press @ to play again"
+    .PlayAgainTouch => "Tap to play again"
     .Paused => "PAUSED"
     .Continue => "Continue"
     .Settings => "Settings"
@@ -65,6 +118,7 @@ priv fn english(text: Text) -> str {
     .VolumeMusic => "Music"
     .VolumeInterface => "Interface"
     .FullScreen => "Full screen"
+    .Shaders => "Light and glow"
     .Language => "Language"
     .LanguageName => "English"
     .On => "On"
@@ -82,15 +136,41 @@ priv fn english(text: Text) -> str {
 
 priv fn german(text: Text) -> str {
   match text {
-    .Title => "Dungeon Loop"
-    .Health => "Leben:%d"
-    .Attack => "Angriff:%d"
-    .Defense => "Abwehr:%d"
-    .Initiative => "Initiative:%d"
-    .Loop => "Runde:%d"
-    .Best => "Rekord:%d"
+    .Loop => "Runde %d"
+    .Best => "Rekord %d"
+    .Defeated => "Besiegt %d"
+    .Foes => "Feinde %d"
+    .First => "Wehr"
+    .Dodge => "Weg da!"
+    .Winded => "Matt"
+    .Potions => "Heilung"
+    .ExitOpen => "Weg frei"
+    .Full => "Voll"
+    .Charm => "Talisman"
+    .NewCharm => "Neuer Talisman"
+    .KillsLeft => "%d Siege bis zum Talisman"
+    .SlainBy => "Besiegt von"
+    .NewBest => "Neuer Rekord"
+    .Blocked => "Geblockt"
+    .Dared => "Gewagt!"
+    .Cleared => "Geschafft!"
+    .Magic => "Magie"
+    .Jackpot => "JACKPOT!"
+    .SealBroken => "Siegel zerbrochen!"
+    .Victory => "Sieg!"
+    .Lost => "Verloren!"
+    .Free => "Du bist frei"
+    .Wins => "Siege %d"
+    .TakeOne => "Nimm %d"
+    .Locked => "Zu"
+    .Seed => "Code"
     .Start => "Start mit @"
     .TryAgain => "Neuer Versuch mit @"
+    .Tap => "Tippen"
+    .StartTouch => "Tippen zum Starten"
+    .TryAgainTouch => "Tippen: neuer Versuch"
+    .PlayAgain => "Neues Spiel mit @"
+    .PlayAgainTouch => "Tippen: neues Spiel"
     .Paused => "PAUSE"
     .Continue => "Weiter"
     .Settings => "Einstellungen"
@@ -102,6 +182,7 @@ priv fn german(text: Text) -> str {
     .VolumeMusic => "Musik"
     .VolumeInterface => "Menütöne"
     .FullScreen => "Vollbild"
+    .Shaders => "Licht und Glanz"
     .Language => "Sprache"
     .LanguageName => "Deutsch"
     .On => "An"

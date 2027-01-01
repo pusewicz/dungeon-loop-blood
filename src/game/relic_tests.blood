@@ -1,0 +1,196 @@
+namespace game
+
+priv fn hall(relics: [Relic]) -> State {
+  let state = State.new(3)
+  state.rooms[0] = Room { level: plain_level(true) }
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  state.player = Fighter.new(.Knight, shared.Int2 { x: 4, y: 4 }, Stats { health: 100, attack: 30, defense: 6, initiative: 10 })
+  for relic in relics {
+    state.relics[relic.index()] = true
+  }
+  state
+}
+
+priv fn add_foe(mut state: State, x: i32, y: i32, health: i32) {
+  state.rooms[0].enemies.push(Fighter.new(.Bandit, shared.Int2 { x, y }, Stats { health, attack: 16, defense: 10, initiative: 10 }))
+}
+
+priv fn foe(state: State, index: u64) -> Fighter { state.rooms[0].enemies[index] }
+
+test "the fang heals with each kill, and not over the full health" {
+  let state = hall([.Fang])
+  add_foe(mut state, 4, 3, 10)
+  add_foe(mut state, 4, 5, 10)
+  state.player.stats.health = 90 - FANG_HEALTH
+  state.strike_enemy(0, false)
+  assert state.player.stats.health == 90
+  state.strike_enemy(1, false)
+  assert state.player.stats.health == 100
+}
+
+test "the rage raises the attack below half of the health" {
+  let state = hall([.Rage])
+  add_foe(mut state, 4, 3, 100)
+  assert state.player_blow(foe(state, 0)) == 20
+  state.player.stats.health = 50
+  assert !state.is_raging()
+  state.player.stats.health = 49
+  assert state.is_raging() && state.player_blow(foe(state, 0)) == 35
+}
+
+test "the thorns wound who hurts the knight, and can kill" {
+  let state = hall([.Thorns])
+  add_foe(mut state, 4, 3, 13)
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
+  assert state.player.stats.health == 90 && foe(state, 0).stats.health == 1
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
+  assert foe(state, 0).is_dead() && state.counts.kills == 1
+}
+
+test "the ward stops one blow in each hall" {
+  let state = hall([.Ward])
+  add_foe(mut state, 4, 3, 100)
+  assert state.enemy_blow(foe(state, 0)) == 0
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
+  assert state.player.stats.health == 100 && !state.was_hurt && state.enemy_blow(foe(state, 0)) == 10
+  state.wound_player(0, shared.vec2(4.0, 3.0), 1)
+  assert state.player.stats.health == 90 && state.was_hurt
+}
+
+test "the cleave hits all foes beside the knight and no others" {
+  let state = hall([.Cleave])
+  add_foe(mut state, 4, 3, 100)
+  add_foe(mut state, 3, 4, 100)
+  add_foe(mut state, 3, 3, 100)
+  state.strike_enemy(0, false)
+  assert foe(state, 0).stats.health == 80 && foe(state, 1).stats.health == 80 && foe(state, 2).stats.health == 100
+  state.relics[Relic.Cleave.index()] = false
+  state.strike_enemy(0, false)
+  assert foe(state, 0).stats.health == 60 && foe(state, 1).stats.health == 80
+}
+
+test "the charge doubles the first blow" {
+  let state = hall([.Charge])
+  add_foe(mut state, 4, 3, 60)
+  assert state.hits_needed(foe(state, 0)) == 2
+  state.strike_enemy(0, false)
+  assert foe(state, 0).stats.health == 20 && state.player_blow(foe(state, 0)) == 20
+}
+
+test "an unhurt foe never strikes first against the ambush" {
+  let state = hall([.Ambush])
+  add_foe(mut state, 4, 3, 1000)
+  state.rooms[0].enemies[0].stats.initiative = 100
+  assert state.first_chance(foe(state, 0)) == 100
+  for _ in 0..50 {
+    state.rooms[0].enemies[0].stats.health = 1000
+    state.strike(.Enemy(0), .Player)
+  }
+  assert state.player.stats.health == 100
+}
+
+test "the pride rewards a hall without a wound" {
+  let state = hall([.Pride])
+  state.reward_pride()
+  assert state.player.stats.attack == 30 + PRIDE_ATTACK
+  state.was_hurt = true
+  state.reward_pride()
+  assert state.player.stats.attack == 30 + PRIDE_ATTACK
+}
+
+test "the shown number of hits is the true one for all charms" {
+  for mask in 0..4u64 {
+    for health in [1i32, 19, 20, 21, 40, 41, 70, 99] {
+      let state = hall([])
+      state.relics[Relic.Charge.index()] = mask % 2 == 1
+      state.relics[Relic.Rage.index()] = mask / 2 == 1
+      state.player.stats.health = 40
+      add_foe(mut state, 4, 3, health)
+      let shown = state.hits_needed(foe(state, 0))
+      let hits: i32 = 0
+      while !foe(state, 0).is_dead() {
+        state.strike_enemy(0, false)
+        hits += 1
+      }
+      assert hits == shown
+    }
+  }
+}
+
+test "the skull makes the next hall stronger one time and gives two gifts" {
+  let state = hall([])
+  state.rooms[0].offers.push(Offer { gift: .Skull, cell: state.player.cell })
+  state.take_gift()
+  assert state.is_dared && state.rooms[0].offers.is_empty() && state.picks == 1
+  state.next_room()
+  assert state.is_dared && !state.is_trial
+  let random = state.random
+  state.next_room()
+  assert !state.is_dared && state.is_trial
+  let plain = Room { level: state.rooms[2].level.clone() }
+  plain.reset(2, 1, false, mut random)
+  for index in 0..plain.enemies.len() {
+    let enemy = state.rooms[2].enemies[index]
+    assert enemy.stats.health == plain.enemies[index].stats.health * (100 + TRIAL_PERCENT) / 100
+    assert enemy.stats.attack == plain.enemies[index].stats.attack * (100 + TRIAL_PERCENT) / 100 && enemy.is_unhurt()
+  }
+  state.rooms[2].enemies = [Fighter.new(.Bandit, shared.Int2 { x: 5, y: 5 }, Stats { health: 0 })]
+  state.player.cell = state.rooms[2].entrance()
+  state.player.cell.y -= 1
+  state.step(shared.Input {})
+  assert state.picks == TRIAL_PICKS
+  for left in [1u32, 0] {
+    state.player.cell = state.rooms[2].offers[0].cell
+    state.take_gift()
+    assert state.picks == left
+  }
+  assert state.rooms[2].offers.len() == 1 && state.rooms[2].offers[0].gift == .Skull
+  state.next_room()
+  state.next_room()
+  assert !state.is_trial
+}
+
+test "nobody steps on a skull by accident" {
+  let found: u64 = 0
+  for seed in 1..40u64 {
+    for number in [0u64, 2, 4] {
+      let random = Random { state: seed }
+      let room = Room { level: State.new(seed).rooms[number].level.clone() }
+      let player = add_cells(room.entrance(), shared.Int2 { x: 0, y: -1 })
+      room.offer_gifts(player, .Some(.Fang), .None, mut random)
+      let last = room.offers[room.offers.len() - 1]
+      if last.gift != .Skull { continue }
+      found += 1
+      let stops: Vec<shared.Int2> = [player]
+      for offer in room.offers {
+        if offer.gift != .Skull { stops.push(offer.cell) }
+      }
+      assert room.is_off_all_ways(last.cell, stops)
+    }
+  }
+  assert found > 100
+}
+
+test "kills of all runs open more charms, and a death keeps them" {
+  let state = hall([])
+  state.save.kills = Relic.Cleave.kills_needed() - 1
+  state.start_save = state.save
+  assert next_relic(state.save) == .Some(.Cleave)
+  add_foe(mut state, 4, 3, 1)
+  add_foe(mut state, 4, 5, 100)
+  state.strike_enemy(0, false)
+  assert Relic.Cleave.is_unlocked(state.save) && state.counts.unlocks == 1 && next_relic(state.save) == .Some(.Charge)
+  let revision = state.save_revision
+  state.player.stats.health = 1
+  state.wound_player(1, shared.vec2(4.0, 5.0), 1)
+  assert state.is_over() && state.slayer == .Foe(.Bandit) && state.save_revision > revision
+  state.pause = 0
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert !state.is_over() && state.save.kills == Relic.Cleave.kills_needed() && !state.has(.Fang)
+}
+
+test "the charms open in their order" {
+  for index in 1..RELICS.len() {
+    assert RELICS[index].index() == index && RELICS[index].kills_needed() >= RELICS[index - 1].kills_needed()
+  }
+}
