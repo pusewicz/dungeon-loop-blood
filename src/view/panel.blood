@@ -60,7 +60,7 @@ priv fn draw_route(rules: game.State, place: shared.Vec2, mut frame: shared.Fram
 priv fn worst_blow(rules: game.State) -> i32 {
   let worst: i32 = 0
   for enemy in rules.rooms[rules.room].enemies {
-    if !enemy.is_dead() { worst = shared.max_i32(worst, game.damage_of(enemy.stats, rules.player.stats)) }
+    if !enemy.is_dead() { worst = shared.max_i32(worst, rules.enemy_blow(enemy)) }
   }
   worst
 }
@@ -96,7 +96,7 @@ priv fn draw_stats(rules: game.State, panel: shared.Vec2, mut frame: shared.Fram
   let left = PANEL_TEXT
   for gift in STAT_GIFTS {
     draw_tile(mut frame, gift_tile(gift), panel.add(shared.vec2(left, STATS_TOP + 1.0)), shared.WHITE)
-    draw_small_centered(mut frame, "${stat_of(rules.player.stats, gift)}", panel.add(shared.vec2(left + 8.0, STATS_TOP + 18.0)), LIGHT)
+    draw_small_centered(mut frame, "${stat_of(rules, gift)}", panel.add(shared.vec2(left + 8.0, STATS_TOP + 18.0)), LIGHT)
     left += 18.0
   }
 }
@@ -134,19 +134,18 @@ priv fn draw_hits(hits: i32, place: shared.Vec2, mut frame: shared.Frame) {
 priv fn draw_enemies(rules: game.State, enemies: Vec<game.Fighter>, language: shared.Language, panel: shared.Vec2, mut frame: shared.Frame) {
   draw_small(mut frame, text_with_number(text_get(language, .Foes), enemies.len().to_i64()), panel.add(shared.vec2(PANEL_TEXT, LIST_TOP)), ACCENT)
   draw_small_right(mut frame, text_get(language, .First), panel.add(shared.vec2(PANEL_TEXT + PANEL_WIDTH - 1.0, LIST_TOP)), ACCENT)
-  let player = rules.player.stats
   for index in 0..std.num.min(enemies.len(), MOST_ROWS) {
     let enemy = enemies[index]
     let top = ROWS_TOP + index.to_f32() * ROW_STEP
     draw_region(panel, top, REGION_HEIGHT, mut frame)
     draw_tile(mut frame, kind_tile(enemy.kind), panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
-    draw_hits(game.hits_to_kill(player, enemy.stats), panel.add(shared.vec2(ROW_TEXT, top + 2.0)), mut frame)
+    draw_hits(rules.hits_needed(enemy), panel.add(shared.vec2(ROW_TEXT, top + 2.0)), mut frame)
     if enemy.is_aiming() {
       draw_small(mut frame, text_get(language, .Dodge), panel.add(shared.vec2(ROW_TEXT, top + 10.0)), if rules.tick / 15 % 2 == 0 { LIGHT } else { ACCENT })
       continue
     }
-    draw_small(mut frame, "-${game.damage_of(enemy.stats, player)}", panel.add(shared.vec2(ROW_TEXT, top + 10.0)), LIGHT)
-    draw_small_right(mut frame, "${game.first_percent(player, enemy.stats)}%", panel.add(shared.vec2(ROW_TEXT + ROW_WIDTH - 1.0, top + 10.0)), LIGHT)
+    draw_small(mut frame, "-${rules.enemy_blow(enemy)}", panel.add(shared.vec2(ROW_TEXT, top + 10.0)), LIGHT)
+    draw_small_right(mut frame, "${rules.first_chance(enemy)}%", panel.add(shared.vec2(ROW_TEXT + ROW_WIDTH - 1.0, top + 10.0)), LIGHT)
   }
   if enemies.len() > MOST_ROWS {
     let more = "+${enemies.len() - MOST_ROWS}"
@@ -154,20 +153,39 @@ priv fn draw_enemies(rules: game.State, enemies: Vec<game.Fighter>, language: sh
   }
 }
 
-priv fn stat_of(stats: game.Stats, gift: game.Gift) -> i32 {
+priv fn stat_of(rules: game.State, gift: game.Gift) -> i32 {
+  let stats = rules.player.stats
   match gift {
     .Heart | .Potion => stats.health
-    .Sword => stats.attack
+    .Sword => rules.attack_now()
     .Shield => stats.defense
     .Boots => stats.initiative
+    .Skull | .Chest | .Relic(_) | .Scroll(_) => 0
   }
 }
 
+pub fn gifts_of(room: game.Room) -> Vec<game.Gift> { [offer.gift for offer in room.offers if offer.gift != .Skull && offer.gift != .Chest] }
+
+pub fn gift_title(gift: game.Gift, language: shared.Language) -> Option<str> {
+  match gift {
+    .Relic(relic) => .Some(charm_name(relic, language))
+    .Scroll(spell) => .Some(spell_name(spell, language))
+    .Heart | .Sword | .Shield | .Boots | .Potion | .Skull | .Chest => .None
+  }
+}
+
+pub fn gift_class(gift: game.Gift) -> Text { if gift is .Scroll(_) { .Magic } else { .Charm } }
+
 priv fn draw_gift(rules: game.State, gift: game.Gift, title: str, language: shared.Language, top: f32, panel: shared.Vec2, mut frame: shared.Frame) {
-  let now = stat_of(rules.player.stats, gift)
+  let now = stat_of(rules, gift)
   let gain = rules.gift_gain(gift)
   draw_region(panel, top, REGION_HEIGHT, mut frame)
   draw_tile(mut frame, gift_tile(gift), panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
+  if gift_title(gift, language) is .Some(name) {
+    draw_small(mut frame, name, panel.add(shared.vec2(ROW_TEXT, top + 2.0)), LIGHT)
+    draw_small(mut frame, text_get(language, gift_class(gift)), panel.add(shared.vec2(ROW_TEXT, top + 10.0)), ACCENT)
+    return
+  }
   draw_small(mut frame, title, panel.add(shared.vec2(ROW_TEXT, top + 2.0)), if gain > 0 { LIGHT } else { DIM })
   let change = "$now>${now + gain}"
   let text = if gain == 0 { text_get(language, .Full) } else if small_width(change) <= ROW_WIDTH { change } else { "${now + gain}" }
@@ -183,7 +201,8 @@ priv fn draw_exit(rules: game.State, language: shared.Language, top: f32, panel:
 
 priv fn draw_calm(rules: game.State, language: shared.Language, panel: shared.Vec2, mut frame: shared.Frame) {
   let room = rules.rooms[rules.room]
-  let count = room.offers.len()
+  let gifts = gifts_of(room)
+  let count = gifts.len()
   if count == 0 {
     draw_exit(rules, language, ROWS_TOP + 8.0, panel, mut frame)
     return
@@ -194,10 +213,10 @@ priv fn draw_calm(rules: game.State, language: shared.Language, panel: shared.Ve
     draw_exit(rules, language, ROWS_TOP + ROW_STEP + 8.0, panel, mut frame)
     return
   }
-  draw_small(mut frame, text_get(language, .TakeOne), panel.add(shared.vec2(PANEL_TEXT, LIST_TOP)), ACCENT)
+  draw_small(mut frame, text_with_number(text_get(language, .TakeOne), rules.picks.to_i64()), panel.add(shared.vec2(PANEL_TEXT, LIST_TOP)), ACCENT)
   let top = ROWS_TOP
-  for offer in room.offers {
-    draw_gift(rules, offer.gift, "+${rules.gift_gain(offer.gift)}", language, top, panel, mut frame)
+  for gift in gifts {
+    draw_gift(rules, gift, "+${rules.gift_gain(gift)}", language, top, panel, mut frame)
     top += ROW_STEP
   }
 }

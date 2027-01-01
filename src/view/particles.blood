@@ -1,0 +1,275 @@
+namespace view
+
+const MOTES: u64 = 14
+const MOTE_TICKS: u64 = 240
+const SPARKLES: u64 = 3
+const SPARKLE_TICKS: u64 = 48
+const SOULS: u64 = 5
+const SOUL_TICKS: u64 = 26
+const LIGHTNING_TICKS: u64 = 14
+const RING_SPECKS: u64 = 28
+const STAIN_SPECKS: u64 = 9
+const SPIKES_TILE: u32 = 589
+const DIE_TILE: u32 = 762
+const DIE_TURNS: u64 = 18
+const DIE_LIFT: f32 = 26.0
+const SPIKES_TICKS: u64 = 16
+const GOLD: shared.Color = shared.Color { r: 1.0, g: 0.82, b: 0.36 }
+const ICE: shared.Color = shared.Color { r: 0.56, g: 0.84, b: 1.0 }
+const SLIME: shared.Color = shared.Color { r: 0.45, g: 0.8, b: 0.36 }
+const BLOOD: shared.Color = shared.Color { r: 0.6, g: 0.1, b: 0.16 }
+const LEAF: shared.Color = shared.Color { r: 0.72, g: 0.5, b: 0.24 }
+const DUST: shared.Color = shared.Color { r: 0.5, g: 0.45, b: 0.5 }
+
+@derive(Copy)
+priv struct Burst {
+  count: u64
+  life: u64
+  speed: f32
+  lift: f32 = 0.8
+  fall: f32 = 0.05
+  size: f32 = 2.0
+  first: shared.Color
+  second: shared.Color
+}
+
+pub fn particle_tiles() -> Vec<u32> {
+  let tiles = [SPIKES_TILE]
+  for face in 0..game.DIE_FACES {
+    tiles.push(DIE_TILE + face)
+  }
+  tiles
+}
+
+priv fn flesh(kind: game.Kind) -> shared.Color {
+  match kind {
+    .Knight | .Bandit | .Bat | .Orc | .Spider => BLOOD
+    .Ghost => ICE
+    .Slime | .Slimelet => SLIME
+    .Skeleton => LIGHT
+    .Mage => shared.Color { r: 0.75, g: 0.3, b: 0.62 }
+  }
+}
+
+priv fn burst_of(mark: game.Mark) -> Option<Burst> {
+  let flesh_color = flesh(mark.who)
+  match mark.kind {
+    .Blow => if mark.is_critical {
+      .Some(Burst { count: 20, life: 30, speed: 2.1, first: GOLD, second: flesh_color })
+    } else {
+      .Some(Burst { count: 9, life: 22, speed: 1.3, first: LIGHT, second: flesh_color })
+    }
+    .Kill => .Some(Burst { count: if mark.is_critical { 32 } else { 20 }, life: 34, speed: 2.0, lift: 1.2, first: if mark.is_critical { GOLD } else { LIGHT }, second: flesh_color })
+    .Hurt => .Some(Burst { count: 12, life: 26, speed: 1.5, first: RED, second: BLOOD })
+    .Gift => .Some(Burst { count: 14, life: 32, speed: 0.9, lift: 1.5, fall: 0.03, size: 1.0, first: LIGHT, second: GOLD })
+    .Charm | .Unlock => .Some(Burst { count: 26, life: 35, speed: 1.6, lift: 1.8, fall: 0.05, first: GOLD, second: ACCENT })
+    .Dare => .Some(Burst { count: 24, life: 35, speed: 1.1, lift: 1.6, fall: 0.0, first: ICE, second: DIM })
+    .Ward => .Some(Burst { count: 12, life: 20, speed: 1.8, lift: 0.2, fall: 0.0, size: 1.0, first: LIGHT, second: ICE })
+    .Rise => .Some(Burst { count: 14, life: 34, speed: 0.8, lift: 1.5, fall: 0.0, size: 1.0, first: ICE, second: LIGHT })
+    .Locked => .Some(Burst { count: 6, life: 16, speed: 0.9, size: 1.0, first: GOLD, second: DUST })
+    .Lightning => .Some(Burst { count: 10, life: 20, speed: 1.9, size: 1.0, first: LIGHT, second: ICE })
+    .Spikes => .Some(Burst { count: 4, life: 16, speed: 0.8, lift: 0.9, size: 1.0, first: LIGHT, second: DUST })
+    .Boom => .Some(Burst { count: 36, life: 35, speed: 2.8, lift: 1.4, first: GOLD, second: RED })
+    .Clear => .Some(Burst { count: 34, life: 35, speed: 2.2, lift: 2.4, fall: 0.07, size: 1.0, first: GOLD, second: LIGHT })
+    .Death => .Some(Burst { count: 36, life: 35, speed: 1.9, lift: 1.7, fall: 0.06, first: RED, second: BLOOD })
+    .Step => .Some(Burst { count: 4, life: 18, speed: 0.5, lift: 0.4, fall: 0.0, size: 1.0, first: DUST, second: DUST })
+    .Jackpot => .Some(Burst { count: 44, life: 35, speed: 2.6, lift: 2.8, fall: 0.08, first: GOLD, second: LIGHT })
+    .Magic(_) | .Bolt | .Roll => .None
+  }
+}
+
+priv fn signed(number: u64) -> f32 { part_of(number) * 2.0 - 1.0 }
+
+priv fn draw_burst(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  let .Some(burst) = burst_of(mark) else { return }
+  if age >= burst.life { return }
+  let middle = cell_middle(corner, mark.position).add(shared.vec2(0.0, if mark.kind == .Step || mark.kind == .Spikes { 6.0 } else { 0.0 }))
+  let blow = mark.position.subtract(mark.from).scale(burst.speed * 0.35)
+  let time = age.to_f32()
+  let glide = time * (1.0 - time / (burst.life.to_f32() * 2.0))
+  let drop = burst.fall * time * time
+  let part = time / burst.life.to_f32()
+  let size = if part > 0.55 { 1.0f32 } else { burst.size }
+  let alpha = shared.clamp_f32((1.0 - part) * 2.5, 0.0, 1.0)
+  let salt = mark.kind.salt()
+  for index in 0..burst.count {
+    let number = mix_number(mark.tick + salt, index, 91)
+    let speed = shared.vec2(signed(number), signed(number >> 12) * 0.7).scale(burst.speed * (0.4 + 0.6 * part_of(number >> 24))).add(blow)
+    let place = middle.add(shared.vec2(speed.x * glide, (speed.y - burst.lift * part_of(number >> 34)) * glide + drop))
+    let color = if part_of(number >> 7) > part + 0.25 { burst.first } else { burst.second }
+    draw_speck(place, size, corner, shared.Color { a: alpha, ..color }, mut frame)
+  }
+}
+
+priv fn draw_ring(mark: game.Mark, age: u64, color: shared.Color, second: shared.Color, reach: f32, corner: shared.Vec2, mut frame: shared.Frame) {
+  let part = age.to_f32() / game.MARK_TICKS.to_f32()
+  let wide = part * (2.0 - part)
+  let middle = cell_middle(corner, mark.position)
+  for index in 0..RING_SPECKS {
+    let number = mix_number(mark.tick, index, 53)
+    let angle = index.to_f32() / RING_SPECKS.to_f32() * FULL_TURN + part
+    let way = shared.vec2(shared.real_cos(angle), shared.real_sin(angle))
+    let far = reach * wide * (0.75 + 0.25 * part_of(number))
+    let rise = 9.0 * part * part_of(number >> 12)
+    let tint = if part_of(number >> 22) > part { color } else { second }
+    draw_speck(middle.add(way.scale(far)).subtract(shared.vec2(0.0, rise)), if part < 0.5 { 3.0 } else { 2.0 }, corner, shared.Color { a: shared.clamp_f32((1.0 - part) * 2.0, 0.0, 1.0), ..tint }, mut frame)
+  }
+}
+
+priv fn draw_lightning(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  if age >= LIGHTNING_TICKS { return }
+  let foot = cell_middle(corner, mark.position).add(shared.vec2(0.0, 6.0))
+  let alpha = 1.0 - age.to_f32() / LIGHTNING_TICKS.to_f32()
+  let shift: f32 = 0.0
+  for step in 0..24u64 {
+    let number = mix_number(mark.tick + age / 4, step, 29)
+    if step > 0 { shift += signed(number) * 3.0 }
+    draw_speck(foot.add(shared.vec2(shift, 0.0 - step.to_f32() * 3.0)), 3.0, corner, shared.Color { a: alpha, ..(if step % 3 == 0 { ICE } else { LIGHT }) }, mut frame)
+  }
+}
+
+priv fn draw_souls(rules: game.State, mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  if mark.kind != .Kill || age >= SOUL_TICKS { return }
+  let from = cell_middle(corner, mark.position)
+  let to = cell_middle(corner, rules.player.position)
+  for index in 0..SOULS {
+    let number = mix_number(mark.tick, index, 71)
+    let part = shared.clamp_f32((age.to_f32() - index.to_f32() * 2.0) / 16.0, 0.0, 1.0)
+    if part <= 0.0 || part >= 1.0 { continue }
+    let bow = shared.vec2(signed(number), signed(number >> 12)).scale(22.0 * part * (1.0 - part) * 2.0)
+    draw_speck(from.mix(to, part * part).add(bow), 2.0, corner, ICE, mut frame)
+  }
+}
+
+priv fn draw_die(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  let is_rolling = age < DIE_TURNS
+  let part = shared.clamp_f32(age.to_f32() / DIE_TURNS.to_f32(), 0.0, 1.0)
+  let bounce = 4.0 * part * (1.0 - part)
+  let face = if is_rolling { (mix_number(mark.tick, age / 3, 83) % game.DIE_FACES.to_u64()).to_u32() } else { (mark.amount - 1).to_u32() }
+  let place = corner.add(mark.position.multiply(TILE_EXTENT)).subtract(shared.vec2(0.0, 10.0 + bounce * DIE_LIFT * 0.5)).round()
+  let inside = shared.vec2(place.x, std.f32.max(place.y, corner.y))
+  let color = if is_rolling { shared.WHITE } else if mark.amount == 1 { FLASH } else if mark.amount == 6 { GOLD } else { shared.WHITE }
+  draw_tile(mut frame, DIE_TILE + face, inside, color)
+}
+
+pub fn draw_particles(rules: game.State, mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
+  draw_burst(mark, age, corner, mut frame)
+  draw_souls(rules, mark, age, corner, mut frame)
+  match mark.kind {
+    .Magic(.Fire) => draw_ring(mark, age, GOLD, RED, 44.0, corner, mut frame)
+    .Magic(.Frost) => draw_ring(mark, age, LIGHT, ICE, 90.0, corner, mut frame)
+    .Magic(.Storm) => draw_ring(mark, age, LIGHT, ICE, 24.0, corner, mut frame)
+    .Lightning => draw_lightning(mark, age, corner, mut frame)
+    .Blow | .Kill | .Hurt | .Gift | .Locked | .Bolt | .Rise | .Charm | .Dare | .Ward | .Unlock | .Spikes | .Boom | .Clear | .Death | .Step | .Jackpot => {}
+    .Roll => draw_die(mark, age, corner, mut frame)
+  }
+}
+
+priv fn draw_sparkles(rules: game.State, cell: shared.Vec2, salt: u64, color: shared.Color, corner: shared.Vec2, mut frame: shared.Frame) {
+  let base = cell_middle(corner, cell).add(shared.vec2(0.0, 5.0))
+  for index in 0..SPARKLES {
+    let moment = rules.tick + index * SPARKLE_TICKS / SPARKLES + salt * 7
+    let number = mix_number(moment / SPARKLE_TICKS, index, salt)
+    let part = (moment % SPARKLE_TICKS).to_f32() / SPARKLE_TICKS.to_f32()
+    draw_speck(base.add(shared.vec2(signed(number) * 7.0, -18.0 * part)), 1.0, corner, shared.Color { a: 1.0 - part, ..color }, mut frame)
+  }
+  frame.picture.stand(base.y + 5.0)
+}
+
+priv fn draw_motes(rules: game.State, corner: shared.Vec2, mut frame: shared.Frame) {
+  let level = rules.rooms[rules.room].level
+  for index in 0..MOTES {
+    let moment = rules.tick + index * MOTE_TICKS / MOTES
+    let number = mix_number(rules.seed + moment / MOTE_TICKS, index, 37)
+    let part = (moment % MOTE_TICKS).to_f32() / MOTE_TICKS.to_f32()
+    let start = shared.vec2(part_of(number), part_of(number >> 12)).scale(ROOM_EXTENT - 30.0).add(shared.vec2(15.0, 15.0))
+    let sway = shared.real_sin((part * 2.0 + part_of(number >> 24)) * FULL_TURN)
+    let fade = shared.clamp_f32(part * (1.0 - part) * 5.0, 0.0, 1.0)
+    let drift = if level.is_hall {
+      shared.vec2(sway * 4.0, -14.0 * part)
+    } else {
+      match level.biome {
+        .Forest => shared.vec2(sway * 9.0 + 16.0 * part, 34.0 * part)
+        .Marsh => shared.vec2(sway * 3.0, -20.0 * part)
+        .Graveyard => shared.vec2(sway * 6.0 - 20.0 * part, 18.0 * part)
+      }
+    }
+    let color = if level.is_hall {
+      DUST
+    } else {
+      match level.biome {
+        .Forest => LEAF
+        .Marsh => SLIME
+        .Graveyard => LIGHT
+      }
+    }
+    let place = corner.add(start).add(drift)
+    draw_speck(place, if level.is_hall || level.biome != .Forest { 1.0 } else { 2.0 }, corner, shared.Color { a: fade * 0.7, ..color }, mut frame)
+    frame.picture.stand(place.y + 8.0)
+  }
+}
+
+pub fn draw_air(rules: game.State, corner: shared.Vec2, mut frame: shared.Frame) {
+  let room = rules.rooms[rules.room]
+  draw_motes(rules, corner, mut frame)
+  for index in 0..room.offers.len() {
+    let gift = room.offers[index].gift
+    let color = if gift == .Skull { ICE } else { GOLD }
+    draw_sparkles(rules, room.offers[index].cell.to_vec2(), index, color, corner, mut frame)
+  }
+  for index in 0..room.enemies.len() {
+    let enemy = room.enemies[index]
+    if enemy.is_dead() { continue }
+    if enemy.frozen > 0 { draw_sparkles(rules, enemy.position, index + 11, ICE, corner, mut frame) }
+    if enemy.kind == .Ghost || enemy.is_aiming() { draw_sparkles(rules, enemy.position, index + 23, flesh(enemy.kind), corner, mut frame) }
+  }
+  if rules.is_over() { return }
+  if rules.can_cast() { draw_sparkles(rules, rules.player.position, 41, spell_color(rules.spell), corner, mut frame) }
+  if rules.is_raging() { draw_sparkles(rules, rules.player.position, 43, RED, corner, mut frame) }
+}
+
+pub fn draw_remains(room: game.Room, corner: shared.Vec2, mut frame: shared.Frame) {
+  for index in 0..room.remains.len() {
+    let remain = room.remains[index]
+    let middle = cell_middle(corner, remain.cell.to_vec2()).add(shared.vec2(0.0, 3.0))
+    for speck in 0..STAIN_SPECKS {
+      let number = mix_number(index, speck, 67)
+      let place = middle.add(shared.vec2(signed(number) * 7.0, signed(number >> 12) * 5.0))
+      draw_speck(place, if speck < 4 { 3.0 } else { 1.0 }, corner, shared.Color { a: 0.8, ..flesh(remain.who) }, mut frame)
+    }
+  }
+}
+
+pub fn draw_spike_holes(rules: game.State, corner: shared.Vec2, mut frame: shared.Frame) {
+  let phase = rules.spike_phase()
+  let color = match phase {
+    .Down => DARK
+    .Warning => if rules.tick / 8 % 2 == 0 { RED } else { ACCENT }
+    .Up => LIGHT
+  }
+  for cell in rules.rooms[rules.room].spikes {
+    let place = corner.add(cell.to_vec2().multiply(TILE_EXTENT))
+    for y in 0..3i32 {
+      for x in 0..3i32 {
+        draw_box(mut frame, place.add(shared.vec2(2.0 + x.to_f32() * 5.0, 2.0 + y.to_f32() * 5.0)), shared.vec2(2.0, 2.0), color)
+      }
+    }
+  }
+}
+
+pub fn draw_spikes(rules: game.State, corner: shared.Vec2, mut frame: shared.Frame) {
+  for mark in rules.marks {
+    if mark.kind != .Spikes || rules.tick - mark.tick >= SPIKES_TICKS { continue }
+    let place = corner.add(mark.position.multiply(TILE_EXTENT))
+    draw_tile(mut frame, SPIKES_TILE, place, shared.WHITE)
+    frame.picture.stand(place.y + TILE_EXTENT.y - 1.0)
+  }
+}
+
+pub fn spell_color(spell: game.Spell) -> shared.Color {
+  match spell {
+    .Fire => GOLD
+    .Frost => ICE
+    .Storm => LIGHT
+  }
+}

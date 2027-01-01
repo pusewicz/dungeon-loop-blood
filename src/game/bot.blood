@@ -4,6 +4,31 @@ const LOOPS_TO_FINISH: u32 = 1
 
 pub fn bot_finished(state: State) -> bool { state.is_over() || state.swaps >= LOOPS_TO_FINISH * state.rooms.len().to_u32() }
 
+@derive(Copy, Eq)
+pub enum Taste {
+  Mixed
+  Sword
+  Shield
+  Boots
+  Heart
+  Charms
+  Daring
+}
+
+pub const TASTES: [Taste; 7] = [.Mixed, .Sword, .Shield, .Boots, .Heart, .Charms, .Daring]
+
+pub fn Taste.name(taste: Taste) -> str {
+  match taste {
+    .Mixed => "mixed"
+    .Sword => "sword"
+    .Shield => "shield"
+    .Boots => "boots"
+    .Heart => "heart"
+    .Charms => "charms"
+    .Daring => "daring"
+  }
+}
+
 priv fn direction_to(from: shared.Int2, to: shared.Int2) -> shared.Action {
   if to.y < from.y { return .Up }
   if to.y > from.y { return .Down }
@@ -21,20 +46,38 @@ priv fn nearest_enemy(state: State) -> Option<Path> {
   best
 }
 
-priv fn wanted_gift(state: State) -> Gift {
+priv fn wanted_gift(state: State, taste: Taste) -> Gift {
   if state.player.stats.health * 2 < state.player.full_health { return .Heart }
-  match state.counts.gifts % 3 {
-    0 => .Shield
-    1 => .Sword
-    _ => .Boots
+  match taste {
+    .Sword => .Sword
+    .Shield => .Shield
+    .Boots => .Boots
+    .Heart => .Heart
+    .Mixed | .Charms | .Daring => match state.counts.gifts % 3 {
+      0 => .Shield
+      1 => .Sword
+      _ => .Boots
+    }
   }
 }
 
-priv fn chosen_offer(state: State) -> Option<shared.Int2> {
+priv fn chosen_offer(state: State, taste: Taste) -> Option<shared.Int2> {
   let is_full = state.player.stats.health == state.player.full_health
-  let offers = [offer for offer in state.rooms[state.room].offers if offer.gift != .Potion || !is_full]
-  if offers.is_empty() { return .None }
-  let wanted = wanted_gift(state)
+  let takes_charms = taste == .Charms || taste == .Daring
+  let is_weak = state.player.stats.health * 2 < state.player.full_health
+  let offers = [offer for offer in state.rooms[state.room].offers if offer.gift != .Skull && (offer.gift != .Potion || !is_full)]
+  if offers.is_empty() {
+    let is_strong = state.player.stats.health * 4 >= state.player.full_health * 3
+    if taste != .Daring || !is_strong { return .None }
+    for offer in state.rooms[state.room].offers {
+      if offer.gift == .Skull { return .Some(offer.cell) }
+    }
+    return .None
+  }
+  let wanted = wanted_gift(state, taste)
+  for offer in offers {
+    if takes_charms && !is_weak && offer.gift is .Relic(_) { return .Some(offer.cell) }
+  }
   for offer in offers {
     if offer.gift == wanted { return .Some(offer.cell) }
   }
@@ -52,10 +95,16 @@ priv fn way_out(state: State) -> shared.Action {
   .Up
 }
 
-pub fn bot_direction(state: State) -> shared.Action {
+pub fn bot_direction(state: State) -> shared.Action { tasted_direction(state, .Daring) }
+
+priv fn tasted_direction(state: State, taste: Taste) -> shared.Action {
   let cell = state.player.cell
-  if nearest_enemy(state) is .Some(path) { return direction_to(cell, path.first) }
-  if chosen_offer(state) is .Some(gift) {
+  if nearest_enemy(state) is .Some(path) {
+    let is_near = path.length <= FIRE_CELLS || state.spell != .Fire
+    if state.can_cast() && is_near { return .Primary }
+    return direction_to(cell, path.first)
+  }
+  if chosen_offer(state, taste) is .Some(gift) {
     if find_path(state.rooms[state.room], cell, gift) is .Some(path) { return direction_to(cell, path.first) }
   }
   way_out(state)
@@ -65,4 +114,26 @@ pub fn bot_input(state: State) -> shared.Input {
   if state.scene == .Intro { return shared.Input { pressed: shared.Action.Primary.bit() } }
   if bot_finished(state) || !state.motions.is_empty() || state.pause > 0 { return shared.Input {} }
   shared.Input { pressed: bot_direction(state).bit() }
+}
+
+const LONGEST_RUN: u32 = 40
+
+@derive(Copy, Eq)
+pub struct Run {
+  pub loops: u32
+  pub rooms: u32
+  pub ticks: u64
+  pub kills: u32
+  pub gifts: u32
+}
+
+pub fn run_to_death(seed: u64, taste: Taste, kills: u32) -> Run {
+  let state = State.new(seed)
+  state.save.kills = kills
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  while !state.is_over() && state.loop_number() < LONGEST_RUN {
+    let is_waiting = !state.motions.is_empty() || state.pause > 0
+    state.step(if is_waiting { shared.Input {} } else { shared.Input { pressed: tasted_direction(state, taste).bit() } })
+  }
+  Run { loops: state.loop_number(), rooms: state.swaps, ticks: state.tick, kills: state.counts.kills, gifts: state.counts.gifts }
 }

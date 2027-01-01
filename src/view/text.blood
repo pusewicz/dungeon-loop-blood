@@ -11,6 +11,16 @@ pub enum Text {
   Potions
   ExitOpen
   Full
+  Charm
+  NewCharm
+  KillsLeft
+  SlainBy
+  NewBest
+  Blocked
+  Dared
+  Cleared
+  Magic
+  Jackpot
   TakeOne
   Locked
   Seed
@@ -42,8 +52,8 @@ pub enum Text {
   ResetControls
 }
 
-pub const TEXTS: [Text; 38] = [
-  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .TakeOne, .Locked, .Seed, .Start, .TryAgain,
+pub const TEXTS: [Text; 48] = [
+  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .TakeOne, .Locked, .Seed, .Start, .TryAgain,
   .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
   .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
@@ -60,7 +70,17 @@ priv fn english(text: Text) -> str {
     .Potions => "Potions"
     .ExitOpen => "Exit open"
     .Full => "Full"
-    .TakeOne => "Take one"
+    .Charm => "Charm"
+    .NewCharm => "New charm"
+    .KillsLeft => "%d kills to a new charm"
+    .SlainBy => "Slain by"
+    .NewBest => "New best"
+    .Blocked => "Blocked"
+    .Dared => "Dared!"
+    .Cleared => "Cleared!"
+    .Magic => "Magic"
+    .Jackpot => "JACKPOT!"
+    .TakeOne => "Take %d"
     .Locked => "Locked"
     .Seed => "Seed"
     .Start => "Press @ to start"
@@ -103,7 +123,17 @@ priv fn german(text: Text) -> str {
     .Potions => "Heilung"
     .ExitOpen => "Weg frei"
     .Full => "Voll"
-    .TakeOne => "Nimm eins"
+    .Charm => "Talisman"
+    .NewCharm => "Neuer Talisman"
+    .KillsLeft => "%d Siege bis zum Talisman"
+    .SlainBy => "Besiegt von"
+    .NewBest => "Neuer Rekord"
+    .Blocked => "Geblockt"
+    .Dared => "Gewagt!"
+    .Cleared => "Geschafft!"
+    .Magic => "Magie"
+    .Jackpot => "JACKPOT!"
+    .TakeOne => "Nimm %d"
     .Locked => "Zu"
     .Seed => "Code"
     .Start => "Start mit @"

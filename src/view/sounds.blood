@@ -13,9 +13,13 @@ pub enum Sound {
   Door
   Locked
   Cast
+  Crit
+  Spell
+  Spikes
+  Boom
 }
 
-pub const SOUNDS: [Sound; 11] = [.Beep, .Hit, .GameOver, .Ruins, .Step, .Hurt, .Kill, .Gift, .Door, .Locked, .Cast]
+pub const SOUNDS: [Sound; 15] = [.Beep, .Hit, .GameOver, .Ruins, .Step, .Hurt, .Kill, .Gift, .Door, .Locked, .Cast, .Crit, .Spell, .Spikes, .Boom]
 
 pub fn Sound.index(sound: Sound) -> u64 {
   match sound {
@@ -30,6 +34,10 @@ pub fn Sound.index(sound: Sound) -> u64 {
     .Door => 8
     .Locked => 9
     .Cast => 10
+    .Crit => 11
+    .Spell => 12
+    .Spikes => 13
+    .Boom => 14
   }
 }
 
@@ -46,6 +54,10 @@ pub fn Sound.file(sound: Sound) -> str {
     .Door => "sounds/door.wav"
     .Locked => "sounds/locked.wav"
     .Cast => "sounds/cast.wav"
+    .Crit => "sounds/crit.wav"
+    .Spell => "sounds/spell.wav"
+    .Spikes => "sounds/spikes.wav"
+    .Boom => "sounds/boom.wav"
   }
 }
 

@@ -5,24 +5,27 @@ pub const SAVE_VERSION: u32 = 1
 @derive(Copy, Eq)
 pub struct Save {
   pub best_loop: u32 = 0
+  pub kills: u32 = 0
 }
 
 // GAME: after a release, keep the old layout as a step here: its size, and a procedure that
 // changes its bytes to the next version. The last step is the newest `Save`.
 pub fn save_steps() -> Vec<shared.SaveStep> {
-  [shared.SaveStep { size: 4, upgrade: shared.save_newest }]
+  [shared.SaveStep { size: 8, upgrade: shared.save_newest }]
 }
 
 pub fn Save.write(save: Save) -> Vec<u8> {
   let data: Vec<u8> = []
   data.push_u32_le(save.best_loop)
+  data.push_u32_le(save.kills)
   data
 }
 
 priv fn read_newest(data: [u8]) -> Option<Save> {
   let reader = std.bytes.Reader.new(data)
   let best_loop = reader.u32_le()?
-  .Some(Save { best_loop })
+  let kills = reader.u32_le()?
+  .Some(Save { best_loop, kills })
 }
 
 pub fn save_read(version: u32, data: [u8]) -> Option<Save> {

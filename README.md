@@ -16,14 +16,34 @@ It is a new version of the [DragonRuby game](https://pusewicz.itch.io/dungeon-lo
 | | Keyboard | Gamepad |
 |---|---|---|
 | Walk, attack, open a door | WASD or arrow keys | left stick or D-pad |
-| Start, try again, select in the menu | Space or Enter | bottom button |
+| Cast the spell, start, try again, select in the menu | Space or Enter | bottom button |
 | Menu | Escape | Start |
 
 Walk into an enemy to attack it. The faster fighter strikes first, and only that strike counts. The exit opens when no enemy is left.
 
 Hold a direction to walk on. A held key never attacks and does not walk while enemies are in the room: each step of a fight is one press.
-When a room is clear, take one of three gifts: health, attack, defense or initiative. Each loop makes the enemies stronger.
-Between the halls, a road winds through forests, marshes and graveyards. Its dead ends have potions, which fill again in each loop.
+When a hall is clear, take one of three gifts: a heart, a stat or a spell, and a charm. Each loop makes the enemies stronger.
+Between the halls, a road winds through forests, marshes and graveyards. Its dead ends have potions, which fill again in each loop, and sometimes a chest.
+
+- **Critical hits:** your blow does double damage with a chance of your initiative in percent, from 5 to 50. Enemies have no critical hits.
+- **Magic:** you start with one of three spells. It needs four mana, one for each kill, and does not take a turn.
+  Fire burns what is within two cells, frost stops all enemies for three turns, and the storm hits all at half power.
+- **Spikes** come out at every third turn of a fight, and blink one turn before. They hurt everyone who stands there, also the enemies. Bats and ghosts fly over them.
+- **The skull** is a dare: the enemies of the next hall are 50 % stronger, and it gives two gifts. It never lies on a shortest way.
+- **A chest** rolls a die: 1 is a bomb, which never kills, 2 to 4 are a sword, a shield or boots, 5 is a charm, and 6 is the jackpot.
+
+| Charm | What it does | Kills needed |
+|---|---|---|
+| Fang | each kill heals 12 | 0 |
+| Rage | attack +50 % below half of the health | 0 |
+| Thorns | who hits you loses two times your shield | 0 |
+| Ward | the first hit in each hall does nothing | 0 |
+| Cleave | your blow hits all enemies beside you | 25 |
+| Charge | double damage to an unhurt enemy | 75 |
+| Ambush | an unhurt enemy never strikes first | 150 |
+| Pride | a hall without a wound gives attack +5 | 250 |
+
+The kills of all runs count, so each run brings the next charm closer. Charms, spells and stats are lost with a death.
 
 | Enemy | What it does |
 |---|---|
@@ -38,7 +58,7 @@ Between the halls, a road winds through forests, marshes and graveyards. Its dea
 - The line of rooms shows the way through this loop: boxes are halls with fights, lines are roads.
 - The orange end of the health bar is what the strongest blow in the room would take.
 - Sword, shield and boots are attack, defense and initiative.
-- The nearest enemies, three beside the room and more below it: the orange marks count the hits that you need, `-7` is what its hit takes, and the percent under `1st` is your chance to strike first.
+- The nearest enemies, three beside the room and more below it: the orange marks count the hits that you need without a critical one, `-7` is what its hit takes, and the percent under `1st` is your chance to strike first.
   `Dodge!` is a mage that aims.
 - After the fight, each gift shows its value now and after you take it.
 
@@ -69,10 +89,11 @@ All rooms are ready before the first one is shown.
 - Damage falls when the attacker arrives, and the movement stops for a moment.
 - The rooms are generated, not drawn by hand, and the world has three halls with fights and three roads.
 - There are eight kinds of enemies, mixed in each hall. A hall has a budget that grows with the loop, and `Kind.cost` is the price of each kind.
-- Enemies grow by `GROWTH_PERCENT` in each loop.
+- Enemies grow by `GROWTH_PERCENT` in each loop, and by `LATE_GROWTH_PERCENT` with the square of the loops, so each run ends.
+- Charms, spells, critical hits, spikes, the skull and chests are new.
 - A tilted 2.5D camera shows walls, standing figures, a focus on the knight, and castles behind each room that come from the seed. The menu item "Light and glow" turns off all shader effects, and then the picture is flat.
-- A run starts with at least 80 health. A test lets the bot play 200 runs: the middle one must end in loop 4 to 8.
-- After a death, a new run can start. The best loop is saved.
+- A run starts with at least 80 health. A test lets the bot play 100 runs: the middle one must end in loop 4 to 8. `rake balance` compares seven ways to choose gifts, and `KILLS=1000 rake balance` does it with all charms open.
+- After a death, a new run can start. The best loop and the number of kills are saved.
 - It has the menu, settings, German, replays and the bot of the template.
 - The debug drawings (paths, mouse cell) are not here.
 

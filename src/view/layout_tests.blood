@@ -25,9 +25,12 @@ enum Scene {
   Play
   LargeNumbers
   Death
+  Gifts
+  Trial
+  Record
 }
 
-const SCENES: [Scene; 5] = [.Intro, .Hint, .Play, .LargeNumbers, .Death]
+const SCENES: [Scene; 8] = [.Intro, .Hint, .Play, .LargeNumbers, .Death, .Gifts, .Trial, .Record]
 
 priv fn scene_rules(scene: Scene) -> game.State {
   let rules = game.State.new(7)
@@ -44,6 +47,25 @@ priv fn scene_rules(scene: Scene) -> game.State {
     .Death => {
       rules.scene = .Play
       rules.player.stats.health = 0
+    }
+    .Gifts => {
+      rules.scene = .Play
+      rules.relics = [true; 8]
+      rules.rooms[0].enemies.clear()
+      let gifts: [game.Gift; 4] = [.Heart, .Scroll(.Storm), .Relic(.Thorns), .Skull]
+      for index in 0..gifts.len() {
+        rules.rooms[0].offers.push(game.Offer { gift: gifts[index], cell: shared.Int2 { x: 3 + index.to_i32(), y: 4 } })
+      }
+    }
+    .Trial => {
+      rules.scene = .Play
+      rules.is_trial = true
+    }
+    .Record => {
+      rules.scene = .Play
+      rules.player.stats.health = 0
+      rules.start_save.best_loop = 1
+      rules.save = game.Save { best_loop: 99999, kills: 200 }
     }
   }
   rules

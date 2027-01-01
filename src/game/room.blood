@@ -9,8 +9,13 @@ const SAFE_STEPS: i32 = 2
 const SLIME_PIECES: u64 = 2
 const GIFT_COLUMNS: [i32; 9] = [4, 6, 3, 7, 5, 2, 8, 1, 9]
 const GROWTH_PERCENT: i32 = 30
+const LATE_GROWTH_PERCENT: i32 = 4
+pub const TRIAL_PERCENT: i32 = 50
+pub const TRIAL_PICKS: u32 = 2
+const SCROLL_ODDS: u64 = 4
+const CHEST_ODDS: u64 = 3
+const HEART_GROWTH: i32 = 25
 pub const NO_DIRECTION: shared.Int2 = shared.Int2 { x: 0, y: 0 }
-pub const GIFTS_OFFERED: u64 = 3
 
 @derive(Copy, Eq)
 pub enum Kind {
@@ -66,18 +71,23 @@ pub enum Gift {
   Shield
   Boots
   Potion
+  Skull
+  Chest
+  Relic(Relic)
+  Scroll(Spell)
 }
 
-pub const GIFTS: [Gift; 5] = [.Heart, .Sword, .Shield, .Boots, .Potion]
-pub const HALL_GIFTS: [Gift; 4] = [.Heart, .Sword, .Shield, .Boots]
+pub const PLAIN_GIFTS: [Gift; 7] = [.Heart, .Sword, .Shield, .Boots, .Potion, .Skull, .Chest]
+const STAT_GIFTS: [Gift; 3] = [.Sword, .Shield, .Boots]
 
 pub fn Gift.amount(gift: Gift) -> i32 {
   match gift {
     .Heart => 50
-    .Sword => 10
-    .Shield => 4
+    .Sword => 12
+    .Shield => 3
     .Boots => 3
     .Potion => 25
+    .Skull | .Chest | .Relic(_) | .Scroll(_) => 0
   }
 }
 
@@ -105,6 +115,7 @@ pub struct Fighter {
   pub full_health: i32 = 0
   pub has_risen: bool = false
   pub aim: shared.Int2 = NO_DIRECTION
+  pub frozen: u32 = 0
 }
 
 pub struct Room {
@@ -113,6 +124,8 @@ pub struct Room {
   pub exit_open: bool = false
   pub enemies: Vec<Fighter> = []
   pub offers: Vec<Offer> = []
+  pub spikes: Vec<shared.Int2> = []
+  pub remains: Vec<Remain> = []
 }
 
 @derive(Copy, Eq)
@@ -129,6 +142,8 @@ pub fn Fighter.new(kind: Kind, cell: shared.Int2, stats: Stats) -> Fighter {
 
 pub fn Fighter.is_dead(fighter: Fighter) -> bool { fighter.stats.health <= 0 }
 
+pub fn Fighter.is_unhurt(fighter: Fighter) -> bool { fighter.stats.health == fighter.full_health }
+
 pub fn Fighter.will_rise(fighter: Fighter) -> bool { fighter.kind == .Skeleton && !fighter.has_risen }
 
 pub fn Fighter.is_aiming(fighter: Fighter) -> bool { fighter.aim != NO_DIRECTION }
@@ -136,7 +151,8 @@ pub fn Fighter.is_aiming(fighter: Fighter) -> bool { fighter.aim != NO_DIRECTION
 pub fn roll(mut random: Random, smallest: i32, count: u64) -> i32 { smallest + random.index(count).to_i32() }
 
 priv fn grown(value: i32, loop_number: u32) -> i32 {
-  value * (100 + GROWTH_PERCENT * (loop_number.to_i32() - 1)) / 100
+  let past = loop_number.to_i32() - 1
+  value * (100 + GROWTH_PERCENT * past + LATE_GROWTH_PERCENT * past * past) / 100
 }
 
 priv fn first_stats(kind: Kind, mut random: Random) -> Stats {
@@ -166,12 +182,31 @@ pub fn stats_of(kind: Kind, loop_number: u32, mut random: Random) -> Stats {
 
 pub fn is_entrance(cell: shared.Int2) -> bool { cell.y >= FIRST_ENTRANCE_ROW }
 
-pub fn Room.reset(mut room: Room, loop_number: u32, mut random: Random) {
+pub fn Room.reset(mut room: Room, loop_number: u32, is_trial: bool, mut random: Random) {
   room.entrance_open = false
   room.exit_open = false
   room.offers.clear()
   room.enemies.clear()
-  if room.level.is_hall { room.add_enemies(loop_number, mut random) } else { room.fill_shrines() }
+  room.spikes.clear()
+  room.remains.clear()
+  if room.level.is_hall {
+    room.add_enemies(loop_number, mut random)
+    room.add_spikes(loop_number, mut random)
+  } else {
+    room.fill_shrines()
+    if !room.offers.is_empty() && random.index(CHEST_ODDS) == 0 {
+      let place = random.index(room.offers.len())
+      room.offers[place].gift = .Chest
+    }
+  }
+  if !is_trial { return }
+  for index in 0..room.enemies.len() {
+    let enemy = room.enemies[index]
+    enemy.stats.health = enemy.stats.health * (100 + TRIAL_PERCENT) / 100
+    enemy.stats.attack = enemy.stats.attack * (100 + TRIAL_PERCENT) / 100
+    enemy.full_health = enemy.stats.health
+    room.enemies[index] = enemy
+  }
 }
 
 priv fn Room.fill_shrines(mut room: Room) {
@@ -191,7 +226,7 @@ pub fn Room.entrance(room: Room) -> shared.Int2 {
   cell
 }
 
-priv fn Room.free_cells(room: Room) -> Vec<shared.Int2> {
+pub fn Room.free_cells(room: Room) -> Vec<shared.Int2> {
   let door = room.entrance()
   let cells: Vec<shared.Int2> = []
   for y in 0..ROOM_CELLS {
@@ -267,18 +302,62 @@ pub fn Room.settle_dead(mut room: Room, player: shared.Int2, mut random: Random)
   changed
 }
 
-pub fn Room.offer_gifts(mut room: Room, player: shared.Int2, mut random: Random) {
-  let left = random.index(HALL_GIFTS.len() - 1) + 1
-  let gifts = [gift for gift in HALL_GIFTS if gift != HALL_GIFTS[left]]
+priv fn Room.distance(room: Room, from: shared.Int2, to: shared.Int2) -> i32 {
+  if from == to { return 0 }
+  if find_path(room, from, to) is .Some(path) { path.length } else { ROOM_CELLS * ROOM_CELLS }
+}
+
+priv fn Room.way_out_cell(room: Room) -> shared.Int2 {
+  let cell = shared.Int2 { x: ROAD_COLUMN, y: 0 }
+  while cell.y < START_CELL.y && (!room.level.is_inside(cell) || room.object(cell) != .Nothing) {
+    cell.y += 1
+  }
+  cell
+}
+
+pub fn Room.is_off_all_ways(room: Room, cell: shared.Int2, stops: Vec<shared.Int2>) -> bool {
+  let distances = [room.distance(stop, cell) for stop in stops]
+  for first in 0..stops.len() {
+    for second in first + 1..stops.len() {
+      if distances[first] + distances[second] <= room.distance(stops[first], stops[second]) { return false }
+    }
+  }
+  true
+}
+
+priv fn Room.offer_skull(mut room: Room, player: shared.Int2) {
+  let stops: Vec<shared.Int2> = [player, room.way_out_cell()]
+  for offer in room.offers {
+    stops.push(offer.cell)
+  }
+  for y in 0..ROOM_CELLS {
+    for place in 0..GIFT_COLUMNS.len() {
+      let cell = shared.Int2 { x: GIFT_COLUMNS[GIFT_COLUMNS.len() - 1 - place], y }
+      if stops.contains(cell) || !room.level.is_inside(cell) || room.object(cell) != .Nothing || find_path(room, player, cell).is_none() { continue }
+      if !room.is_off_all_ways(cell, stops) { continue }
+      room.offers.push(Offer { gift: .Skull, cell })
+      return
+    }
+  }
+}
+
+pub fn Room.offer_gifts(mut room: Room, player: shared.Int2, relic: Option<Relic>, scroll: Option<Spell>, mut random: Random) {
+  let first = random.index(STAT_GIFTS.len())
+  let second = (first + 1 + random.index(STAT_GIFTS.len() - 1)) % STAT_GIFTS.len()
+  let last = if relic is .Some(found) { Gift.Relic(found) } else { STAT_GIFTS[second] }
+  let middle = if scroll is .Some(spell) { Gift.Scroll(spell) } else { STAT_GIFTS[first] }
+  let gifts = [Gift.Heart, middle, last]
   room.offers.clear()
   for y in 0..ROOM_CELLS {
     for x in GIFT_COLUMNS {
       let cell = shared.Int2 { x, y }
-      if room.offers.len() == GIFTS_OFFERED { return }
+      if room.offers.len() == gifts.len() { break }
+      let gift = gifts[room.offers.len()]
       if cell == player || !room.level.is_inside(cell) || room.object(cell) != .Nothing || find_path(room, player, cell).is_none() { continue }
-      room.offers.push(Offer { gift: gifts[room.offers.len()], cell })
+      room.offers.push(Offer { gift, cell })
     }
   }
+  room.offer_skull(player)
 }
 
 priv fn acts_before(a: Fighter, b: Fighter) -> bool {

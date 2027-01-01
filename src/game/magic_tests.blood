@@ -1,0 +1,142 @@
+namespace game
+
+priv fn arena(spell: Spell) -> State {
+  let state = State.new(3)
+  state.rooms[0] = Room { level: plain_level(true) }
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  state.player = Fighter.new(.Knight, shared.Int2 { x: 4, y: 4 }, Stats { health: 100, attack: 30, defense: 6, initiative: 10 })
+  state.spell = spell
+  state
+}
+
+priv fn add(mut state: State, kind: Kind, x: i32, y: i32, health: i32) {
+  state.rooms[0].enemies.push(Fighter.new(kind, shared.Int2 { x, y }, Stats { health, attack: 16, defense: 10, initiative: 10 }))
+}
+
+priv fn health(state: State, index: u64) -> i32 { state.rooms[0].enemies[index].stats.health }
+
+test "the fire burns only what is near, and needs full mana" {
+  let state = arena(.Fire)
+  add(mut state, .Bandit, 6, 6, 100)
+  add(mut state, .Bandit, 7, 4, 100)
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert health(state, 0) == 70 && health(state, 1) == 100 && state.mana == 0 && state.counts.spells == 1
+  state.cast_spell()
+  assert health(state, 0) == 70 && state.counts.spells == 1
+}
+
+test "the frost stops foes for three turns" {
+  let state = arena(.Frost)
+  add(mut state, .Bandit, 4, 3, 100)
+  state.cast_spell()
+  assert state.first_chance(state.rooms[0].enemies[0]) == 100
+  for _ in 0..FROST_TURNS {
+    state.enemies_act()
+    assert state.motions.is_empty()
+  }
+  state.enemies_act()
+  assert !state.motions.is_empty()
+}
+
+test "the storm hits all foes, and its kills give mana back" {
+  let state = arena(.Storm)
+  add(mut state, .Bandit, 7, 7, 15)
+  add(mut state, .Bat, 3, 7, 100)
+  state.cast_spell()
+  assert health(state, 0) == 0 && health(state, 1) == 85 && state.mana == 1 && state.counts.kills == 1
+  assert state.rooms[0].remains.len() == 1 && state.rooms[0].remains[0].who == .Bandit
+}
+
+test "a spell needs a fight" {
+  let state = arena(.Fire)
+  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
+  assert state.mana == FULL_MANA && state.counts.spells == 0 && state.motions.is_empty()
+}
+
+test "a critical hit doubles the blow as often as the boots say" {
+  let state = arena(.Fire)
+  add(mut state, .Bandit, 4, 3, 100)
+  state.strike_enemy(0, true)
+  assert health(state, 0) == 60 && state.marks[state.marks.len() - 1].is_critical
+  state.player.stats.initiative = 20
+  let count: i32 = 0
+  for _ in 0..10000 {
+    if state.roll_critical() { count += 1 }
+  }
+  assert state.critical_percent() == 20 && (count / 100 - 20).abs() <= 1
+}
+
+test "the spikes warn one turn before, and spare who flies" {
+  let state = arena(.Fire)
+  add(mut state, .Bandit, 7, 7, 100)
+  add(mut state, .Bat, 3, 7, 100)
+  state.rooms[0].spikes = [state.player.cell, shared.Int2 { x: 7, y: 7 }, shared.Int2 { x: 3, y: 7 }]
+  for turn in 1..7u32 {
+    state.turns = turn
+    let before = state.player.stats.health
+    state.spring_spikes()
+    let is_up = turn % SPIKE_TURNS == 0
+    assert (state.player.stats.health < before) == is_up
+    if is_up { assert before - state.player.stats.health == 10 }
+    if state.spike_phase() == .Warning {
+      state.turns += 1
+      assert state.spike_phase() == .Up
+    }
+  }
+  assert health(state, 0) == 50 && health(state, 1) == 100
+  state.player.stats.health = 1
+  state.turns = SPIKE_TURNS
+  state.spring_spikes()
+  assert state.is_over() && state.slayer == .Spikes
+}
+
+test "the spikes of a hall are free cells away from its entrance" {
+  for seed in 1..30u64 {
+    let state = State.new(seed)
+    for room in state.rooms {
+      assert room.level.is_hall == !room.spikes.is_empty()
+      for cell in room.spikes {
+        let door = room.entrance()
+        assert room.level.is_inside(cell) && room.level.piece(cell).is_free()
+        assert (cell.x - door.x).abs() + (cell.y - door.y).abs() > SAFE_STEPS
+      }
+    }
+  }
+}
+
+test "the die of a chest gives what it shows, and a bomb never kills" {
+  let seen: u64 = 0
+  for seed in 1..60u64 {
+    let state = arena(.Fire)
+    state.random = Random { state: seed }
+    state.player.stats.health = 1
+    state.mana = 0
+    let before = state.player.stats
+    state.rooms[0].offers.push(Offer { gift: .Chest, cell: state.player.cell })
+    state.take_gift()
+    let face = state.die
+    assert face >= 1 && face <= DIE_FACES && state.player.stats == before && state.is_valid()
+    seen |= 1u64 << face
+    for _ in 0..ROLL_PAUSE + 1 {
+      state.step(shared.Input {})
+    }
+    let after = state.player.stats
+    assert state.die == 0 && after.health >= 1
+    assert (state.counts.booms == 1) == (face == 1)
+    assert (after.defense > before.defense) == (face == 3) && (after.initiative > before.initiative) == (face == 4)
+    assert (state.mana == FULL_MANA) == (face == 6) && (after.health > before.health) == (face == 6)
+  }
+  assert seen == 126
+}
+
+test "a streak grows with kills and ends with a wound" {
+  let state = arena(.Fire)
+  add(mut state, .Bandit, 4, 3, 1)
+  add(mut state, .Bandit, 3, 4, 1)
+  add(mut state, .Bandit, 5, 4, 100)
+  state.strike_enemy(0, false)
+  state.strike_enemy(1, false)
+  assert state.streak == 2
+  state.wound_player(2, shared.vec2(5.0, 4.0))
+  assert state.streak == 0
+}

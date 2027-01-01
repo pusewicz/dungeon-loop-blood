@@ -13,6 +13,33 @@ task playtest: "build:tools" do
   sh TOOLS_BINARY, "playtest", ENV.fetch("SEEDS", "100")
 end
 
+RUN_FIELDS = %i[loops rooms ticks kills gifts].freeze
+
+def taste_runs(taste, seeds, kills)
+  output, status = Open3.capture2(TOOLS_BINARY, "balance", taste, seeds, kills)
+  abort "The bot with the taste #{taste} failed" unless status.success?
+  output.lines.map { |line| RUN_FIELDS.zip(line.split.drop(2).map(&:to_i)).to_h }
+end
+
+def taste_line(taste, runs, wins)
+  loops = runs.map { |run| run[:loops] }.sort
+  seconds = runs.sum { |run| run[:ticks] } / 60 / runs.size
+  kills = runs.sum { |run| run[:kills] } / runs.size
+  middle = loops[loops.size / 2]
+  best = loops[loops.size * 9 / 10]
+  "#{taste.ljust(8)} loop #{middle} of half the runs, #{best} of the best tenth, #{loops.count(1)} deaths in loop 1, " \
+    "#{seconds} s, #{kills} kills, the best on #{wins} seeds"
+end
+
+desc "Let the bot play SEEDS runs (default 200) to the death with each taste in gifts, with KILLS before (default 0), and compare them"
+task balance: "build:tools" do
+  seeds = ENV.fetch("SEEDS", "200")
+  tastes = Open3.capture2(TOOLS_BINARY, "tastes").first.split
+  results = tastes.map { |taste| Thread.new { taste_runs(taste, seeds, ENV.fetch("KILLS", "0")) } }.map(&:value)
+  winners = results.transpose.map { |runs| runs.each_index.max_by { |index| runs[index][:rooms] } }
+  tastes.each_with_index { |taste, index| puts taste_line(taste, results[index], winners.count(index)) }
+end
+
 desc "Measure the rules and the building of a frame, and warn above the limits in game.rb"
 task speed: "build:tools" do
   output, status = Open3.capture2(TOOLS_BINARY, "speed")

@@ -16,6 +16,7 @@ const CAMERA_LOWER: f32 = 12.0
 const IRIS_TICKS: f32 = 26.0
 const IRIS_RADIUS: f32 = 210.0
 const SHARDS: i32 = 4
+const PUNCH_TICKS: f32 = 16.0
 const SHARD_TICKS: u64 = 26
 const FLAME: shared.Color = shared.Color { r: 1.25, g: 0.78, b: 0.42 }
 const LANTERN: shared.Color = shared.Color { r: 1.12, g: 0.96, b: 0.76 }
@@ -41,7 +42,7 @@ pub fn mix_number(seed: u64, first: u64, second: u64) -> u64 {
   hash ^ (hash >> 29)
 }
 
-priv fn part_of(number: u64) -> f32 { (number % 1024).to_f32() / 1024.0 }
+pub fn part_of(number: u64) -> f32 { (number % 1024).to_f32() / 1024.0 }
 
 pub fn cell_middle(corner: shared.Vec2, cell: shared.Vec2) -> shared.Vec2 { corner.add(cell.multiply(TILE_EXTENT)).add(TILE_EXTENT.divide(2.0)) }
 
@@ -62,7 +63,7 @@ priv fn light_level(rules: game.State, corner: shared.Vec2, mut effects: shared.
     }
   }
   for offer in room.offers {
-    effects.light(shared.Light { position: cell_middle(corner, offer.cell.to_vec2()), radius: 26.0, strength: 0.75, color: LANTERN })
+    effects.light(shared.Light { position: cell_middle(corner, offer.cell.to_vec2()), radius: 26.0, strength: 0.75, color: if offer.gift == .Skull { SPIRIT } else { LANTERN } })
   }
   for enemy in room.enemies {
     if enemy.is_dead() { continue }
@@ -93,14 +94,20 @@ priv fn light_marks(rules: game.State, corner: shared.Vec2, mut effects: shared.
       let left = 1.0 - age.to_f32() / BOLT_TICKS.to_f32()
       effects.light(shared.Light { position: cell_middle(corner, mark.from.mix(mark.position, part)), radius: 54.0, strength: 1.2 * left, color: CURSE })
     }
-    let is_burst = mark.kind == .Kill || mark.kind == .Gift || mark.kind == .Rise
+    let is_burst = mark.kind == .Kill || mark.kind == .Gift || mark.kind == .Rise || mark.kind == .Charm || mark.kind == .Dare || mark.kind == .Unlock || mark.kind == .Boom || mark.kind == .Death || mark.kind == .Clear || mark.kind == .Jackpot
     if is_burst && age < BURST_TICKS {
       let left = 1.0 - age.to_f32() / BURST_TICKS.to_f32()
-      let color = if mark.kind == .Rise { SPIRIT } else { FLAME }
+      let color = if mark.kind == .Rise || mark.kind == .Dare { SPIRIT } else { FLAME }
       effects.light(shared.Light { position, radius: 58.0, strength: 0.7 * left, color })
     }
-    if (is_burst || mark.kind == .Hurt) && age < WAVE_TICKS {
-      effects.wave(shared.Wave { position, part: age.to_f32() / WAVE_TICKS.to_f32(), strength: if mark.kind == .Kill { 6.0 } else { 3.0 } })
+    if mark.kind is .Magic(spell) {
+      let left = 1.0 - age.to_f32() / game.MARK_TICKS.to_f32()
+      effects.light(shared.Light { position, radius: 110.0, strength: 0.8 * left, color: if spell == .Fire { FLAME } else { SPIRIT } })
+      effects.wave(shared.Wave { position, part: age.to_f32() / game.MARK_TICKS.to_f32(), strength: 7.0 })
+    }
+    if mark.kind == .Lightning && age < LIGHTNING_TICKS { effects.light(shared.Light { position, radius: 40.0, strength: 0.8 * (1.0 - age.to_f32() / LIGHTNING_TICKS.to_f32()), color: SPIRIT }) }
+    if (is_burst || mark.kind == .Hurt || mark.is_critical) && age < WAVE_TICKS {
+      effects.wave(shared.Wave { position, part: age.to_f32() / WAVE_TICKS.to_f32(), strength: if mark.kind == .Kill || mark.kind == .Boom || mark.is_critical { 6.0 } else { 3.0 } })
     }
   }
 }
@@ -122,6 +129,24 @@ pub fn scenery_light(rules: game.State) -> shared.Color {
   shared.Color { r: mood.shadow.r * left, g: mood.shadow.g * left, b: mood.shadow.b * left, a: left }
 }
 
+priv fn camera_punch(rules: game.State) -> f32 {
+  let result: f32 = 0.0
+  for mark in rules.marks {
+    let strength = match mark.kind {
+      .Blow => if mark.is_critical { 0.06f32 } else { 0.012 }
+      .Kill => if mark.is_critical { 0.08 } else { 0.03 }
+      .Hurt => 0.02
+      .Magic(_) | .Boom => 0.07
+      .Death => 0.14
+      .Gift | .Locked | .Bolt | .Rise | .Charm | .Dare | .Ward | .Unlock | .Lightning | .Spikes | .Clear | .Step | .Roll => 0.0
+      .Jackpot => 0.05
+    }
+    let left = shared.clamp_f32(1.0 - (rules.tick - mark.tick).to_f32() / PUNCH_TICKS, 0.0, 1.0)
+    result = std.f32.max(result, strength * left * left)
+  }
+  result
+}
+
 pub fn room_camera(rules: game.State, places: Places) -> shared.Camera {
   let half = ROOM_EXTENT / 2.0
   let zoom = (places.scene_end.x - places.scene_start.x) / ROOM_EXTENT
@@ -130,7 +155,7 @@ pub fn room_camera(rules: game.State, places: Places) -> shared.Camera {
     enabled: true,
     target: places.room.add(shared.vec2(half, half)).mix(player, CAMERA_FOLLOW),
     center: shared.vec2((places.scene_start.x + places.scene_end.x) / 2.0, places.scene_end.y - (half - CAMERA_LOWER) * zoom),
-    lens: shared.CAMERA_LENS * zoom,
+    lens: shared.CAMERA_LENS * zoom * (1.0 + camera_punch(rules)),
   }
   camera.focus = camera.depth(player)
   camera
@@ -186,7 +211,7 @@ priv fn is_in_world(place: shared.Vec2, size: shared.Vec2, corner: shared.Vec2) 
   place.x >= corner.x && place.y >= corner.y && place.x + size.x <= corner.x + ROOM_EXTENT && place.y + size.y <= corner.y + ROOM_EXTENT
 }
 
-priv fn draw_speck(place: shared.Vec2, size: f32, corner: shared.Vec2, color: shared.Color, mut frame: shared.Frame) {
+pub fn draw_speck(place: shared.Vec2, size: f32, corner: shared.Vec2, color: shared.Color, mut frame: shared.Frame) {
   let extent = shared.vec2(size, size)
   if is_in_world(place, extent, corner) { draw_box(mut frame, place.floor(), extent, color) }
 }
@@ -221,7 +246,7 @@ pub fn draw_fireflies(rules: game.State, corner: shared.Vec2, mut frame: shared.
 }
 
 pub fn draw_shards(mark: game.Mark, age: u64, corner: shared.Vec2, mut frame: shared.Frame) {
-  if mark.kind != .Kill || age >= SHARD_TICKS { return }
+  if (mark.kind != .Kill && mark.kind != .Death) || age >= SHARD_TICKS { return }
   let source = tile_source(kind_tile(mark.who))
   let time = age.to_f32()
   let blow = mark.position.subtract(mark.from)

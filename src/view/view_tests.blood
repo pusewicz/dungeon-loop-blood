@@ -47,7 +47,7 @@ test "only the newest number of a cell is drawn" {
   let old = game.Mark { kind: .Blow, position: place, from: shared.vec2(5.0, 6.0), amount: 4, tick: 10 }
   let new = game.Mark { tick: 12, ..old }
   rules.marks = [old, new]
-  assert !is_newest(rules, old) && is_newest(rules, new)
+  assert !is_newest(rules, 0) && is_newest(rules, 1)
 }
 
 test "the start hint names the key" {
@@ -57,7 +57,7 @@ test "the start hint names the key" {
 
 test "the game texts have only small letters" {
   for language in shared.LANGUAGES {
-    for text in [Text.Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Seed, .TakeOne, .Locked, .Start, .TryAgain] {
+    for text in [Text.Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .Seed, .TakeOne, .Locked, .Start, .TryAgain] {
       assert small_has(text_get(language, text))
     }
   }
@@ -264,5 +264,22 @@ test "a long key name is shortened to its space" {
     let short = prompt_shortened(long, width.to_f32())
     assert prompt_width(short) <= width.to_f32()
     assert prompt_text(short).ends_with("…")
+  }
+}
+
+test "each text of a charm fits in one line of the small font" {
+  for language in [shared.Language.English, .German] {
+    let lines: Vec<str> = [skull_offer(language), trial_text(language), chest_text(language)]
+    for spell in game.SPELLS {
+      lines.push("${spell_name(spell, language)}: ${spell_effect(spell, language)}")
+      lines.push("Space - ${spell_name(spell, language)} ${spell_effect(spell, language)}")
+    }
+    for relic in game.RELICS {
+      assert small_width(charm_name(relic, language)) <= 33.0
+      lines.push("${charm_name(relic, language)}: ${charm_effect(relic, language)}")
+    }
+    for line in lines {
+      assert small_has(line) && small_width(line) <= CAPTION_WIDTH
+    }
   }
 }

@@ -43,7 +43,7 @@ priv fn draw_wide_stats(rules: game.State, places: Places, mut frame: shared.Fra
   let step = ((width - WIDE_HEALTH) / 3.0).floor()
   place = place.add(shared.vec2(WIDE_HEALTH, 0.0))
   for gift in STAT_GIFTS {
-    let number = "${stat_of(rules.player.stats, gift)}"
+    let number = "${stat_of(rules, gift)}"
     draw_tile(mut frame, gift_tile(gift), place.add(shared.vec2(0.0, 1.0)), shared.WHITE)
     draw_wide_number(number, number, place, step - WIDE_NUMBER, mut frame)
     place = place.add(shared.vec2(step, 0.0))
@@ -58,29 +58,33 @@ pub fn wide_rows(places: Places) -> u64 {
 }
 
 priv fn draw_wide_enemy(rules: game.State, enemy: game.Fighter, language: shared.Language, places: Places, top: f32, mut frame: shared.Frame) {
-  let player = rules.player.stats
   let panel = places.panel
   draw_wide_region(places, top, mut frame)
   draw_tile(mut frame, kind_tile(enemy.kind), panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
-  draw_hits(game.hits_to_kill(player, enemy.stats), panel.add(shared.vec2(WIDE_TEXT, top + 6.0)), mut frame)
+  draw_hits(rules.hits_needed(enemy), panel.add(shared.vec2(WIDE_TEXT, top + 6.0)), mut frame)
   if enemy.is_aiming() {
     draw_text(mut frame, text_get(language, .Dodge), panel.add(shared.vec2(WIDE_DAMAGE, top + 3.0)), if rules.tick / 15 % 2 == 0 { LIGHT } else { ACCENT })
     return
   }
-  draw_text(mut frame, "-${game.damage_of(enemy.stats, player)}", panel.add(shared.vec2(WIDE_DAMAGE, top + 3.0)), LIGHT)
+  draw_text(mut frame, "-${rules.enemy_blow(enemy)}", panel.add(shared.vec2(WIDE_DAMAGE, top + 3.0)), LIGHT)
   let width = places.panel_size.x - WIDE_ENEMY_BAR_END - WIDE_ENEMY_BAR
   draw_box(mut frame, panel.add(shared.vec2(WIDE_ENEMY_BAR, top + 7.0)), shared.vec2(width, 4.0), shared.Color { a: 1.0 })
   let filled = (health_part(enemy) * width).ceil()
   if filled > 0.0 { draw_box(mut frame, panel.add(shared.vec2(WIDE_ENEMY_BAR, top + 7.0)), shared.vec2(filled, 4.0), RED) }
-  draw_wide_right(places, "${game.first_percent(player, enemy.stats)}%", top + 3.0, LIGHT, mut frame)
+  draw_wide_right(places, "${rules.first_chance(enemy)}%", top + 3.0, LIGHT, mut frame)
 }
 
 priv fn draw_wide_gift(rules: game.State, gift: game.Gift, title: str, language: shared.Language, places: Places, top: f32, mut frame: shared.Frame) {
   let gain = rules.gift_gain(gift)
   draw_wide_region(places, top, mut frame)
   draw_tile(mut frame, gift_tile(gift), places.panel.add(shared.vec2(PANEL_TEXT, top + 1.0)), shared.WHITE)
+  if gift_title(gift, language) is .Some(name) {
+    draw_text(mut frame, name, places.panel.add(shared.vec2(WIDE_TEXT, top + 3.0)), LIGHT)
+    draw_wide_right(places, text_get(language, gift_class(gift)), top + 3.0, ACCENT, mut frame)
+    return
+  }
   draw_text(mut frame, title, places.panel.add(shared.vec2(WIDE_TEXT, top + 3.0)), if gain > 0 { LIGHT } else { DIM })
-  let now = stat_of(rules.player.stats, gift)
+  let now = stat_of(rules, gift)
   draw_wide_right(places, if gain > 0 { "$now>${now + gain}" } else { text_get(language, .Full) }, top + 3.0, if gain > 0 { ACCENT } else { DIM }, mut frame)
 }
 
@@ -105,17 +109,18 @@ priv fn draw_wide_list(rules: game.State, language: shared.Language, places: Pla
     return
   }
   let room = rules.rooms[rules.room]
-  if room.level.is_hall && !room.offers.is_empty() {
-    draw_small(mut frame, text_get(language, .TakeOne), title, ACCENT)
-    for index in 0..std.num.min(room.offers.len(), wide_rows(places)) {
-      let gift = room.offers[index].gift
+  let gifts = gifts_of(room)
+  if room.level.is_hall && !gifts.is_empty() {
+    draw_small(mut frame, text_with_number(text_get(language, .TakeOne), rules.picks.to_i64()), title, ACCENT)
+    for index in 0..std.num.min(gifts.len(), wide_rows(places)) {
+      let gift = gifts[index]
       draw_wide_gift(rules, gift, "+${rules.gift_gain(gift)}", language, places, top, mut frame)
       top += ROW_STEP
     }
     return
   }
   draw_wide_exit(rules, language, places, top, mut frame)
-  if !room.offers.is_empty() { draw_wide_gift(rules, .Potion, "x${room.offers.len()}", language, places, top + ROW_STEP, mut frame) }
+  if !gifts.is_empty() { draw_wide_gift(rules, .Potion, "x${gifts.len()}", language, places, top + ROW_STEP, mut frame) }
 }
 
 pub fn draw_wide_status(rules: game.State, language: shared.Language, places: Places, mut frame: shared.Frame) {

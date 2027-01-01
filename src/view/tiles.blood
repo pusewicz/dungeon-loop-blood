@@ -25,6 +25,10 @@ pub fn gift_tile(gift: game.Gift) -> u32 {
     .Shield => 1097
     .Boots => 1004
     .Potion => 909
+    .Skull => 883
+    .Chest => 673
+    .Relic(relic) => charm_tile(relic)
+    .Scroll(spell) => spell_tile(spell)
   }
 }
 
@@ -116,14 +120,23 @@ pub fn used_tiles() -> Vec<u32> {
   for tile in panel_tiles() {
     tiles.push(tile)
   }
+  for tile in particle_tiles() {
+    tiles.push(tile)
+  }
+  for spell in game.SPELLS {
+    tiles.push(spell_tile(spell))
+  }
   for tile in scenery_tiles() {
     tiles.push(tile)
   }
   for tile in SMOKE_TILES {
     tiles.push(tile)
   }
-  for gift in game.GIFTS {
+  for gift in game.PLAIN_GIFTS {
     tiles.push(gift_tile(gift))
+  }
+  for relic in game.RELICS {
+    tiles.push(charm_tile(relic))
   }
   for kind in game.KINDS {
     tiles.push(kind_tile(kind))

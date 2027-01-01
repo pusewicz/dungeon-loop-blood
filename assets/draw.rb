@@ -169,6 +169,12 @@ def make_effects
   write_wav("cast", 0.26) do |time, part|
     fade(time, part) * ((0.14 * square(sweep(1100, 240, 0.26, time))) + (0.12 * square(sweep(1650, 300, 0.26, time))) + (0.2 * hiss.call(0.3)))
   end
+  write_wav("crit", 0.32) { |time, part| fade(time, part) * ((0.2 * square(sweep(1400, 240, 0.32, time))) + (0.4 * hiss.call(0.7))) }
+  write_wav("spikes", 0.14) { |time, part| fade(time, part) * ((0.12 * square(sweep(900, 1900, 0.14, time))) + (0.3 * hiss.call(0.9))) }
+  write_wav("boom", 0.6) { |time, part| fade(time, part) * ((0.3 * square(sweep(160, 30, 0.6, time))) + (0.55 * hiss.call(0.25))) }
+  write_wav("spell", 0.55) do |time, part|
+    fade(time, part) * ((0.14 * square(sweep(220, 1500, 0.55, time))) + (0.1 * square(sweep(330, 2250, 0.55, time))) + (0.25 * hiss.call(0.5)))
+  end
   write_wav("locked", 0.16) { |time, _| 0.16 * fade(time % 0.08, (time % 0.08) / 0.08) * square(110 * time) }
   write_wav("gift", 0.36) do |time, part|
     note = [(time / 0.07).floor, GIFT_NOTES.size - 1].min

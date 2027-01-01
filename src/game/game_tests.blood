@@ -301,7 +301,7 @@ test "damage falls when the attacker arrives, and stops the motion for a moment"
   assert state.player.position == place
 }
 
-test "a cleared room offers three gifts and gives one" {
+test "a cleared room offers three gifts and a skull, and gives one gift" {
   for seed in 1..40u64 {
     for hall in [0u64, 2, 4] {
       let state = started(seed)
@@ -312,24 +312,25 @@ test "a cleared room offers three gifts and gives one" {
       state.player.stats.health = 1
       state.step(shared.Input {})
       let offers = state.rooms[0].offers.clone()
-      assert offers.len() == GIFTS_OFFERED && offers[0].gift == .Heart
-      assert offers[1].gift != offers[2].gift
+      let skulls = [offer for offer in offers if offer.gift == .Skull].len()
+      assert offers.len() == 3 + skulls && skulls <= 1 && offers[0].gift == .Heart
+      assert offers[2].gift is .Relic(_)
       assert state.is_valid()
       let before = state.player.stats
       place_player(mut state, offers[0].cell)
       state.take_gift()
-      assert state.rooms[0].offers.is_empty() && state.counts.gifts == 1
+      assert state.rooms[0].offers.len() == skulls && state.counts.gifts == 1
       assert state.player.stats.health == 1 + Gift.Heart.amount() && state.player.stats.attack == before.attack
     }
   }
 }
 
-test "a heart does not give more than the full health" {
+test "a heart raises the full health and does not give more than it" {
   let state = started(1)
   state.rooms[0].offers.push(Offer { gift: .Heart, cell: cell(4, 4) })
   place_player(mut state, cell(4, 4))
   state.take_gift()
-  assert state.player.stats.health == state.player.full_health && state.marks[0].amount == 0
+  assert state.player.stats.health == state.player.full_health && state.marks[0].amount == HEART_GROWTH
 }
 
 test "enemies grow with each loop" {
@@ -337,31 +338,28 @@ test "enemies grow with each loop" {
   for kind in SPAWNED_KINDS {
     let first = stats_of(kind, 1, mut random)
     let sixth = stats_of(kind, 6, mut random)
-    assert sixth.health == first.health * 5 / 2 && sixth.attack == first.attack * 5 / 2
+    assert sixth.health == first.health * 7 / 2 && sixth.attack == first.attack * 7 / 2
   }
-}
-
-priv fn last_loop(seed: u64) -> u32 {
-  let state = State.new(seed)
-  state.step(shared.Input { pressed: shared.Action.Primary.bit() })
-  while !state.is_over() && state.loop_number() < 30 {
-    let is_idle = state.motions.is_empty() && state.pause == 0
-    state.step(if is_idle { shared.Input { pressed: bot_direction(state).bit() } } else { shared.Input {} })
-    assert state.is_valid()
-  }
-  state.loop_number()
 }
 
 test "a run of the bot ends, and most runs see the third loop" {
-  let loops = [last_loop(seed) for seed in 1..201u64]
+  for taste in [Taste.Charms, .Daring] {
+    let loops = [run_to_death(seed, taste, 0).loops for seed in 1..101u64]
+    loops.sort()
+    assert loops[15] >= 2
+    assert loops[50] >= 4 && loops[50] <= 8
+    assert loops[99] < LONGEST_RUN
+  }
+}
+
+test "a full collection does not make a run endless" {
+  let loops = [run_to_death(seed, .Daring, 100000).loops for seed in 1..41u64]
   loops.sort()
-  assert loops[20] >= 2
-  assert loops[100] >= 4 && loops[100] <= 8
-  assert loops[199] < 30
+  assert loops[20] >= 6 && loops[39] < LONGEST_RUN
 }
 
 test "a save comes back equal" {
-  let save = Save { best_loop: 77 }
+  let save = Save { best_loop: 77, kills: 1234 }
   let data = save.write()
   assert data.len() == save_steps()[(SAVE_VERSION - 1).to_u64()].size
   assert save_read(SAVE_VERSION, data) == .Some(save)
@@ -451,8 +449,9 @@ test "a shrine heals a hurt player one time, and each loop fills it again" {
   let state = started(1)
   state.rooms[1].level.pieces[cell_index(cell(4, 5))] = .Shrine
   let random = Random { state: 3 }
-  state.rooms[1].reset(1, mut random)
+  state.rooms[1].reset(1, false, mut random)
   assert state.rooms[1].offers.len() == 1
+  state.rooms[1].offers[0].gift = .Potion
   state.room = 1
   place_player(mut state, cell(4, 5))
   state.take_gift()
@@ -461,7 +460,7 @@ test "a shrine heals a hurt player one time, and each loop fills it again" {
   state.take_gift()
   assert state.player.stats.health == state.player.full_health
   assert state.counts.gifts == 1 && state.rooms[1].offers.is_empty()
-  state.rooms[1].reset(2, mut random)
+  state.rooms[1].reset(2, false, mut random)
   assert state.rooms[1].offers.len() == 1
 }
 

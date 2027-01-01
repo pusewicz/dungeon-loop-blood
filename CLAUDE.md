@@ -8,8 +8,12 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - The rules think in cells of `ROOM_CELLS` by `ROOM_CELLS`, with row 0 at the top. `Fighter.cell` is the place in the rules, and `Fighter.position` is where the view draws it.
 - `State.motions` is a queue: the first motion moves, with those after it that are `together`. The player can act only when it is empty. `Motion.after` tells what happens at its end.
 - `State.pause` stops the motions for some ticks after a hit. `State.marks` are the hits, gifts and locked doors that the view shows, and `State.counts` tells it which sounds to play.
-- The numbers of the enemies and gifts are in `room.blood`. After a change, the test of 200 bot runs in `game_tests.blood` checks how long a run lasts.
-- `src/view/panel.blood` draws the panel. Its numbers come from `damage_of`, `hits_to_kill`, `first_percent` and `State.gift_gain` of the rules: never calculate them again in the view.
+- The numbers of the enemies and gifts are in `room.blood`. After a change, the test of 100 bot runs in `game_tests.blood` checks how long a run lasts.
+- `relic.blood` has the charms and each wound, and `magic.blood` the spells, critical hits, spikes and the die. Every wound goes through `State.wound_enemy` or `State.hurt_player`.
+  After a change of a number, run `rake balance` and `KILLS=1000 rake balance`: no taste may be the best on all seeds, and every run must end.
+- `src/view/particles.blood` draws the particles. It has no state: each place comes from the tick, the age of a mark and `mix_number`. A new `MarkKind` needs its case there, in `view.blood` and in `salt`.
+- `src/view/charms.blood` has the tiles, names and captions of charms and spells. A caption has at most `CAPTION_WIDTH`, only ASCII.
+- `src/view/panel.blood` draws the panel. Its numbers come from `State.enemy_blow`, `hits_needed`, `first_chance`, `attack_now` and `gift_gain` of the rules: never calculate them again in the view.
 - `src/view/places.blood` says where the room and the panel are. A portrait picture has the panel below the room, a third of its height at most and drawn by `src/view/panel_wide.blood`, and keeps both out of `safe_top` and `safe_bottom` of `PictureLayout`.
   `picture_layout` takes `CANVAS_PORTRAIT` when it gives larger pixels than `CANVAS_SMALLEST`. Its canvas fills the window. `-phone` (`src/host/phone.blood`) emulates an iPhone.
 - `src/view/small.blood` has the small font of the panel, only ASCII. The menu uses the font of the template.
@@ -55,6 +59,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `rake shot SEED=7 AT=4`: save a picture without a window. The same seed and time give the same bytes on the same graphics driver. It also saves `sound.wav`, from the start to that time.
 - `rake record SEED=7 SECONDS=10`: save a video with sound. The game gives the frames to ffmpeg through a pipe, so it needs ffmpeg.
 - `rake playtest SEEDS=500`: the bot must finish each seed, and `is_valid` must accept each state. It prints a hash of the last states.
+- `rake balance`: play 200 runs to the death with each taste in gifts. `SEEDS` and `KILLS` change it.
 - `rake reference:check`: compare pictures, sound and states with `references`. Only a person decides about `reference:update`.
   `reference:results` leaves out the pictures, which are different on another graphics card or driver. CI uses it.
 - `rake check`: doctor, lint, the tests with the address and the thread sanitizer and at full speed, bot games and references. Run it before a release.
