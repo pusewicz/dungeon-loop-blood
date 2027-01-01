@@ -56,9 +56,10 @@ pub fn tilt_uniforms(picture: shared.Picture, steps: i32) -> Vec<f32> {
     canvas.x, canvas.y, (steps * picture.layout.scale).to_f32(), effects.glow,
     effects.corner.x, effects.corner.y, effects.extent, shared.WALL_HEIGHT,
     camera.target.x, camera.target.y, camera.center.x, camera.center.y,
-    shared.CAMERA_LENS, shared.CAMERA_DISTANCE, shared.CAMERA_SIN, shared.CAMERA_COS,
+    camera.lens, shared.CAMERA_DISTANCE, shared.CAMERA_SIN, shared.CAMERA_COS,
     camera.focus, FOCUS_CLEAR, FOCUS_RANGE, FOCUS_BLUR,
     picture.background.r, picture.background.g, picture.background.b, 1.0,
+    effects.view_start.x, effects.view_start.y, effects.view_end.x, effects.view_end.y,
   ]
   push_rows(mut data, effects.walls)
   data
@@ -119,7 +120,7 @@ pub fn scenery_uniforms(picture: shared.Picture) -> [f32; 12] {
   [
     canvas.x, canvas.y, 0.0, 0.0,
     camera.target.x, camera.target.y, camera.center.x, camera.center.y,
-    shared.CAMERA_LENS, shared.CAMERA_DISTANCE, shared.CAMERA_SIN, shared.CAMERA_COS,
+    camera.lens, shared.CAMERA_DISTANCE, shared.CAMERA_SIN, shared.CAMERA_COS,
   ]
 }
 

@@ -8,4 +8,6 @@ test "the camera shows its target in the center, and near things larger" {
   let right = camera.project(vec2(50.0, 60.0))
   assert right.x > 88.0 && right.y == 88.0
   assert camera.project(vec2(40.0, 70.0)).y > 88.0
+  let near = Camera { lens: CAMERA_LENS * 2.0, ..camera }
+  assert near.size_at(camera.target) == camera.size_at(camera.target) * 2.0
 }

@@ -63,3 +63,17 @@ test "frame requests are kept until the next clear" {
   assert frame.picture.sprites.len() == 0 && frame.sounds.len() == 0 && frame.loops.len() == 0
   assert !frame.paused && !frame.quit && !frame.capturing
 }
+
+test "a phone gets a portrait canvas that fills its screen" {
+  for output in [int2(1206, 2622), int2(1320, 2868), int2(1260, 2736), int2(1170, 2532), int2(750, 1334), int2(804, 1748), int2(402, 874)] {
+    for kind in [PictureKind.Fixed, .Window] {
+      let layout = picture_layout(output, kind)
+      let steps = canvas_scale(layout, output)
+      assert layout.canvas.x >= CANVAS_PORTRAIT.x && layout.canvas.y >= CANVAS_PORTRAIT.y
+      assert output.x - layout.canvas.x * steps < steps && output.y - layout.canvas.y * steps < steps
+      assert steps > min_i32(output.x / CANVAS_SMALLEST.x, output.y / CANVAS_SMALLEST.y)
+    }
+  }
+  let safe = picture_layout(int2(1206, 2622), .Fixed).with_safe_area(int2(1206, 2622), 186, 102)
+  assert safe.canvas == int2(201, 437) && safe.safe_top == 31 && safe.safe_bottom == 17
+}

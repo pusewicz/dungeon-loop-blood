@@ -74,13 +74,16 @@ priv fn frame_part(index: i32, count: i32) -> f32 {
   if index == 0 { 0.0 } else if index == count - 1 { 2.0 } else { 1.0 }
 }
 
-pub fn draw_panel(mut frame: shared.Frame, position: shared.Vec2, columns: i32, rows: i32) {
+pub fn draw_panel(mut frame: shared.Frame, position: shared.Vec2, size: shared.Vec2) {
+  let columns = (size.x / TILE_EXTENT.x).ceil().to_i32()
+  let rows = (size.y / TILE_EXTENT.y).ceil().to_i32()
+  let last = size.subtract(TILE_EXTENT)
   for row in 0..rows {
     for column in 0..columns {
       let part = shared.vec2(frame_part(column, columns), frame_part(row, rows))
-      let place = shared.vec2(column.to_f32(), row.to_f32())
+      let place = shared.vec2(column.to_f32(), row.to_f32()).multiply(TILE_EXTENT)
       frame.picture.sprite(shared.Sprite {
-        position: position.add(place.multiply(TILE_EXTENT)),
+        position: position.add(shared.vec2(std.f32.min(place.x, last.x), std.f32.min(place.y, last.y))),
         size: TILE_EXTENT,
         source: FRAME_ORIGIN.add(part.multiply(TILE_EXTENT)),
         extent: TILE_EXTENT,

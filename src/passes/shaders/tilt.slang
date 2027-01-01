@@ -9,6 +9,7 @@ struct Tilt {
   float4 lens;
   float4 focus;
   float4 back;
+  float4 view;
   float4 walls[3];
 }
 
@@ -30,7 +31,7 @@ bool is_wall(float2 place) {
 }
 
 bool is_in_view(float2 canvas) {
-  return all(canvas >= tilt.world.xy) && all(canvas < tilt.world.xy + tilt.world.z);
+  return all(canvas >= tilt.view.xy) && all(canvas < tilt.view.zw);
 }
 
 bool is_on_ground(float2 place) {

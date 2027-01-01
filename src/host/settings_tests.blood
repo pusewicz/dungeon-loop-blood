@@ -1,7 +1,7 @@
 namespace host
 
 test "settings come back equal from their text" {
-  let settings = shared.Settings { volumes: [1, 2, 3, 4], full_screen: true, effects: false, tilted: true, language: .German }
+  let settings = shared.Settings { volumes: [1, 2, 3, 4], full_screen: true, effects: false, language: .German }
   settings.keys[2] = 9
   settings.buttons[4] = 3
   let warnings: Vec<str> = []
@@ -30,5 +30,5 @@ test "keys with a conflict go back to the defaults" {
 }
 
 test "the text has a line for each setting" {
-  assert settings_format(shared.Settings {}).lines().len() == 4 + 4 + 6 + 6
+  assert settings_format(shared.Settings {}).lines().len() == 4 + 3 + 6 + 6
 }

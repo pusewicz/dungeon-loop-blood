@@ -62,8 +62,8 @@ priv fn play_window(options: Options, move data: UserData) -> bool needs { engin
     title: GAME_WINDOW_TITLE,
     id: GAME_BUNDLE_ID,
     version: GAME_VERSION,
-    size: shared.Int2 { x: shared.CANVAS_SMALLEST.x * WINDOW_STEPS, y: shared.CANVAS_SMALLEST.y * WINDOW_STEPS },
-    minimum: shared.CANVAS_SMALLEST,
+    size: if options.phone { PHONE_POINTS } else { shared.Int2 { x: shared.CANVAS_SMALLEST.x * WINDOW_STEPS, y: shared.CANVAS_SMALLEST.y * WINDOW_STEPS } },
+    minimum: if options.phone { shared.CANVAS_PORTRAIT } else { shared.CANVAS_SMALLEST },
   }
   if !engine.platform.Platform.open(window) {
     data.fail("Cannot create the window: ${engine.platform.Platform.failure()}")
@@ -85,7 +85,7 @@ priv fn play_window(options: Options, move data: UserData) -> bool needs { engin
   if options.crash != .None {
     let _ = crash(options.crash, options.crash_to_system)
   }
-  if app.settings.full_screen && !engine.platform.Platform.set_full_screen(true) { app.data.warn("Cannot change the full screen mode: ${engine.platform.Platform.failure()}") }
+  if app.settings.full_screen && !options.phone && !engine.platform.Platform.set_full_screen(true) { app.data.warn("Cannot change the full screen mode: ${engine.platform.Platform.failure()}") }
   let sound = !options.mute && engine.audio.Audio.open_output(app.audio)
   if !sound && !options.mute { app.data.warn("There is no sound device") }
   if !engine.platform.Platform.show() {

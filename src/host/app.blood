@@ -255,7 +255,7 @@ pub fn App.update(mut app: App, window: engine.platform.WindowInput, prompts: Ve
   if window.captured is .Some(captured) {
     engine.platform.bindings_assign(mut app.settings, captured)
   }
-  app.frame.clear(shared.picture_layout(output, shared.PICTURE_KIND))
+  app.frame.clear(if app.options.phone { phone_layout(output) } else { shared.picture_layout(output, shared.PICTURE_KIND) })
   shared.Api.update_view(app.states, view_input, mut app.settings, mut app.frame)
 
   app.apply_volumes()

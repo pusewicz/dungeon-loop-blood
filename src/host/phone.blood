@@ -1,0 +1,12 @@
+namespace host
+
+pub const PHONE_POINTS: shared.Int2 = shared.Int2 { x: 402, y: 874 }
+pub const PHONE_PIXELS: shared.Int2 = shared.Int2 { x: 1206, y: 2622 }
+const PHONE_SAFE_TOP: i32 = 62
+const PHONE_SAFE_BOTTOM: i32 = 34
+
+pub fn phone_layout(output: shared.Int2) -> shared.PictureLayout {
+  let top = PHONE_SAFE_TOP * output.y / PHONE_POINTS.y
+  let bottom = PHONE_SAFE_BOTTOM * output.y / PHONE_POINTS.y
+  shared.picture_layout(output, shared.PICTURE_KIND).with_safe_area(output, top, bottom)
+}

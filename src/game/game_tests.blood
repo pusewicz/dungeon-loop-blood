@@ -487,3 +487,24 @@ test "each hall has enemies on free cells, and each kind appears" {
   }
   assert seen.len() == SPAWNED_KINDS.len()
 }
+
+test "the shown chance to strike first is the one of the rules" {
+  let random = Random { state: 5 }
+  for pair in [(12i32, 4i32), (5, 5), (3, 17)] {
+    let wins: i32 = 0
+    for _ in 0..20000u64 {
+      if is_faster(mut random, pair.0, pair.1) { wins += 1 }
+    }
+    let shown = first_percent(Stats { initiative: pair.0 }, Stats { initiative: pair.1 })
+    assert (wins / 200 - shown).abs() <= 2
+  }
+}
+
+test "the shown hits are enough, and one less is not" {
+  let attacker = Stats { attack: 12 }
+  for health in 1..60i32 {
+    let attacked = Stats { health, defense: 5 }
+    let hits = hits_to_kill(attacker, attacked)
+    assert hits * damage_of(attacker, attacked) >= health && (hits - 1) * damage_of(attacker, attacked) < health
+  }
+}

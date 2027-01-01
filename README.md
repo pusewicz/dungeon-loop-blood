@@ -33,9 +33,23 @@ Between the halls, a road winds through forests, marshes and graveyards. Its dea
 | Skeleton | rises one time with half of its health |
 | Mage | aims along a row or column for one turn, and then shoots: step out of the line |
 
+## The panel
+
+- The line of rooms shows the way through this loop: boxes are halls with fights, lines are roads.
+- The orange end of the health bar is what the strongest blow in the room would take.
+- Sword, shield and boots are attack, defense and initiative.
+- The nearest enemies, three beside the room and more below it: the orange marks count the hits that you need, `-7` is what its hit takes, and the percent under `1st` is your chance to strike first.
+  `Dodge!` is a mage that aims.
+- After the fight, each gift shows its value now and after you take it.
+
+## Portrait
+
+In a tall window the panel goes below the room, takes a third of the height at most, and gives each enemy a health bar. `rake run:phone` opens a window with the size and the safe area of an iPhone 17,
+and `PHONE=1 rake shot` saves a picture in its real pixels. It is only the shape of the phone: there is no iOS build and no touch input.
+
 ## World and seed
 
-The panel shows the seed of the world. `ARGS="-seed:1234" rake run:release` builds the same world with the same enemies again. Without it, each start takes a random seed.
+The last line of the panel shows the seed of the world. `ARGS="-seed:1234" rake run:release` builds the same world with the same enemies again. Without it, each start takes a random seed.
 A new run after a death keeps the world and gets new enemies.
 
 `src/game/world.blood` makes each room with wave function collapse: each cell can first be each piece, the cell with the fewest choices takes one,
@@ -56,7 +70,7 @@ All rooms are ready before the first one is shown.
 - The rooms are generated, not drawn by hand, and the world has three halls with fights and three roads.
 - There are eight kinds of enemies, mixed in each hall. A hall has a budget that grows with the loop, and `Kind.cost` is the price of each kind.
 - Enemies grow by `GROWTH_PERCENT` in each loop.
-- The menu item "Light and glow" turns off all shader effects. "2.5D camera" is an experiment: a tilted camera with walls, standing figures, a focus on the knight, and castles behind each room that come from the seed. It is off at the start.
+- A tilted 2.5D camera shows walls, standing figures, a focus on the knight, and castles behind each room that come from the seed. The menu item "Light and glow" turns off all shader effects, and then the picture is flat.
 - A run starts with at least 80 health. A test lets the bot play 200 runs: the middle one must end in loop 4 to 8.
 - After a death, a new run can start. The best loop is saved.
 - It has the menu, settings, German, replays and the bot of the template.

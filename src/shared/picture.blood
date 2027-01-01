@@ -7,6 +7,7 @@ pub enum PictureKind {
 }
 
 pub const CANVAS_SMALLEST: Int2 = Int2 { x: 240, y: 176 }
+pub const CANVAS_PORTRAIT: Int2 = Int2 { x: 176, y: 332 }
 pub const PICTURE_KIND: PictureKind = .Fixed
 pub const MAX_SPRITES: u64 = 2048
 
@@ -15,6 +16,8 @@ pub struct PictureLayout {
   pub pixels: Int2 = Int2 {}
   pub canvas: Int2 = Int2 {}
   pub scale: i32 = 1
+  pub safe_top: i32 = 0
+  pub safe_bottom: i32 = 0
 }
 
 @derive(Copy, Eq)
@@ -74,6 +77,8 @@ pub struct Effects {
   pub seconds: f32 = 0.0
   pub corner: Vec2 = Vec2 {}
   pub extent: f32 = 0.0
+  pub view_start: Vec2 = Vec2 {}
+  pub view_end: Vec2 = Vec2 {}
   pub ambient: f32 = 1.0
   pub shadow: Color = WHITE
   pub bright: Color = WHITE
@@ -112,13 +117,28 @@ pub struct Picture {
   pub effects: Effects = Effects {}
 }
 
+priv fn whole_steps(output: Int2, canvas: Int2) -> i32 { min_i32(output.x / canvas.x, output.y / canvas.y) }
+
+pub fn canvas_smallest(output: Int2) -> Int2 {
+  if whole_steps(output, CANVAS_PORTRAIT) > whole_steps(output, CANVAS_SMALLEST) { CANVAS_PORTRAIT } else { CANVAS_SMALLEST }
+}
+
 pub fn picture_layout(output: Int2, kind: PictureKind) -> PictureLayout {
+  let smallest = canvas_smallest(output)
   if kind == .Fixed {
-    return PictureLayout { pixels: CANVAS_SMALLEST, canvas: CANVAS_SMALLEST, scale: 1 }
+    if smallest == CANVAS_SMALLEST { return PictureLayout { pixels: CANVAS_SMALLEST, canvas: CANVAS_SMALLEST, scale: 1 } }
+    let steps = whole_steps(output, smallest)
+    let canvas = Int2 { x: output.x / steps, y: output.y / steps }
+    return PictureLayout { pixels: canvas, canvas, scale: 1 }
   }
-  let pixels = Int2 { x: max_i32(output.x, CANVAS_SMALLEST.x), y: max_i32(output.y, CANVAS_SMALLEST.y) }
-  let scale = min_i32(pixels.x / CANVAS_SMALLEST.x, pixels.y / CANVAS_SMALLEST.y)
+  let pixels = Int2 { x: max_i32(output.x, smallest.x), y: max_i32(output.y, smallest.y) }
+  let scale = whole_steps(pixels, smallest)
   PictureLayout { pixels, canvas: Int2 { x: pixels.x / scale, y: pixels.y / scale }, scale }
+}
+
+pub fn PictureLayout.with_safe_area(layout: PictureLayout, output: Int2, top: i32, bottom: i32) -> PictureLayout {
+  let steps = canvas_scale(layout, output)
+  PictureLayout { safe_top: (top + steps - 1) / steps, safe_bottom: (bottom + steps - 1) / steps, ..layout }
 }
 
 pub fn Picture.canvas(picture: Picture) -> Vec2 { picture.layout.canvas.to_vec2() }

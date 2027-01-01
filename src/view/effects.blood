@@ -122,10 +122,16 @@ pub fn scenery_light(rules: game.State) -> shared.Color {
   shared.Color { r: mood.shadow.r * left, g: mood.shadow.g * left, b: mood.shadow.b * left, a: left }
 }
 
-pub fn room_camera(rules: game.State, corner: shared.Vec2) -> shared.Camera {
-  let center = corner.add(shared.vec2(PANEL_LEFT, PANEL_LEFT).divide(2.0))
-  let player = cell_middle(corner, rules.player.position)
-  let camera = shared.Camera { enabled: true, target: center.mix(player, CAMERA_FOLLOW), center: center.add(shared.vec2(0.0, CAMERA_LOWER)) }
+pub fn room_camera(rules: game.State, places: Places) -> shared.Camera {
+  let half = ROOM_EXTENT / 2.0
+  let zoom = (places.scene_end.x - places.scene_start.x) / ROOM_EXTENT
+  let player = cell_middle(places.room, rules.player.position)
+  let camera = shared.Camera {
+    enabled: true,
+    target: places.room.add(shared.vec2(half, half)).mix(player, CAMERA_FOLLOW),
+    center: shared.vec2((places.scene_start.x + places.scene_end.x) / 2.0, places.scene_end.y - (half - CAMERA_LOWER) * zoom),
+    lens: shared.CAMERA_LENS * zoom,
+  }
   camera.focus = camera.depth(player)
   camera
 }
@@ -137,7 +143,7 @@ pub fn room_effects(rules: game.State, corner: shared.Vec2, mut effects: shared.
   effects.enabled = true
   effects.seconds = (rules.tick % EFFECT_LOOP_TICKS).to_f32() / 60.0
   effects.corner = corner
-  effects.extent = PANEL_LEFT
+  effects.extent = ROOM_EXTENT
   effects.shadow = mood.shadow
   effects.bright = mood.bright
   effects.ambient = if room_level.is_hall { 0.14f32 } else { 0.3 }
@@ -177,7 +183,7 @@ pub fn intro_effects(rules: game.State, corner: shared.Vec2, canvas: shared.Vec2
 }
 
 priv fn is_in_world(place: shared.Vec2, size: shared.Vec2, corner: shared.Vec2) -> bool {
-  place.x >= corner.x && place.y >= corner.y && place.x + size.x <= corner.x + PANEL_LEFT && place.y + size.y <= corner.y + VIEW_SIZE.y
+  place.x >= corner.x && place.y >= corner.y && place.x + size.x <= corner.x + ROOM_EXTENT && place.y + size.y <= corner.y + ROOM_EXTENT
 }
 
 priv fn draw_speck(place: shared.Vec2, size: f32, corner: shared.Vec2, color: shared.Color, mut frame: shared.Frame) {

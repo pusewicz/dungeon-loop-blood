@@ -22,7 +22,6 @@ pub enum Item {
   Volume(shared.Volume)
   FullScreen
   Effects
-  Tilted
   Language
   Bind(shared.Action)
   ResetControls
@@ -74,7 +73,6 @@ priv fn item_text(item: Item) -> Text {
     .Volume(volume) => volume_text(volume)
     .FullScreen => .FullScreen
     .Effects => .Shaders
-    .Tilted => .Tilted
     .Language => .Language
     .Bind(action) => action_text(action)
     .ResetControls => .ResetControls
@@ -98,7 +96,6 @@ pub fn page_items(page: Page) -> Vec<Item> {
       }
       items.push(.FullScreen)
       items.push(.Effects)
-      items.push(.Tilted)
       items.push(.Language)
       items.push(.Back)
     }
@@ -149,7 +146,6 @@ priv fn use_item(mut menu: Menu, item: Item, step: i32, confirmed: bool, mut set
     }
     .FullScreen => settings.full_screen = !settings.full_screen
     .Effects => settings.effects = !settings.effects
-    .Tilted => settings.tilted = !settings.tilted
     .Language => settings.language = next_language(settings.language, step)
     .Bind(_) => menu.waiting = confirmed
     .ResetControls => {
@@ -206,19 +202,18 @@ priv fn draw_volume(mut frame: shared.Frame, volume: i32, right: shared.Vec2, co
   }
 }
 
-priv fn draw_value(item: Item, waiting: bool, right: shared.Vec2, color: shared.Color, input: shared.ViewInput, settings: shared.Settings, mut frame: shared.Frame) {
+priv fn draw_value(item: Item, waiting: bool, left: f32, right: shared.Vec2, color: shared.Color, input: shared.ViewInput, settings: shared.Settings, mut frame: shared.Frame) {
   let language = settings.language
   match item {
     .Volume(volume) => draw_volume(mut frame, settings.volume(volume), right, color)
     .FullScreen => draw_right(mut frame, text_get(language, if settings.full_screen { .On } else { .Off }), right, color)
     .Effects => draw_right(mut frame, text_get(language, if settings.effects { .On } else { .Off }), right, color)
-    .Tilted => draw_right(mut frame, text_get(language, if settings.tilted { .On } else { .Off }), right, color)
     .Language => draw_right(mut frame, text_get(language, .LanguageName), right, color)
     .Bind(action) => {
       if waiting {
         draw_right(mut frame, text_get(language, .PressNew), right, color)
       } else {
-        let prompt = input.prompt(action)
+        let prompt = prompt_shortened(input.prompt(action), right.x - left - GLYPH_ADVANCE)
         draw_prompt(mut frame, prompt, shared.vec2(right.x - prompt_width(prompt), right.y - 1.0))
       }
     }
@@ -230,8 +225,10 @@ pub fn Menu.draw(menu: Menu, input: shared.ViewInput, settings: shared.Settings,
   if menu.page == .Closed { return }
   let canvas = frame.picture.canvas()
   let items = page_items(menu.page)
-  let size = shared.vec2(MENU_WIDTH, items.len().to_f32() * ROW_HEIGHT + 22.0)
-  let corner = canvas.subtract(size).divide(2.0).floor()
+  let size = shared.vec2(std.f32.min(MENU_WIDTH, canvas.x - 4.0), items.len().to_f32() * ROW_HEIGHT + 22.0)
+  let places = places_of(frame.picture.layout)
+  let middle = if places.portrait { places.room.add(shared.vec2(ROOM_EXTENT, ROOM_EXTENT).divide(2.0)) } else { canvas.divide(2.0) }
+  let corner = middle.subtract(size.divide(2.0)).floor()
   draw_box(mut frame, shared.Vec2 {}, canvas, shared.Color { a: 0.5 })
   draw_box(mut frame, shared.vec2(corner.x - 1.0, corner.y - 1.0), shared.vec2(size.x + 2.0, size.y + 2.0), ACCENT)
   draw_box(mut frame, corner, size, DARK)
@@ -243,8 +240,9 @@ pub fn Menu.draw(menu: Menu, input: shared.ViewInput, settings: shared.Settings,
       draw_box(mut frame, shared.vec2(corner.x + 4.0, top - 1.0), shared.vec2(size.x - 8.0, ROW_HEIGHT), shared.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.12 })
     }
     let color = if selected { ACCENT } else { LIGHT }
-    draw_text(mut frame, text_get(settings.language, item_text(items[index])), shared.vec2(corner.x + 10.0, top), color)
+    let label = text_get(settings.language, item_text(items[index]))
+    draw_text(mut frame, label, shared.vec2(corner.x + 10.0, top), color)
     let right = shared.vec2(corner.x + size.x - 10.0, top)
-    draw_value(items[index], selected && menu.waiting, right, color, input, settings, mut frame)
+    draw_value(items[index], selected && menu.waiting, corner.x + 10.0 + text_width(label), right, color, input, settings, mut frame)
   }
 }

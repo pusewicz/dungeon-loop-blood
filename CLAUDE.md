@@ -9,6 +9,9 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `State.motions` is a queue: the first motion moves, with those after it that are `together`. The player can act only when it is empty. `Motion.after` tells what happens at its end.
 - `State.pause` stops the motions for some ticks after a hit. `State.marks` are the hits, gifts and locked doors that the view shows, and `State.counts` tells it which sounds to play.
 - The numbers of the enemies and gifts are in `room.blood`. After a change, the test of 200 bot runs in `game_tests.blood` checks how long a run lasts.
+- `src/view/panel.blood` draws the panel. Its numbers come from `damage_of`, `hits_to_kill`, `first_percent` and `State.gift_gain` of the rules: never calculate them again in the view.
+- `src/view/places.blood` says where the room and the panel are. A portrait picture has the panel below the room, a third of its height at most and drawn by `src/view/panel_wide.blood`, and keeps both out of `safe_top` and `safe_bottom` of `PictureLayout`.
+  `picture_layout` takes `CANVAS_PORTRAIT` when it gives larger pixels than `CANVAS_SMALLEST`. Its canvas fills the window. `-phone` (`src/host/phone.blood`) emulates an iPhone.
 - `src/view/small.blood` has the small font of the panel, only ASCII. The menu uses the font of the template.
 - A room is a grid of `Piece`, solved with wave function collapse. `sides_of` and `sockets_fit` say which pieces can touch, and `piece_weight` how often each comes in a `Biome`.
   A new piece needs its zone, weight, sides, `is_free`, and its tile and shadow in `src/view/tiles.blood`. `Level.is_playable` refuses a room without a way through. The rules never name a tile.
@@ -131,7 +134,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - The passes with effects: sprites, `light`, two times `blur`, the later sprites, and `present`, which adds the glow at the size of the window. Without effects, only the sprites.
 - `light_uniforms` in `src/passes/screen.blood` and `Scene` in `light.frag.slang` have the same order. Use only `float4` there, because Metal and Vulkan pack other types differently.
 - Do not let an effect flash a large part of the picture more than three times in a second. `rake flashes SEED=61` measures it in a bot game.
-- The 2.5D camera (`Settings.tilted`) is `src/shared/camera.blood`, `src/passes/tilt.blood` and `tilt.slang`. The rules and the light stay flat. `ground.frag` traces the floor and the walls,
+- The 2.5D camera is on with `Settings.effects`, and without it the picture is flat. It is `src/shared/camera.blood`, `src/passes/tilt.blood` and `tilt.slang`. The rules and the light stay flat. `ground.frag` traces the floor and the walls,
   `stand.frag` draws the sprites that stand, from far to near, and `focus.frag` blurs what is far from the knight in depth.
   The view draws the ground first, calls `Picture.lay_ground`, and then `Picture.stand` with the foot of each sprite. `Tilt` in `tilt.slang` and `tilt_uniforms` have the same order.
 - `src/view/scenery.blood` builds the castles and the land around a room as `Picture.quads`, from far to near. They are only pictures: the rules do not know them. Keep the road in the middle free.

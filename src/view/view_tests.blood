@@ -57,7 +57,7 @@ test "the start hint names the key" {
 
 test "the game texts have only small letters" {
   for language in shared.LANGUAGES {
-    for text in [Text.Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Defeated, .TakeOne, .Locked, .Start, .TryAgain] {
+    for text in [Text.Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Seed, .TakeOne, .Locked, .Start, .TryAgain] {
       assert small_has(text_get(language, text))
     }
   }
@@ -88,10 +88,7 @@ test "the menu changes the volume, the language and full screen" {
   assert settings.full_screen && settings.effects
   let _ = press(mut state, rules, mut settings, .Down)
   let _ = press(mut state, rules, mut settings, .Primary)
-  assert !settings.effects && !settings.tilted
-  let _ = press(mut state, rules, mut settings, .Down)
-  let _ = press(mut state, rules, mut settings, .Primary)
-  assert settings.tilted
+  assert !settings.effects
   let _ = press(mut state, rules, mut settings, .Down)
   let _ = press(mut state, rules, mut settings, .Right)
   assert settings.language == .German
@@ -242,4 +239,30 @@ test "a mirrored tile reads the same place from the right" {
   assert mirrored.position == plain.position && mirrored.size == plain.size
   assert mirrored.source == plain.source.add(shared.vec2(TILE_EXTENT.x, 0.0))
   assert mirrored.extent == plain.extent.multiply(shared.vec2(-1.0, 1.0))
+}
+
+test "the panel lists the living enemies from near to far" {
+  let rules = game.State.new(7)
+  let place = rules.player.cell
+  let enemies: Vec<game.Fighter> = []
+  for distance in [4i32, 1, 3, 2] {
+    enemies.push(game.Fighter.new(.Orc, shared.Int2 { x: place.x + distance, y: place.y }, game.Stats { health: 5 }))
+  }
+  enemies.push(game.Fighter.new(.Bat, place, game.Stats { health: 0 }))
+  rules.rooms[rules.room].enemies = enemies
+  let near = nearest_enemies(rules)
+  assert near.len() == 4
+  for index in 0..near.len() {
+    assert near[index].cell.x == place.x + index.to_i32() + 1
+  }
+}
+
+test "a long key name is shortened to its space" {
+  let long = shared.prompt_make("Größe Taste", "")
+  assert prompt_text(prompt_shortened(long, 200.0)) == "Größe Taste"
+  for width in 20..70i32 {
+    let short = prompt_shortened(long, width.to_f32())
+    assert prompt_width(short) <= width.to_f32()
+    assert prompt_text(short).ends_with("…")
+  }
 }

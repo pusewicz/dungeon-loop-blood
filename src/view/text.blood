@@ -2,14 +2,15 @@ namespace view
 
 @derive(Copy, Eq)
 pub enum Text {
-  Title
-  Health
-  Attack
-  Defense
-  Initiative
   Loop
   Best
   Defeated
+  Foes
+  First
+  Dodge
+  Potions
+  ExitOpen
+  Full
   TakeOne
   Locked
   Seed
@@ -27,7 +28,6 @@ pub enum Text {
   VolumeInterface
   FullScreen
   Shaders
-  Tilted
   Language
   LanguageName
   On
@@ -43,25 +43,26 @@ pub enum Text {
 }
 
 pub const TEXTS: [Text; 38] = [
-  .Title, .Health, .Attack, .Defense, .Initiative, .Loop, .Best, .Defeated, .TakeOne, .Locked, .Seed, .Start, .TryAgain,
+  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .TakeOne, .Locked, .Seed, .Start, .TryAgain,
   .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
-  .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Tilted, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
+  .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
 ]
 
 priv fn english(text: Text) -> str {
   match text {
-    .Title => "Dungeon Loop"
-    .Health => "Health:%d"
-    .Attack => "Attack:%d"
-    .Defense => "Defense:%d"
-    .Initiative => "Initiative:%d"
-    .Loop => "Loop:%d"
-    .Best => "Best:%d"
-    .Defeated => "Defeated:%d"
-    .TakeOne => "Take one:"
+    .Loop => "Loop %d"
+    .Best => "Best %d"
+    .Defeated => "Defeated %d"
+    .Foes => "Foes %d"
+    .First => "1st"
+    .Dodge => "Dodge!"
+    .Potions => "Potions"
+    .ExitOpen => "Exit open"
+    .Full => "Full"
+    .TakeOne => "Take one"
     .Locked => "Locked"
-    .Seed => "World seed"
+    .Seed => "Seed"
     .Start => "Press @ to start"
     .TryAgain => "Press @ to try again"
     .Paused => "PAUSED"
@@ -76,7 +77,6 @@ priv fn english(text: Text) -> str {
     .VolumeInterface => "Interface"
     .FullScreen => "Full screen"
     .Shaders => "Light and glow"
-    .Tilted => "2.5D camera"
     .Language => "Language"
     .LanguageName => "English"
     .On => "On"
@@ -94,17 +94,18 @@ priv fn english(text: Text) -> str {
 
 priv fn german(text: Text) -> str {
   match text {
-    .Title => "Dungeon Loop"
-    .Health => "Leben:%d"
-    .Attack => "Angriff:%d"
-    .Defense => "Abwehr:%d"
-    .Initiative => "Initiative:%d"
-    .Loop => "Runde:%d"
-    .Best => "Rekord:%d"
-    .Defeated => "Besiegt:%d"
-    .TakeOne => "Nimm eins:"
+    .Loop => "Runde %d"
+    .Best => "Rekord %d"
+    .Defeated => "Besiegt %d"
+    .Foes => "Feinde %d"
+    .First => "1."
+    .Dodge => "Weg da!"
+    .Potions => "Heilung"
+    .ExitOpen => "Weg frei"
+    .Full => "Voll"
+    .TakeOne => "Nimm eins"
     .Locked => "Zu"
-    .Seed => "Weltcode"
+    .Seed => "Code"
     .Start => "Start mit @"
     .TryAgain => "Neuer Versuch mit @"
     .Paused => "PAUSE"
@@ -119,7 +120,6 @@ priv fn german(text: Text) -> str {
     .VolumeInterface => "Menütöne"
     .FullScreen => "Vollbild"
     .Shaders => "Licht und Glanz"
-    .Tilted => "2.5D-Kamera"
     .Language => "Sprache"
     .LanguageName => "Deutsch"
     .On => "An"

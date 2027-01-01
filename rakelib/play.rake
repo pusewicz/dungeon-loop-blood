@@ -15,6 +15,7 @@ SMOKE_FAILURE = /\[ERROR|\[WARN|blood trap|validation (error|warning)|VUID-|runt
 
 def record_game(directory, *arguments)
   size = %w[WIDTH HEIGHT].filter_map { |name| "-#{name.downcase}:#{ENV[name]}" if ENV[name] }
+  size.unshift("-phone") if ENV["PHONE"]
   rm_rf directory, verbose: false
   sh host_binary(:release), "-record:#{directory}", "-bot", "-seed:#{ENV.fetch("SEED", "1")}",
      "-from:#{ENV.fetch("AT", "0")}", *arguments, *size
@@ -36,6 +37,11 @@ namespace :run do
   task release: "build:release" do
     sh host_binary(:release), *ENV.fetch("ARGS", "").split
   end
+
+  desc "Build and run the game at full speed in a window with the size of an iPhone"
+  task phone: "build:release" do
+    sh host_binary(:release), "-phone", *ENV.fetch("ARGS", "").split
+  end
 end
 
 desc "Present FRAMES frames (default 120) with GPU validation while the bot plays; needs a display"
@@ -45,7 +51,7 @@ task smoke: "build:dev" do
   abort "The game failed" if !status.success? || output.match?(SMOKE_FAILURE)
 end
 
-desc "Save one picture of a bot game without a window (SEED, AT in seconds, WIDTH, HEIGHT, OUT)"
+desc "Save one picture of a bot game without a window (SEED, AT in seconds, WIDTH, HEIGHT, PHONE, OUT)"
 task shot: "build:release" do
   directory = ENV.fetch("OUT", "#{RECORD_DIR}/shot")
   record_game directory
@@ -62,7 +68,7 @@ task replay: "build:release" do
 end
 
 namespace :replay do
-  desc "Play a session again without a window, and save the last picture or a video (FILE, AT, SECONDS, WIDTH, HEIGHT, OUT)"
+  desc "Play a session again without a window, and save the last picture or a video (FILE, AT, SECONDS, WIDTH, HEIGHT, PHONE, OUT)"
   task record: "build:release" do
     seconds = ENV["SECONDS"] ? ["-seconds:#{ENV["SECONDS"]}"] : []
     directory = ENV.fetch("OUT", "#{RECORD_DIR}/replay")
@@ -71,7 +77,7 @@ namespace :replay do
   end
 end
 
-desc "Save a video with sound of a bot game without a window; needs ffmpeg (SEED, AT, SECONDS, WIDTH, HEIGHT, OUT)"
+desc "Save a video with sound of a bot game without a window; needs ffmpeg (SEED, AT, SECONDS, WIDTH, HEIGHT, PHONE, OUT)"
 task record: "build:release" do
   directory = ENV.fetch("OUT", "#{RECORD_DIR}/video")
   record_game directory, "-seconds:#{ENV.fetch("SECONDS", "10")}"

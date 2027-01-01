@@ -12,11 +12,12 @@ pub struct Camera {
   pub target: Vec2 = Vec2 {}
   pub center: Vec2 = Vec2 {}
   pub focus: f32 = CAMERA_DISTANCE
+  pub lens: f32 = CAMERA_LENS
 }
 
 pub fn Camera.depth(camera: Camera, place: Vec2) -> f32 { CAMERA_DISTANCE - (place.y - camera.target.y) * CAMERA_COS }
 
-pub fn Camera.size_at(camera: Camera, place: Vec2) -> f32 { CAMERA_LENS / camera.depth(place) }
+pub fn Camera.size_at(camera: Camera, place: Vec2) -> f32 { camera.lens / camera.depth(place) }
 
 pub fn Camera.project(camera: Camera, place: Vec2) -> Vec2 {
   let away = place.subtract(camera.target)

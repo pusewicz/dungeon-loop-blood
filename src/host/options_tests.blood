@@ -31,3 +31,12 @@ test "a wrong option is refused" {
   }
   assert parsed(["-seed:x"]).data == "wrong The option -seed:x is wrong. -help shows the options"
 }
+
+test "the phone option gives the size of a phone and its safe area" {
+  let options = parsed(["-phone"])
+  assert options.phone && options.width == 1206 && options.height == 2622
+  let layout = phone_layout(PHONE_PIXELS)
+  assert layout.canvas == shared.Int2 { x: 201, y: 437 } && layout.safe_top == 31 && layout.safe_bottom == 17
+  let window = phone_layout(shared.Int2 { x: PHONE_POINTS.x * 2, y: PHONE_POINTS.y * 2 })
+  assert window.canvas == layout.canvas && window.safe_top == layout.safe_top && window.safe_bottom == layout.safe_bottom
+}

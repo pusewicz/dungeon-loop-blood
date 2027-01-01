@@ -183,6 +183,18 @@ pub fn is_faster(mut random: Random, first: i32, second: i32) -> bool {
   power(a, second) >= power(b, first)
 }
 
+pub fn damage_of(attacker: Stats, attacked: Stats) -> i32 { shared.max_i32(attacker.attack - attacked.defense, 1) }
+
+pub fn hits_to_kill(attacker: Stats, attacked: Stats) -> i32 {
+  let damage = damage_of(attacker, attacked)
+  (attacked.health + damage - 1) / damage
+}
+
+pub fn first_percent(first: Stats, second: Stats) -> i32 {
+  let both = first.initiative + second.initiative
+  shared.clamp_i32((first.initiative * 100 + both / 2) / both, 1, 99)
+}
+
 priv fn State.mark(mut state: State, kind: MarkKind, position: shared.Vec2, from: shared.Vec2, amount: i32, who: Kind) {
   state.marks.push(Mark { kind, position, from, amount, tick: state.tick, who })
 }
@@ -200,7 +212,7 @@ priv fn State.strike(mut state: State, actor: Actor, target: Actor) {
   let winner = if faster { attacker } else { attacked }
   let loser = if faster { attacked } else { attacker }
   let losing = if faster { target } else { actor }
-  let damage = shared.max_i32(winner.stats.attack - loser.stats.defense, 1)
+  let damage = damage_of(winner.stats, loser.stats)
   loser.stats.health -= damage
   state.set_fighter(losing, loser)
   state.counts.hits += 1
@@ -225,7 +237,7 @@ priv fn State.cast(mut state: State, actor: Actor) {
   state.counts.casts += 1
   state.mark(.Bolt, cell.to_vec2(), mage.cell.to_vec2(), 0, .Mage)
   if cell != state.player.cell { return }
-  let damage = shared.max_i32(mage.stats.attack - state.player.stats.defense, 1)
+  let damage = damage_of(mage.stats, state.player.stats)
   state.player.stats.health -= damage
   state.counts.hits += 1
   state.counts.hurts += 1
@@ -335,6 +347,10 @@ pub fn action_offset(action: shared.Action) -> shared.Int2 {
   }
 }
 
+pub fn State.gift_gain(state: State, gift: Gift) -> i32 {
+  if gift == .Heart || gift == .Potion { shared.min_i32(gift.amount(), state.player.full_health - state.player.stats.health) } else { gift.amount() }
+}
+
 pub fn State.take_gift(mut state: State) {
   let cell = state.player.cell
   let place = state.rooms[state.room].offers.len()
@@ -343,7 +359,7 @@ pub fn State.take_gift(mut state: State) {
   }
   if place == state.rooms[state.room].offers.len() { return }
   let gift = state.rooms[state.room].offers[place].gift
-  let amount = if gift == .Heart || gift == .Potion { shared.min_i32(gift.amount(), state.player.full_health - state.player.stats.health) } else { gift.amount() }
+  let amount = state.gift_gain(gift)
   if gift == .Potion && amount == 0 { return }
   match gift {
     .Heart | .Potion => state.player.stats.health += amount
