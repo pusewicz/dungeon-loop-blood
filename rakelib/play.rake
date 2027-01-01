@@ -46,6 +46,7 @@ end
 
 desc "Present FRAMES frames (default 120) with GPU validation while the bot plays; needs a display"
 task smoke: "build:dev" do
+  rm_rf "#{HOST_BUILD_DIR}/smoke_data", verbose: false
   output, status = Open3.capture2e(GPU_VALIDATION, host_binary(:dev), "-frames:#{ENV.fetch("FRAMES", "120")}", *smoke_flags)
   puts output
   abort "The game failed" if !status.success? || output.match?(SMOKE_FAILURE)

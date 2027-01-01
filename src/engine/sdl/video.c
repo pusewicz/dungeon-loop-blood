@@ -1,3 +1,6 @@
+#ifndef _WIN32
+#include <poll.h>
+#endif
 #include <SDL3/SDL.h>
 #include <signal.h>
 #include <stdint.h>
@@ -37,6 +40,18 @@ int32_t gv_start(const uint8_t *path, size_t path_size, int32_t width, int32_t h
   return 1;
 }
 
+static void wait_for_pipe(SDL_IOStream *input) {
+#ifndef _WIN32
+  Sint64 descriptor = SDL_GetNumberProperty(SDL_GetIOProperties(input), SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1);
+  if (descriptor >= 0) {
+    struct pollfd pipe = {.fd = (int)descriptor, .events = POLLOUT};
+    poll(&pipe, 1, 100);
+    return;
+  }
+#endif
+  SDL_Delay(1);
+}
+
 int32_t gv_write(const uint8_t *pixels, size_t size) {
   if (process == NULL) return 0;
   SDL_IOStream *input = SDL_GetProcessInput(process);
@@ -49,7 +64,7 @@ int32_t gv_write(const uint8_t *pixels, size_t size) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "ffmpeg stopped: %s", SDL_GetError());
         return 0;
       }
-      SDL_Delay(1);
+      wait_for_pipe(input);
     }
   }
   return 1;

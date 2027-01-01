@@ -93,3 +93,20 @@ test "the check of the save samples finds each fault" {
     assert sample_name(3, 0xab) == "3-00000000000000ab.save"
   }
 }
+
+test "the bot reaches each moment, and its replay ends there with equal states" {
+  provide { std.sys.MemFs } {
+    for name in module.moment_names() {
+      let seed = moment_save("/moments", name, 200) ?? 0
+      assert seed > 0
+      let replay = host.replay_load(std.path.join(std.path.join("/moments", name), host.session_name(0, 0))) ?? host.Replay {}
+      assert replay.entries.len() > 0
+      let game = module.Module.new(seed)
+      while replay.take_input() is .Some(input) {
+        game.step(input)
+        replay.check(game.status().hash)
+      }
+      assert replay.end == .Complete && replay.checks > 0
+    }
+  }
+}

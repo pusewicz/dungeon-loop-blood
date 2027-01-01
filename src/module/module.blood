@@ -72,3 +72,12 @@ pub fn run_to_death(seed: u64, name: str, kills: u32, is_careful: bool) -> Optio
   }
   .None
 }
+
+pub fn moment_names() -> Vec<str> { [moment.name() for moment in game.moments()] }
+
+pub fn moment_inputs(name: str, seed: u64) -> Option<Vec<shared.Input>> {
+  for moment in game.moments() {
+    if moment.name() == name { return game.moment_inputs(moment, seed) }
+  }
+  .None
+}

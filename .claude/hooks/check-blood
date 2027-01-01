@@ -1,0 +1,31 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "digest"
+require "open3"
+
+ROOT = File.realpath("../..", __dir__)
+GENERATED = %w[src/view/embedded.blood src/passes/embedded.blood src/host/commit.blood].freeze
+STAMP = "build/.checked-blood"
+LINE_LIMIT = 60
+
+Dir.chdir(ROOT)
+exit unless Dir.exist?("build") && GENERATED.all? { |path| File.exist?(path) }
+
+File.open(STAMP, File::RDWR | File::CREAT) do |stamp|
+  stamp.flock(File::LOCK_EX)
+  times = Dir["src/**/*.blood", "workspace.blood"].map { |path| [path, File.stat(path).mtime.to_r] }
+  state = Digest::SHA256.hexdigest(times.sort.inspect)
+  exit if stamp.read == state
+
+  output, status = Open3.capture2e("blood", "check")
+  stamp.rewind
+  stamp.truncate(0)
+  stamp.write(state)
+  exit if status.success?
+
+  lines = output.lines
+  warn "blood check fails:", lines.first(LINE_LIMIT).join
+  warn "#{lines.size - LINE_LIMIT} more lines: run blood check" if lines.size > LINE_LIMIT
+  exit 2
+end

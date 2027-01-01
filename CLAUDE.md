@@ -17,6 +17,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `src/view/goal.blood` draws the banner, the seals and the bar of the guardian, and `src/view/sky.blood` has the `Mood` of each loop: light, sky, moon. The sky and the land outside the room are in `ground.frag.slang`.
 - No part of the view may be empty: `rake empty` measures it in five shapes of the window.
 - A piece must look the same way in all its states: a door stands upright, open or closed.
+- `src/game/moment.blood` has the `Moment`s that `rake look` photographs: each dialog, each guardian, the gifts, the win and the death. A new dialog needs its name there. The bot plays to each one, so no seed or time is fixed.
 - `src/view/particles.blood` draws the particles. It has no state: each place comes from the tick, the age of a mark and `mix_number`. A new `MarkKind` needs its case there, in `view.blood` and in `salt`.
 - `src/view/charms.blood` has the tiles, names and captions of charms and spells. A caption has at most `CAPTION_WIDTH`, only ASCII.
 - `src/view/panel.blood` draws the panel. Its numbers come from `State.enemy_blow`, `hits_needed`, `first_chance`, `attack_now` and `gift_gain` of the rules: never calculate them again in the view.
@@ -63,6 +64,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `rake`: lint, test and build the dev program with its library.
 - `rake run`: hot reload. `rake run:release`: full speed. `ARGS="-seed:7 -mute"` gives options.
 - `rake shot SEED=7 AT=4`: save a picture without a window. The same seed and time give the same bytes on the same graphics driver. It also saves `sound.wav`, from the start to that time.
+- `rake look`: save a picture of each named scene, as a phone and a wide window, in all languages, and one sheet for each in `build/look`. `SCENES=camp,death SHAPES=phone LANGUAGES=de` limits it.
 - `rake record SEED=7 SECONDS=10`: save a video with sound. The game gives the frames to ffmpeg through a pipe, so it needs ffmpeg.
 - `rake playtest SEEDS=500`: the bot must finish each seed, and `is_valid` must accept each state. It prints a hash of the last states.
 - `rake balance`: play 200 runs to the death with each taste in gifts. `SEEDS`, `KILLS` and `SKILL` change it.
@@ -84,7 +86,12 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 ## Skills
 
 - `blood`: the language, its errors, its traps and its packages. It is a copy from the Blood repository for the pinned release.
-- `verify-change`: prove a change. `add-content`: add a sprite, sound, action, text, pass or setting. `release`: make a release.
+- `verify-change`: prove a change. `look`: look at all scenes. `add-content`: add a sprite, sound, action, text, pass or setting. `release`: make a release.
+
+## Hooks
+
+- `.claude/hooks/check-blood` runs `blood check` after an edit or a command that changed a `.blood` file, and shows the errors. It says nothing in a clone without generated sources.
+- `.claude/hooks/check-setup` runs `rake game:check` at the start of a session.
 
 ## Build
 
