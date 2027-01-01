@@ -283,3 +283,53 @@ test "each text of a charm fits in one line of the small font" {
     }
   }
 }
+
+priv fn touch(mut state: State, rules: game.State, mut settings: shared.Settings, pressed: u32, tap: Option<shared.Vec2>, layout: shared.PictureLayout) -> shared.Frame {
+  let frame = shared.Frame {}
+  frame.clear(layout)
+  state.update(rules, shared.ViewInput { pressed, tap, device: .Touch, prompts: prompts() }, mut settings, mut frame)
+  frame
+}
+
+priv fn middle_of(zone: shared.Zone) -> shared.Vec2 { zone.corner.add(zone.size.divide(2.0)) }
+
+test "the whole menu works with taps, in both shapes of the picture" {
+  for output in [shared.Int2 { x: 1320, y: 2868 }, shared.Int2 { x: 2388, y: 1668 }] {
+    let layout = shared.picture_layout(output, shared.PICTURE_KIND).with_safe_area(output, 186, 102)
+    let rules = game.State.new(7)
+    let state = State.new(rules)
+    let settings = shared.Settings {}
+    let first = touch(mut state, rules, mut settings, 0, .None, layout)
+    assert !first.paused && first.menu_button.corner.y >= layout.safe_top.to_f32()
+    let open = touch(mut state, rules, mut settings, shared.Action.Menu.bit(), .None, layout)
+    assert open.paused && open.menu_button == shared.Zone {}
+    assert touch(mut state, rules, mut settings, 0, .Some(shared.vec2(0.0, 0.0)), layout).paused && state.menu.page == .Main
+    let _ = touch(mut state, rules, mut settings, 0, .Some(middle_of(state.menu.row(1, layout))), layout)
+    assert state.menu.page == .Settings
+    let volume = state.menu.row(0, layout)
+    let right = volume.corner.x + volume.size.x
+    let _ = touch(mut state, rules, mut settings, 0, .Some(shared.vec2(right - 8.0, middle_of(volume).y)), layout)
+    assert settings.volumes[0] == shared.VOLUME_STEPS
+    let _ = touch(mut state, rules, mut settings, 0, .Some(volume.corner), layout)
+    assert settings.volumes[0] == 0
+    let items = page_items(.Settings, true)
+    assert !items.contains(.FullScreen) && !page_items(.Main, true).contains(.Quit)
+    let _ = touch(mut state, rules, mut settings, 0, .Some(middle_of(state.menu.row(items.len() - 1, layout))), layout)
+    assert state.menu.page == .Main
+    assert !touch(mut state, rules, mut settings, 0, .Some(middle_of(state.menu.row(0, layout))), layout).paused
+  }
+}
+
+test "a change to touch keeps the chosen item of the open menu" {
+  let rules = game.State.new(7)
+  let state = State.new(rules)
+  let settings = shared.Settings {}
+  for action in [shared.Action.Menu, .Down, .Primary, .Up] {
+    let _ = press(mut state, rules, mut settings, action)
+  }
+  let layout = shared.picture_layout(shared.CANVAS_SMALLEST, shared.PICTURE_KIND)
+  let _ = touch(mut state, rules, mut settings, 0, .None, layout)
+  assert page_items(.Settings, true)[state.menu.item] == .Back
+  let _ = press(mut state, rules, mut settings, .Menu)
+  assert state.menu.page == .Main
+}

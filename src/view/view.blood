@@ -14,6 +14,7 @@ const KNOCK_PIXELS: f32 = 3.0
 const SPARK_TICKS: u64 = 4
 const SMOKE_TICKS: u64 = 18
 const SHAKE_TICKS: u64 = 10
+const MENU_BUTTON: f32 = 21.0
 const DEATH_WAIT: u64 = 34
 const HOP_PIXELS: f32 = 3.0
 const ENEMY_BAR: shared.Vec2 = shared.Vec2 { x: 14.0, y: 3.0 }
@@ -315,7 +316,7 @@ priv fn draw_death(rules: game.State, input: shared.ViewInput, language: shared.
   let place = corner.add(room.subtract(size).divide(2.0).floor()).subtract(shared.vec2(0.0, 20.0))
   draw_drawing(mut frame, drawing, place.add(shared.vec2(-1.0, -1.0)), 2.0, ACCENT)
   draw_drawing(mut frame, drawing, place, 2.0, LIGHT)
-  let hint = small_prompt(text_get(language, .TryAgain), input.prompt(.Primary))
+  let hint = if input.device == .Touch { text_get(language, .TryAgainTouch) } else { small_prompt(text_get(language, .TryAgain), input.prompt(.Primary)) }
   draw_small_outlined(mut frame, hint, corner.add(shared.vec2(room.x / 2.0, 154.0)), LIGHT)
   let middle = corner.x + room.x / 2.0
   let is_best = rules.save.best_loop > rules.start_save.best_loop && rules.start_save.best_loop > 0
@@ -367,7 +368,7 @@ priv fn draw_intro(rules: game.State, corner: shared.Vec2, portrait: bool, mut f
 
 priv fn draw_start_hint(rules: game.State, input: shared.ViewInput, language: shared.Language, corner: shared.Vec2, portrait: bool, mut frame: shared.Frame) {
   if rules.tick <= HINT_START || rules.tick % 60 <= 30 { return }
-  let hint = small_prompt(text_get(language, .Start), input.prompt(.Primary))
+  let hint = if input.device == .Touch { text_get(language, .StartTouch) } else { small_prompt(text_get(language, .Start), input.prompt(.Primary)) }
   draw_small_centered(mut frame, hint, corner.add(shared.vec2(VIEW_SIZE.x / 2.0, if portrait { 204.0 } else { 164.0 })), LIGHT)
 }
 
@@ -398,6 +399,23 @@ priv fn State.play_sounds(mut state: State, rules: game.State, mut frame: shared
   state.is_over = rules.is_over()
   let has_music = rules.scene == .Play || rules.tick > HINT_START
   if has_music && !rules.is_over() { frame.loop_sound(MUSIC, sound_request(.Ruins, .Music)) }
+}
+
+priv fn cast_prompt(input: shared.ViewInput, language: shared.Language) -> shared.Prompt {
+  if input.device != .Touch { return input.prompt(.Primary) }
+  let name = text_get(language, .Tap)
+  shared.Prompt { name: name.clone(), position_name: name.clone() }
+}
+
+priv fn draw_menu_button(places: Places, mut frame: shared.Frame) {
+  let top = std.f32.max(places.scene_start.y, frame.picture.layout.safe_top.to_f32())
+  let corner = shared.vec2(places.scene_end.x - MENU_BUTTON, top)
+  let size = shared.vec2(MENU_BUTTON, MENU_BUTTON)
+  frame.menu_button = shared.Zone { corner, size }
+  draw_box(mut frame, corner.add(shared.vec2(4.0, 4.0)), size.subtract(shared.vec2(8.0, 8.0)), shared.Color { a: 0.6, ..DARK })
+  for line in 0..3u64 {
+    draw_box(mut frame, corner.add(shared.vec2(7.0, 7.0 + line.to_f32() * 3.0)), shared.vec2(MENU_BUTTON - 14.0, 2.0), LIGHT)
+  }
 }
 
 pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) {
@@ -448,11 +466,12 @@ pub fn State.update(mut state: State, rules: game.State, input: shared.ViewInput
         follow_camera(first, places, cell_middle(corner, mark.position), mut frame)
       }
       draw_charms(rules, places, mut frame)
-      draw_captions(rules, input.prompt(.Primary), language, places, mut frame)
+      draw_captions(rules, cast_prompt(input, language), language, places, mut frame)
       draw_status(rules, language, places, mut frame)
       if rules.is_over() && !died_now(rules) { draw_death(rules, input, language, corner, mut frame) }
     }
   }
   state.menu.update(input, mut settings, mut frame)
+  if input.device == .Touch && state.menu.page == .Closed { draw_menu_button(places, mut frame) }
   state.menu.draw(input, settings, mut frame)
 }

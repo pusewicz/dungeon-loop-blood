@@ -296,3 +296,12 @@ test "the save survives a restart with another seed" {
     second.destroy()
   }
 }
+
+test "a tap acts, opens the menu on its button, and does nothing for the rules in the menu" {
+  let frame = shared.Frame { menu_button: shared.Zone { corner: shared.vec2(100.0, 10.0), size: shared.vec2(20.0, 20.0) } }
+  assert tap_action(frame, shared.vec2(50.0, 50.0)) == shared.Action.Primary.bit()
+  assert tap_action(frame, shared.vec2(110.0, 20.0)) == shared.Action.Menu.bit()
+  frame.paused = true
+  frame.menu_button = shared.Zone {}
+  assert tap_action(frame, shared.vec2(110.0, 20.0)) == 0
+}

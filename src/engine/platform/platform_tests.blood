@@ -240,3 +240,53 @@ test "a prompt name is cut at a whole letter" {
   assert prompt.position_name == "ÄÄÄÄÄÄÄÄÄ"
   assert shared.prompt_make("Space", "").name == "Space"
 }
+
+priv fn finger(kind: EventKind, x: f32, y: f32) -> Event { Event { kind, x, y } }
+
+test "a short touch is a tap and presses nothing" {
+  let pad = controls()
+  pad.handle(finger(.FingerDown, 100.0, 200.0))
+  pad.handle(finger(.FingerMoved, 105.0, 204.0))
+  assert pad.take().tap.is_none()
+  pad.handle(finger(.FingerUp, 105.0, 204.0))
+  let input = pad.take()
+  assert input.device == .Touch && input.input.pressed == 0 && input.tap == .Some(shared.vec2(105.0, 204.0))
+  assert pad.take().tap.is_none()
+}
+
+test "a swipe presses its direction one time and holds it until the finger goes up" {
+  for (x, y, action) in [(30.0f32, 5.0f32, shared.Action.Right), (-30.0f32, 5.0f32, shared.Action.Left), (4.0f32, 30.0f32, shared.Action.Down), (4.0f32, -30.0f32, shared.Action.Up)] {
+    let pad = controls()
+    pad.handle(finger(.FingerDown, 100.0, 100.0))
+    pad.handle(finger(.FingerMoved, 100.0 + x, 100.0 + y))
+    let first = pad.take()
+    assert first.input.pressed == action.bit() && first.input.held == action.bit()
+    pad.handle(finger(.FingerMoved, 100.0 + x * 3.0, 100.0 + y * 3.0))
+    let second = pad.take()
+    assert second.input.pressed == 0 && second.input.held == action.bit()
+    pad.handle(finger(.FingerUp, 100.0 + x * 3.0, 100.0 + y * 3.0))
+    let last = pad.take()
+    assert last.input.held == 0 && last.tap.is_none()
+  }
+}
+
+test "a finger can turn without going up" {
+  let pad = controls()
+  pad.handle(finger(.FingerDown, 0.0, 0.0))
+  pad.handle(finger(.FingerMoved, 200.0, 0.0))
+  let _ = pad.take()
+  pad.handle(finger(.FingerMoved, 200.0, 40.0))
+  let input = pad.take()
+  assert input.input.pressed == shared.Action.Down.bit() && input.input.held == shared.Action.Down.bit()
+}
+
+test "a canceled touch and lost focus end a swipe without a tap" {
+  for kind in [EventKind.FingerCanceled, .FocusLost] {
+    let pad = controls()
+    pad.handle(finger(.FingerDown, 0.0, 0.0))
+    pad.handle(finger(kind, 0.0, 0.0))
+    pad.handle(finger(.FingerUp, 0.0, 0.0))
+    let input = pad.take()
+    assert input.tap.is_none() && input.input.held == 0
+  }
+}

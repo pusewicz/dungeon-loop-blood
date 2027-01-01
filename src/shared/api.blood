@@ -16,6 +16,7 @@ pub struct ViewInput {
   pub pressed: u32 = 0
   pub device: Device = .Keyboard
   pub prompts: Vec<Prompt> = []
+  pub tap: Option<Vec2> = .None
   pub captured: bool = false
   pub interrupted: bool = false
 }

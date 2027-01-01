@@ -21,6 +21,7 @@ pub struct Options {
   pub width: u64 = 1280
   pub height: u64 = 720
   pub phone: bool = false
+  pub touch: bool = false
   pub paused: bool = false
   pub replay: str = ""
   pub display: bool = false
@@ -37,7 +38,7 @@ pub enum Parsed {
   Wrong(str)
 }
 
-const USAGE: [(str, str); 17] = [
+const USAGE: [(str, str); 18] = [
   ("seed:<number>", "Start with this seed. 0 selects a random one."),
   ("bot", "Let the bot play."),
   ("mute", "Start without sound."),
@@ -48,6 +49,7 @@ const USAGE: [(str, str); 17] = [
   ("width:<pixels>", "The width of the picture. The default is 1280."),
   ("height:<pixels>", "The height of the picture. The default is 720."),
   ("phone", "Use the size and the safe area of an iPhone 17 for the window or for -record."),
+  ("touch", "Start with the touch controls. The mouse is then a finger."),
   ("paused", "Start with the open menu."),
   ("replay:<file>", "Play this replay file. It replaces -seed, -bot and the save."),
   ("display", "Write the sizes and scales of the window and the displays to the log, and exit."),
@@ -109,6 +111,7 @@ priv fn set_option(mut options: Options, name: str, value: Option<str>) -> bool 
       options.width = PHONE_PIXELS.x.to_u64()
       options.height = PHONE_PIXELS.y.to_u64()
     }
+    "touch" => options.touch = true
     "paused" => options.paused = true
     "display" => options.display = true
     "crash-to-system" => options.crash_to_system = true

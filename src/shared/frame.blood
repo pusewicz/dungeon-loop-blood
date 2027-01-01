@@ -35,6 +35,16 @@ pub struct LoopRequest {
   pub request: SoundRequest
 }
 
+@derive(Copy, Eq)
+pub struct Zone {
+  pub corner: Vec2 = Vec2 {}
+  pub size: Vec2 = Vec2 {}
+}
+
+pub fn Zone.contains(zone: Zone, point: Vec2) -> bool {
+  point.x >= zone.corner.x && point.y >= zone.corner.y && point.x < zone.corner.x + zone.size.x && point.y < zone.corner.y + zone.size.y
+}
+
 pub struct Frame {
   pub picture: Picture = Picture {}
   pub sounds: Vec<SoundRequest> = []
@@ -43,6 +53,7 @@ pub struct Frame {
   pub quit: bool = false
   pub capturing: bool = false
   pub capture: Action = .Up
+  pub menu_button: Zone = Zone {}
 }
 
 pub fn Frame.clear(mut frame: Frame, layout: PictureLayout) {
@@ -52,6 +63,7 @@ pub fn Frame.clear(mut frame: Frame, layout: PictureLayout) {
   frame.paused = false
   frame.quit = false
   frame.capturing = false
+  frame.menu_button = Zone {}
 }
 
 pub fn Frame.sound(mut frame: Frame, request: SoundRequest) {

@@ -1,7 +1,11 @@
 namespace view
 
 const ROW_HEIGHT: f32 = 15.0
+const TOUCH_ROW_HEIGHT: f32 = 19.0
 const MENU_WIDTH: f32 = 210.0
+const MENU_ROWS_TOP: f32 = 19.0
+const MENU_ROWS_SIDE: f32 = 10.0
+const VOLUME_STEP_WIDTH: f32 = 6.0
 
 @derive(Copy, Eq)
 pub enum Page {
@@ -33,6 +37,7 @@ pub struct Menu {
   pub page: Page = .Closed
   pub item: u64 = 0
   pub waiting: bool = false
+  pub touch: bool = false
 }
 
 priv fn page_title(page: Page) -> Text {
@@ -80,21 +85,23 @@ priv fn item_text(item: Item) -> Text {
   }
 }
 
-pub fn page_items(page: Page) -> Vec<Item> {
+pub fn page_items(page: Page, touch: bool) -> Vec<Item> {
   let items: Vec<Item> = []
   match page {
     .Closed => {}
     .Main => {
       items.push(.Continue)
       items.push(.Settings)
-      items.push(.Controls)
-      items.push(.Quit)
+      if !touch {
+        items.push(.Controls)
+        items.push(.Quit)
+      }
     }
     .Settings => {
       for volume in shared.VOLUMES {
         items.push(.Volume(volume))
       }
-      items.push(.FullScreen)
+      if !touch { items.push(.FullScreen) }
       items.push(.Effects)
       items.push(.Language)
       items.push(.Back)
@@ -110,8 +117,8 @@ pub fn page_items(page: Page) -> Vec<Item> {
   items
 }
 
-priv fn item_index(page: Page, wanted: Item) -> u64 {
-  let items = page_items(page)
+priv fn item_index(page: Page, touch: bool, wanted: Item) -> u64 {
+  let items = page_items(page, touch)
   for index in 0..items.len() {
     if items[index] == wanted { return index }
   }
@@ -120,10 +127,10 @@ priv fn item_index(page: Page, wanted: Item) -> u64 {
 
 priv fn go_back(mut menu: Menu) {
   match menu.page {
-    .Closed => menu = Menu {}
-    .Main => menu = Menu {}
-    .Settings => menu = Menu { page: .Main, item: item_index(.Main, .Settings) }
-    .Controls => menu = Menu { page: .Main, item: item_index(.Main, .Controls) }
+    .Closed => menu = Menu { touch: menu.touch }
+    .Main => menu = Menu { touch: menu.touch }
+    .Settings => menu = Menu { page: .Main, item: item_index(.Main, menu.touch, .Settings), touch: menu.touch }
+    .Controls => menu = Menu { page: .Main, item: item_index(.Main, menu.touch, .Controls), touch: menu.touch }
   }
 }
 
@@ -137,8 +144,8 @@ priv fn use_item(mut menu: Menu, item: Item, step: i32, confirmed: bool, mut set
   match item {
     .Continue => if confirmed { go_back(mut menu) }
     .Back => if confirmed { go_back(mut menu) }
-    .Settings => if confirmed { menu = Menu { page: .Settings } }
-    .Controls => if confirmed { menu = Menu { page: .Controls } }
+    .Settings => if confirmed { menu = Menu { page: .Settings, touch: menu.touch } }
+    .Controls => if confirmed { menu = Menu { page: .Controls, touch: menu.touch } }
     .Quit => frame.quit = confirmed
     .Volume(volume) => {
       let index = volume.index()
@@ -158,7 +165,7 @@ priv fn use_item(mut menu: Menu, item: Item, step: i32, confirmed: bool, mut set
 }
 
 priv fn move_in_page(mut menu: Menu, pressed: u32, mut settings: shared.Settings, mut frame: shared.Frame) {
-  let items = page_items(menu.page)
+  let items = page_items(menu.page, menu.touch)
   let count = items.len()
   if shared.actions_have(pressed, .Up) { menu.item = (menu.item + count - 1) % count }
   if shared.actions_have(pressed, .Down) { menu.item = (menu.item + 1) % count }
@@ -171,13 +178,58 @@ priv fn move_in_page(mut menu: Menu, pressed: u32, mut settings: shared.Settings
   }
 }
 
+priv fn Menu.set_touch(mut menu: Menu, touch: bool) {
+  if menu.touch == touch || menu.waiting { return }
+  let items = page_items(menu.page, menu.touch)
+  let chosen: Option<Item> = if menu.item < items.len() { .Some(items[menu.item]) } else { .None }
+  menu.touch = touch
+  menu.item = if chosen is .Some(item) { item_index(menu.page, touch, item) } else { 0 }
+}
+
+priv fn Menu.row_height(menu: Menu) -> f32 { if menu.touch { TOUCH_ROW_HEIGHT } else { ROW_HEIGHT } }
+
+pub fn Menu.box(menu: Menu, layout: shared.PictureLayout) -> shared.Zone {
+  let canvas = layout.canvas.to_vec2()
+  let size = shared.vec2(std.f32.min(MENU_WIDTH, canvas.x - 4.0), page_items(menu.page, menu.touch).len().to_f32() * menu.row_height() + 22.0)
+  let places = places_of(layout)
+  let middle = if places.portrait { places.room.add(shared.vec2(ROOM_EXTENT, ROOM_EXTENT).divide(2.0)) } else { canvas.divide(2.0) }
+  shared.Zone { corner: middle.subtract(size.divide(2.0)).floor(), size }
+}
+
+pub fn Menu.row(menu: Menu, index: u64, layout: shared.PictureLayout) -> shared.Zone {
+  let box = menu.box(layout)
+  let height = menu.row_height()
+  shared.Zone { corner: shared.vec2(box.corner.x + 4.0, box.corner.y + MENU_ROWS_TOP - 1.0 + index.to_f32() * height), size: shared.vec2(box.size.x - 8.0, height) }
+}
+
+priv fn Menu.take_tap(mut menu: Menu, place: shared.Vec2, mut settings: shared.Settings, mut frame: shared.Frame) {
+  let items = page_items(menu.page, menu.touch)
+  let layout = frame.picture.layout
+  for index in 0..items.len() {
+    if !menu.row(index, layout).contains(place) { continue }
+    menu.item = index
+    if items[index] is .Volume(volume) {
+      let box = menu.box(layout)
+      let left = box.corner.x + box.size.x - MENU_ROWS_SIDE - shared.VOLUME_STEPS.to_f32() * VOLUME_STEP_WIDTH
+      let steps = ((place.x - left) / VOLUME_STEP_WIDTH).floor().to_i32() + 1
+      settings.volumes[volume.index()] = shared.clamp_i32(steps, 0, shared.VOLUME_STEPS)
+    } else {
+      use_item(mut menu, items[index], 0, true, mut settings, mut frame)
+    }
+    return
+  }
+}
+
 pub fn Menu.update(mut menu: Menu, input: shared.ViewInput, mut settings: shared.Settings, mut frame: shared.Frame) {
+  menu.set_touch(input.device == .Touch)
   let before = menu
   let previous_settings = settings
   if menu.waiting {
     menu.waiting = !input.captured
   } else if menu.page == .Closed {
-    if input.interrupted || shared.actions_have(input.pressed, .Menu) { menu = Menu { page: .Main } }
+    if input.interrupted || shared.actions_have(input.pressed, .Menu) { menu = Menu { page: .Main, touch: menu.touch } }
+  } else if input.tap is .Some(place) {
+    menu.take_tap(place, mut settings, mut frame)
   } else if shared.actions_have(input.pressed, .Menu) {
     go_back(mut menu)
   } else {
@@ -186,7 +238,7 @@ pub fn Menu.update(mut menu: Menu, input: shared.ViewInput, mut settings: shared
   frame.paused = menu.page != .Closed
   frame.capturing = menu.waiting
   if menu.waiting {
-    if page_items(.Controls)[menu.item] is .Bind(action) { frame.capture = action }
+    if page_items(.Controls, menu.touch)[menu.item] is .Bind(action) { frame.capture = action }
   }
   let changed = menu != before || settings != previous_settings
   if !input.interrupted && changed {
@@ -196,7 +248,7 @@ pub fn Menu.update(mut menu: Menu, input: shared.ViewInput, mut settings: shared
 
 priv fn draw_volume(mut frame: shared.Frame, volume: i32, right: shared.Vec2, color: shared.Color) {
   for step in 0..shared.VOLUME_STEPS {
-    let left = right.x - (shared.VOLUME_STEPS - step).to_f32() * 6.0
+    let left = right.x - (shared.VOLUME_STEPS - step).to_f32() * VOLUME_STEP_WIDTH
     let shade = if step < volume { color } else { shared.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.2 } }
     draw_box(mut frame, shared.vec2(left, right.y + 3.0), shared.vec2(4.0, 7.0), shade)
   }
@@ -224,25 +276,26 @@ priv fn draw_value(item: Item, waiting: bool, left: f32, right: shared.Vec2, col
 pub fn Menu.draw(menu: Menu, input: shared.ViewInput, settings: shared.Settings, mut frame: shared.Frame) {
   if menu.page == .Closed { return }
   let canvas = frame.picture.canvas()
-  let items = page_items(menu.page)
-  let size = shared.vec2(std.f32.min(MENU_WIDTH, canvas.x - 4.0), items.len().to_f32() * ROW_HEIGHT + 22.0)
-  let places = places_of(frame.picture.layout)
-  let middle = if places.portrait { places.room.add(shared.vec2(ROOM_EXTENT, ROOM_EXTENT).divide(2.0)) } else { canvas.divide(2.0) }
-  let corner = middle.subtract(size.divide(2.0)).floor()
+  let items = page_items(menu.page, menu.touch)
+  let layout = frame.picture.layout
+  let box = menu.box(layout)
+  let corner = box.corner
+  let size = box.size
   draw_box(mut frame, shared.Vec2 {}, canvas, shared.Color { a: 0.5 })
   draw_box(mut frame, shared.vec2(corner.x - 1.0, corner.y - 1.0), shared.vec2(size.x + 2.0, size.y + 2.0), ACCENT)
   draw_box(mut frame, corner, size, DARK)
   draw_centered(mut frame, text_get(settings.language, page_title(menu.page)), corner.y + 2.0, ACCENT)
   for index in 0..items.len() {
-    let top = corner.y + 19.0 + index.to_f32() * ROW_HEIGHT
+    let row = menu.row(index, layout)
+    let top = row.corner.y + 1.0 + ((row.size.y - ROW_HEIGHT) / 2.0).floor()
     let selected = index == menu.item
     if selected {
-      draw_box(mut frame, shared.vec2(corner.x + 4.0, top - 1.0), shared.vec2(size.x - 8.0, ROW_HEIGHT), shared.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.12 })
+      draw_box(mut frame, row.corner, row.size, shared.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.12 })
     }
     let color = if selected { ACCENT } else { LIGHT }
     let label = text_get(settings.language, item_text(items[index]))
-    draw_text(mut frame, label, shared.vec2(corner.x + 10.0, top), color)
-    let right = shared.vec2(corner.x + size.x - 10.0, top)
-    draw_value(items[index], selected && menu.waiting, corner.x + 10.0 + text_width(label), right, color, input, settings, mut frame)
+    draw_text(mut frame, label, shared.vec2(corner.x + MENU_ROWS_SIDE, top), color)
+    let right = shared.vec2(corner.x + size.x - MENU_ROWS_SIDE, top)
+    draw_value(items[index], selected && menu.waiting, corner.x + MENU_ROWS_SIDE + text_width(label), right, color, input, settings, mut frame)
   }
 }

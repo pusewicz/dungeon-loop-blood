@@ -17,6 +17,7 @@ extern service TestShim {
   fn start() -> i32 = "gt_test_start"
   fn stop() = "gt_test_stop"
   fn push(kind: i32, code: i32, system_key: i32) -> i32 = "gt_test_push"
+  fn finger(kind: i32, id: i32) -> i32 = "gt_test_finger"
   fn gamepad_attach() -> u32 = "gt_test_gamepad_attach"
   fn gamepad_detach(id: u32) -> i32 = "gt_test_gamepad_detach"
   fn has_gamepad() -> i32 = "gt_test_has_gamepad"
@@ -93,6 +94,23 @@ test "events in the SDL queue pause, continue, play and remove a gamepad" {
     assert TestShim.gamepad_detach(id) != 0
     assert taken(mut pad).interrupted
     assert TestShim.has_gamepad() == 0
+    TestShim.stop()
+  }
+}
+
+test "only the first finger counts until it goes up" {
+  provide { Shim, TestShim, Live } {
+    assert TestShim.start() != 0
+    let pad = engine.platform.Controls {}
+    for (kind, id) in [(0i32, 5i32), (0i32, 6i32), (2i32, 6i32)] {
+      assert TestShim.finger(kind, id) != 0
+    }
+    let both = taken(mut pad)
+    assert both.device == .Touch && both.tap.is_none() && pad.touching
+    assert TestShim.finger(2, 5) != 0
+    assert taken(mut pad).tap.is_some()
+    assert TestShim.finger(0, 6) != 0 && TestShim.finger(3, 6) != 0
+    assert taken(mut pad).tap.is_none() && !pad.touching
     TestShim.stop()
   }
 }

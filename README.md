@@ -65,7 +65,13 @@ The kills of all runs count, so each run brings the next charm closer. Charms, s
 ## Portrait
 
 In a tall window the panel goes below the room, takes a third of the height at most, and gives each enemy a health bar. `rake run:phone` opens a window with the size and the safe area of an iPhone 17,
-and `PHONE=1 rake shot` saves a picture in its real pixels. It is only the shape of the phone: there is no iOS build and no touch input.
+and `PHONE=1 rake shot` saves a picture in its real pixels. `-touch` lets the mouse act as a finger.
+
+## iPhone and iPad
+
+`brew install xcodegen`, then `rake ios:setup` once. `rake ios:simulator` starts the game in the Simulator, and `rake ios:run` builds, signs, installs and
+starts it on each connected iPhone and iPad (`DEVICE=iPad` selects one). The first signed build registers the app with your Apple account. `rake ios:logs` copies logs,
+crash reports and replays back. Swipe to walk and fight, hold to keep walking, and tap to cast and to select.
 
 ## World and seed
 
@@ -109,7 +115,7 @@ All rooms are ready before the first one is shown.
 
 It was built and tested on macOS ARM with a real graphics card. The version before the generated world and the shader effects also ran on Linux x86-64 with a software graphics driver; this one did not.
 
-Not tested: Windows, the light and glow shaders on Vulkan (Linux and Windows), the sound by ear, a gamepad, and a person at the keyboard on macOS.
+Not tested: a real iPhone or iPad and a real finger, Windows, the linking of SDL on Linux after the iOS change, the light and glow shaders on Vulkan (Linux and Windows), the sound by ear, a gamepad, and a person at the keyboard on macOS.
 
 ## License
 

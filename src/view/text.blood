@@ -26,6 +26,9 @@ pub enum Text {
   Seed
   Start
   TryAgain
+  Tap
+  StartTouch
+  TryAgainTouch
   Paused
   Continue
   Settings
@@ -52,8 +55,8 @@ pub enum Text {
   ResetControls
 }
 
-pub const TEXTS: [Text; 48] = [
-  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .TakeOne, .Locked, .Seed, .Start, .TryAgain,
+pub const TEXTS: [Text; 51] = [
+  .Loop, .Best, .Defeated, .Foes, .First, .Dodge, .Potions, .ExitOpen, .Full, .Charm, .NewCharm, .KillsLeft, .SlainBy, .NewBest, .Blocked, .Dared, .Cleared, .Magic, .Jackpot, .TakeOne, .Locked, .Seed, .Start, .TryAgain, .Tap, .StartTouch, .TryAgainTouch,
   .Paused, .Continue, .Settings, .Controls, .Quit, .Back, .VolumeMaster, .VolumeEffects,
   .VolumeMusic, .VolumeInterface, .FullScreen, .Shaders, .Language, .LanguageName, .On, .Off, .ActionUp, .ActionDown,
   .ActionLeft, .ActionRight, .ActionPrimary, .ActionMenu, .PressNew, .ResetControls,
@@ -85,6 +88,9 @@ priv fn english(text: Text) -> str {
     .Seed => "Seed"
     .Start => "Press @ to start"
     .TryAgain => "Press @ to try again"
+    .Tap => "Tap"
+    .StartTouch => "Tap to start"
+    .TryAgainTouch => "Tap to try again"
     .Paused => "PAUSED"
     .Continue => "Continue"
     .Settings => "Settings"
@@ -138,6 +144,9 @@ priv fn german(text: Text) -> str {
     .Seed => "Code"
     .Start => "Start mit @"
     .TryAgain => "Neuer Versuch mit @"
+    .Tap => "Tippen"
+    .StartTouch => "Tippen zum Starten"
+    .TryAgainTouch => "Tippen: neuer Versuch"
     .Paused => "PAUSE"
     .Continue => "Weiter"
     .Settings => "Einstellungen"

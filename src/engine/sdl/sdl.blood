@@ -4,7 +4,7 @@ const TEXT_SIZE: u64 = 1024
 const EVENT_LIMIT: u64 = 256
 
 extern service Shim {
-  fn open(title: [u8], id: [u8], version: [u8], width: i32, height: i32) -> i32 = "gt_open"
+  fn open(title: [u8], id: [u8], version: [u8], width: i32, height: i32, mouse_is_touch: i32) -> i32 = "gt_open"
   fn close() = "gt_close"
   fn show() -> i32 = "gt_show"
   fn log_start() = "gt_log_start"
@@ -25,6 +25,7 @@ extern service Shim {
   fn wall_ns() -> u64 = "gt_wall_ns"
   fn next_event(mut code: i32, mut x: f32, mut y: f32) -> i32 = "gt_next_event"
   fn scale(mut width: i32, mut height: i32, mut pixel_width: i32, mut pixel_height: i32, mut density: f32, mut display: f32, mut full_screen: i32) = "gt_scale"
+  fn safe_area(mut top: i32, mut bottom: i32) = "gt_safe_area"
   fn is_visible() -> i32 = "gt_is_visible"
   fn set_full_screen(full_screen: i32) -> i32 = "gt_set_full_screen"
   fn key_name(code: i32, mut target: [u8]) -> u64 = "gt_key_name"
@@ -63,6 +64,10 @@ pub fn event_kind(number: i32) -> Option<engine.platform.EventKind> {
     13 => .Some(.FullScreenLeft)
     14 => .Some(.DisplayChanged)
     15 => .Some(.Maximized)
+    16 => .Some(.FingerDown)
+    17 => .Some(.FingerMoved)
+    18 => .Some(.FingerUp)
+    19 => .Some(.FingerCanceled)
     _ => .None
   }
 }
@@ -81,7 +86,10 @@ priv fn window_scale() -> engine.platform.WindowScale needs { Shim } {
   let display: f32 = 1.0
   let full_screen: i32 = 0
   Shim.scale(mut size.x, mut size.y, mut pixels.x, mut pixels.y, mut density, mut display, mut full_screen)
-  engine.platform.WindowScale { size, pixels, density, display, full_screen: full_screen != 0 }
+  let safe_top: i32 = 0
+  let safe_bottom: i32 = 0
+  Shim.safe_area(mut safe_top, mut safe_bottom)
+  engine.platform.WindowScale { size, pixels, density, display, full_screen: full_screen != 0, safe_top, safe_bottom }
 }
 
 priv fn usable_area() -> Option<engine.platform.Area> needs { Shim } {
@@ -128,7 +136,8 @@ pub fn button_text(kind: i32, button: i32) -> str needs { Shim } {
 
 pub layer Live: engine.platform.Platform needs { Shim } {
   fn open(desc: engine.platform.WindowDesc) -> bool {
-    if Shim.open(std.bytes.of_str(desc.title), std.bytes.of_str(desc.id), std.bytes.of_str(desc.version), desc.size.x, desc.size.y) == 0 { return false }
+    if Shim.open(std.bytes.of_str(desc.title), std.bytes.of_str(desc.id), std.bytes.of_str(desc.version), desc.size.x, desc.size.y, flag(desc.touch)) == 0 { return false }
+    if Shim.is_fixed() != 0 { return true }
     display_start(desc.size, desc.minimum)
   }
 

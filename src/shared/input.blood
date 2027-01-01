@@ -41,6 +41,7 @@ pub struct Input {
 pub enum Device {
   Keyboard
   Gamepad
+  Touch
 }
 
 pub const PROMPT_LIMIT: u64 = 20

@@ -70,6 +70,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - `REPORT=<file> rake crash`: show the procedures of a crash report.
 - `rake replay FILE=...`: play a session of a player again. `replay:record` does it without a window.
 - `rake app`, `rake package:macos`, `package:linux`, `package:windows`: make the packages. `app:release` notarizes. See "Packages".
+- `rake ios:setup`, `ios:simulator`, `ios:check`, `ios:build`, `ios:run`, `ios:logs`: see "iPhone and iPad".
 - `rake save:sample`, `rake save:check`: see "Save and settings".
 - The binary takes `-help`. `-data:<folder>` uses other files for settings, save and logs. `-paused` starts in the menu.
 - `playtest`, `speed` and `save:*` use `build/<platform>/tools`, which has no SDL. `shot`, `record` and `reference:*` use the release program, because they draw with the graphics card.
@@ -103,7 +104,7 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
 - The host knows only the service `shared.Api`. It never reads the game state, and `rake lint:layers` refuses `module.` in a host file that is not a test.
 - Random numbers of the rules come from `game.Random`.
 - The rules use `f32` with `+`, `-`, `*`, `/` and `sqrt` only. For `sin`, `cos` or `pow` in the rules, first prove that two processors give the same bits.
-- Blood links the C sources and libraries of each package that a program uses, also when no procedure is called. So only `src/app` may use `src/engine/sdl`.
+- Blood links the C sources and libraries of each package that a program uses, also when no procedure is called. So only `src/app` and `src/ios` may use `src/engine/sdl`.
   If `host` or `tools` used it, each test would need SDL. The tests of `src/engine/sdl` itself need it.
 
 ## Hot reload
@@ -206,6 +207,16 @@ A small dungeon crawler in Blood on SDL3, made from the Blood Game Template. `RE
   `BLOOD_MACOS_MINIMUM_VERSION` in `rakelib/package.rake` must fit.
 - `packaging/linux/Dockerfile` pins the Steam Linux Runtime and installs the Blood release of `workspace.blood`.
 - Windows builds only on Windows. `mt.exe` adds `packaging/windows/game.manifest` to the program.
+
+## iPhone and iPad
+
+- `src/ios` is the program as a static library with one export, `game_main`. `packaging/ios/main.c` calls it, and `xcodegen` makes the project from `project.yml.erb`.
+- A static library does not carry link flags, so the SDL library is named for each system in `src/engine/sdl/package.blood`, not in `common`.
+- A trap in a library returns to C. `main.c` prints it and ends with code 101, so `crash.c` writes the report.
+- SDL refuses the GPU of the Simulator. `ios_sdl_source` changes that one check, only in the copy for the Simulator.
+- A finger is `Device.Touch`. `Controls` turns a swipe into a direction and a short touch into a tap. `-touch` does the same with the mouse.
+- The safe area comes from `gt_safe_area` through `WindowScale`, and the panel and the menu button keep out of it.
+- Never write the team, the identifiers or the names of devices to the repository or a log. A signed app has the name of its developer inside.
 
 ## HiDPI
 

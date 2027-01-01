@@ -82,6 +82,7 @@ struct Check {
   state: State
   settings: shared.Settings = shared.Settings {}
   layout: shared.PictureLayout
+  device: shared.Device = .Keyboard
   atlas: shared.Vec2
   frame: shared.Frame = shared.Frame {}
 }
@@ -235,7 +236,7 @@ priv fn widest_prompts() -> Vec<shared.Prompt> {
 }
 
 priv fn check_frame(mut check: Check, pressed: u32, fraction: f32) -> str {
-  let input = shared.ViewInput { seconds: 1.0 / shared.TICKS_PER_SECOND.to_f32(), tick_fraction: fraction, pressed, prompts: widest_prompts() }
+  let input = shared.ViewInput { seconds: 1.0 / shared.TICKS_PER_SECOND.to_f32(), tick_fraction: fraction, pressed, device: check.device, prompts: widest_prompts() }
   check.frame.clear(check.layout)
   check.state.update(check.rules, input, mut check.settings, mut check.frame)
   let fault = find_fault(check.frame.picture, check.atlas)
@@ -284,6 +285,21 @@ test "each scene and menu page fits the picture" {
     for language in shared.LANGUAGES {
       for layout in layouts {
         let check = check_new(scene, language, layout)
+        assert check_frame(mut check, 0, 0.0) == ""
+        for page in PAGES {
+          assert check_page(mut check, page) == ""
+        }
+      }
+    }
+  }
+}
+
+test "each scene and menu page fits the picture with touch" {
+  for scene in SCENES {
+    for language in shared.LANGUAGES {
+      for layout in all_layouts() {
+        let check = check_new(scene, language, layout)
+        check.device = .Touch
         assert check_frame(mut check, 0, 0.0) == ""
         for page in PAGES {
           assert check_page(mut check, page) == ""
